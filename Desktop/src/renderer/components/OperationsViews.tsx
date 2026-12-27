@@ -1,6 +1,6 @@
 import { COLAB_COMMAND, COLAB_SOURCE } from '../../shared/colabPin';
 import React, { useEffect, useState } from 'react';
-import { formatUsdExact, type UsageSummaryReport } from '../../shared/accounting';
+import { formatUsdExact, isValidTimeZone, type UsageSummaryReport } from '../../shared/accounting';
 import {
   ALL_TOOLS,
   type ColabEnvironmentStatus,
@@ -191,17 +191,31 @@ export const EmployeesView: React.FC<{
 };
 
 // ==================== 5. USAGE & QUOTAS DASHBOARD ====================
+type UsageDashboard = UsageSummaryReport & { dailyTrend: Array<{ date: string; tokens: number }>; quotas: QuotaSnapshot[] };
+
 export const UsageView: React.FC<{
   workspace: WorkspaceRecord;
-  summary: (UsageSummaryReport & { dailyTrend: Array<{ date: string; tokens: number }>; quotas: QuotaSnapshot[] }) | null;
+  summary: UsageDashboard | null;
   range: 'today' | '7d' | '30d' | 'all';
   onChangeRange: (r: 'today' | '7d' | '30d' | 'all') => void;
-  onLoadFixture: () => Promise<void>;
-  onImportT3Json: (raw: string) => Promise<void>;
-  onExportCsv: () => Promise<string>;
-}> = ({ workspace, summary, range, onChangeRange, onLoadFixture, onImportT3Json, onExportCsv }) => {
+  onLoadFixture: () => Promise<UsageDashboard>;
+  onImportT3Json: (raw: string) => Promise<{ inserted: number; duplicates: number }>;
+  onExportCsv: () => Promise<{ savedPath: string | null }>;
+}> = ({ workspace, summary: saved, range, onChangeRange, onLoadFixture, onImportT3Json, onExportCsv }) => {
   const [t3Json, setT3Json] = useState('');
   const [msg, setMsg] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [sample, setSample] = useState<UsageDashboard | null>(null);
+  const summary = sample ?? saved;
+  const showResult = async (action: () => Promise<string>, failure: string) => {
+    setBusy(true);
+    setError('');
+    setMsg('');
+    try { setMsg(await action()); }
+    catch { setError(failure); }
+    finally { setBusy(false); }
+  };
 
   const maxTrend = Math.max(1, ...(summary?.dailyTrend.map((d) => d.tokens) ?? [1]));
 
@@ -211,31 +225,37 @@ export const UsageView: React.FC<{
         <div>
           <h2 className="card-title">Token Consumption, Costs & Quota Monitor</h2>
           <p className="muted" style={{ margin: '2px 0 0' }}>
-            Nexora runs (local {workspace.timezone} dates) and Provider totals (UTC account aggregates) are strictly separated and never added together.
+            Nexora runs ({isValidTimeZone(workspace.timezone) ? workspace.timezone : 'UTC'} dates) and Provider totals (UTC account aggregates) are strictly separated and never added together.
           </p>
         </div>
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
           {(['today', '7d', '30d', 'all'] as const).map((r) => (
-            <button key={r} className={`btn btn-sm ${range === r ? 'btn-primary' : ''}`} onClick={() => onChangeRange(r)}>
+            <button key={r} disabled={busy || !!sample} className={`btn btn-sm ${!sample && range === r ? 'btn-primary' : ''}`} onClick={() => onChangeRange(r)}>
               {r.toUpperCase()}
             </button>
           ))}
-          <button className="btn btn-sm" onClick={async () => { await onLoadFixture(); setMsg('Loaded synthetic 8-event accounting acceptance fixture (Model B 2,500 · Model A 1,750 · $0.002575 · T3 9,000 separate · Colab 12 min).'); }}>
-            Load Accounting Fixture
+          <button className="btn btn-sm" disabled={busy} onClick={() => void showResult(async () => {
+            setSample(sample ? null : await onLoadFixture());
+            return '';
+          }, 'Could not open the usage example.')}>
+            {sample ? 'Back to workspace usage' : 'Preview sample usage'}
           </button>
           <button
             className="btn btn-sm"
-            onClick={async () => {
-              const csv = await onExportCsv();
-              setMsg(`Prepared CSV export (${csv.split('\n').length - 1} rows).`);
-            }}
+            disabled={busy || !!sample}
+            onClick={() => void showResult(async () => {
+              const { savedPath } = await onExportCsv();
+              return savedPath ? `Saved CSV to ${savedPath}` : 'Export cancelled.';
+            }, 'Could not save the CSV. Choose a new file name in a writable folder.')}
           >
             Export CSV
           </button>
         </div>
       </div>
 
-      {msg && <div className="banner banner-ok">{msg}</div>}
+      {error && <div role="alert" className="banner banner-danger">{error}</div>}
+      {msg && <div role="status" className="banner banner-ok">{msg}</div>}
+      {sample && <div role="status" className="banner banner-warn">Sample data only. Your usage and budgets are unchanged.</div>}
 
       {summary && (
         <>
@@ -337,12 +357,12 @@ export const UsageView: React.FC<{
                   />
                   <button
                     className="btn btn-sm"
-                    disabled={!t3Json.trim()}
-                    onClick={async () => {
-                      await onImportT3Json(t3Json);
+                    disabled={!t3Json.trim() || busy || !!sample}
+                    onClick={() => void showResult(async () => {
+                      const { inserted, duplicates } = await onImportT3Json(t3Json);
                       setT3Json('');
-                      setMsg('Imported T3 UTC aggregate report into Provider Totals.');
-                    }}
+                      return `Provider totals updated. Added ${inserted} entries and skipped ${duplicates} duplicates.`;
+                    }, 'Could not import the report. Check the JSON, UTC date and whole token counts.')}
                   >
                     Import
                   </button>
@@ -353,20 +373,23 @@ export const UsageView: React.FC<{
 
           <div className="grid-2">
             <div className="card">
-              <h3 className="card-title" style={{ marginBottom: 8 }}>Daily Token Trend ({workspace.timezone})</h3>
+              <h3 className="card-title" style={{ marginBottom: 8 }}>Daily Token Trend ({sample ? 'Sample' : isValidTimeZone(workspace.timezone) ? workspace.timezone : 'UTC'})</h3>
               {summary.dailyTrend.length === 0 ? (
                 <p className="muted">No metered daily points yet.</p>
               ) : (
                 <svg viewBox="0 0 420 120" style={{ width: '100%', height: 120 }}>
                   {summary.dailyTrend.map((d, i) => {
-                    const barW = Math.min(48, 360 / Math.max(1, summary.dailyTrend.length) - 8);
+                    const slot = Math.min(62, 388 / summary.dailyTrend.length);
+                    const barW = slot * 0.72;
                     const h = Math.max(6, Math.round((d.tokens / maxTrend) * 82));
-                    const x = 16 + i * (barW + 12);
+                    const x = 16 + i * slot;
+                    const showLabel = i % Math.ceil(summary.dailyTrend.length / 7) === 0;
                     return (
                       <g key={d.date}>
+                        <title>{d.date} · {d.tokens} tokens</title>
                         <rect x={x} y={96 - h} width={barW} height={h} rx={4} fill="var(--accent)" />
-                        <text x={x + barW / 2} y={112} textAnchor="middle" fontSize="9" fill="var(--muted)">{d.date.slice(5)}</text>
-                        <text x={x + barW / 2} y={90 - h} textAnchor="middle" fontSize="9" fill="var(--text)">{d.tokens}</text>
+                        {showLabel && <text x={x + barW / 2} y={112} textAnchor="middle" fontSize="9" fill="var(--muted)">{d.date.slice(5)}</text>}
+                        {slot >= 42 && <text x={x + barW / 2} y={90 - h} textAnchor="middle" fontSize="9" fill="var(--text)">{d.tokens}</text>}
                       </g>
                     );
                   })}
@@ -377,7 +400,7 @@ export const UsageView: React.FC<{
             <div className="card">
               <h3 className="card-title" style={{ marginBottom: 8 }}>Provider Quota Snapshots (Never Converted to Tokens)</h3>
               {summary.quotas.length === 0 ? (
-                <p className="muted">No quota snapshots fetched yet. Click Test on Antigravity in Connections to probe `agy usage --json`.</p>
+                <p className="muted">No quota snapshots. External provider checks are on hold in this preview.</p>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                   {summary.quotas.map((q) => (
@@ -697,6 +720,7 @@ export const ConnectionsView: React.FC<{
   );
   const [colabRuntime, setColabRuntime] = useState<'cpu' | 't4' | 'l4'>(workspace.colabDefaultRuntime || 't4');
   const [colabResultText, setColabResultText] = useState('');
+  const [importingJob, setImportingJob] = useState(false);
   const [selectedColabTool, setSelectedColabTool] = useState('');
   const [colabToolArgs, setColabToolArgs] = useState('{}');
   const [colabToolOutput, setColabToolOutput] = useState('');
@@ -730,10 +754,12 @@ export const ConnectionsView: React.FC<{
         authMode: tpl.authMode,
         apiKey: apiKey.trim() || undefined,
         enabled: true,
-        isDefault: makeDefault,
+        isDefault: makeDefault && !isSelectedHeld,
       });
       setApiKey('');
-      setFeedback(`Added "${label.trim() || tpl.defaultLabel}" (${modelId.trim()}). It is now available in Chat.`);
+      setFeedback(isSelectedHeld
+        ? 'Saved the local profile. Provider sign-in and execution remain on HOLD.'
+        : 'Saved the local profile. Use Test to check your loopback server.');
     } catch (err) {
       setFeedback(`Could not save model: ${String((err as Error).message || err)}`);
     } finally {
@@ -771,7 +797,7 @@ export const ConnectionsView: React.FC<{
         </div>
       </div>
 
-      {feedback && <div className="banner banner-ok"><span>{feedback}</span><button className="btn btn-sm" onClick={() => setFeedback('')}>Dismiss</button></div>}
+      {feedback && <div className="banner" role="status"><span>{feedback}</span><button className="btn btn-sm" onClick={() => setFeedback('')}>Dismiss</button></div>}
 
       {activeTab === 'models' && (
         <>
@@ -806,7 +832,7 @@ export const ConnectionsView: React.FC<{
               </div>
             )}
 
-            {tpl.supportsCliLogin && (
+            {tpl.supportsCliLogin && !isSelectedHeld && (
               <div className="banner" style={{ marginBottom: 14 }}>
                 <div>
                   <strong>{tpl.title} CLI Status:</strong>{' '}
@@ -887,7 +913,7 @@ export const ConnectionsView: React.FC<{
 
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
               <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: 13 }}>
-                <input type="checkbox" checked={makeDefault} onChange={(e) => setMakeDefault(e.target.checked)} />
+                <input type="checkbox" disabled={isSelectedHeld} checked={!isSelectedHeld && makeDefault} onChange={(e) => setMakeDefault(e.target.checked)} />
                 <span>Set as default model in Chat</span>
               </label>
               <button className="btn btn-primary" disabled={busy || !modelId.trim()} onClick={() => void handleAddModel()}>
@@ -937,7 +963,7 @@ export const ConnectionsView: React.FC<{
                           {m.baseUrl && <div className="muted mono">{m.baseUrl}</div>}
                         </div>
                         <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
-                          {m.isDefault && <span className="pill pill-info">Default</span>}
+                          {m.isDefault && m.enabled && m.connector === 'local_ollama' && <span className="pill pill-info">Default</span>}
                           <span className={`pill ${m.enabled ? 'pill-ok' : 'pill-warn'}`}>
                             {m.enabled ? 'Enabled' : 'Disabled'}
                           </span>
@@ -949,29 +975,43 @@ export const ConnectionsView: React.FC<{
                           : 'Local Ollama loopback runtime (verify OLLAMA_NO_CLOUD=1)'}
                       </div>
                       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 'auto' }}>
-                        {isCli && (
+                        {m.connector === 'local_ollama' && m.enabled && !m.isDefault && (
                           <button
-                            className="btn btn-primary btn-sm"
+                            className="btn btn-sm"
+                            disabled={busy}
                             onClick={async () => {
-                              const res = await onSignInCli(m.connector);
-                              setFeedback(res.message);
+                              setBusy(true);
+                              try {
+                                await onSaveModel({ ...m, isDefault: true });
+                                setFeedback('Saved your default local model.');
+                              } catch { setFeedback('Could not save the default. Refresh your model list.'); }
+                              finally { setBusy(false); }
                             }}
                           >
-                            Sign In
+                            Set default
                           </button>
                         )}
                         <button
                           className="btn btn-sm"
+                          disabled={busy || !m.enabled || m.connector !== 'local_ollama'}
                           onClick={async () => {
-                            const res = await onTestModel(m.id);
-                            setFeedback(`${m.label}: ${res.status} — ${res.detail}`);
+                            setBusy(true);
+                            try {
+                              const res = await onTestModel(m.id);
+                              setFeedback(`${m.label} · ${res.status} — ${res.detail}`);
+                            } catch { setFeedback('Could not test this local profile. Check the model and endpoint.'); }
+                            finally { setBusy(false); }
                           }}
                         >
                           Test
                         </button>
                         <button
                           className="btn btn-sm"
-                          onClick={() => void onToggleModel(m.id, !m.enabled)}
+                          disabled={busy}
+                          onClick={async () => {
+                            try { await onToggleModel(m.id, !m.enabled); }
+                            catch { setFeedback('Could not change this profile. Refresh your model list.'); }
+                          }}
                         >
                           {m.enabled ? 'Disable' : 'Enable'}
                         </button>
@@ -1252,6 +1292,7 @@ export const ConnectionsView: React.FC<{
                 </div>
                 <button
                   className="btn btn-primary"
+                  disabled={!colabTitle.trim() || !colabObj.trim()}
                   onClick={async () => {
                     try {
                       setFeedback(await onExportColabJob(colabTitle, colabObj, colabRuntime));
@@ -1277,11 +1318,18 @@ export const ConnectionsView: React.FC<{
                 </div>
                 <button
                   className="btn btn-primary"
-                  disabled={!colabResultText.trim()}
+                  disabled={importingJob || !colabResultText.trim()}
                   onClick={async () => {
-                    const res = await onImportColabResult(colabResultText);
-                    setFeedback(`${res.accepted ? 'ACCEPTED' : 'REJECTED'}: ${res.reason}`);
-                    if (res.accepted) setColabResultText('');
+                    setImportingJob(true);
+                    try {
+                      const res = await onImportColabResult(colabResultText);
+                      setFeedback(`${res.accepted ? 'ACCEPTED' : 'REJECTED'}: ${res.reason}`);
+                      if (res.accepted) setColabResultText(current => current === colabResultText ? '' : current);
+                    } catch {
+                      setFeedback('Could not confirm import. Check recent jobs before trying again.');
+                    } finally {
+                      setImportingJob(false);
+                    }
                   }}
                 >
                   Validate & Import Result

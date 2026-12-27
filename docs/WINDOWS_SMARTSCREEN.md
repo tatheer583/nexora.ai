@@ -1,18 +1,13 @@
-# Windows SmartScreen Guide ("Windows protected your PC")
+# Verifying the Windows preview
 
-When installing an unsigned preview release of **Nexora AI Desktop** on Windows 10 or Windows 11, Microsoft Defender SmartScreen may display:
+The [Preview 9 installer](https://github.com/tatheer583/nexora.ai/releases/tag/v1.0.1-preview.9) is unsigned. Microsoft Defender SmartScreen may warn that it does not recognize the app. [Microsoft explains how file and publisher reputation work](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation).
 
-> **"Windows protected your PC — Microsoft Defender SmartScreen prevented an unrecognized app from starting."**
+Download `SHA256SUMS.txt` from the same release and open PowerShell in the download directory.
 
-## Why This Happens
-Windows shows this prompt automatically for **any** new `.exe` installer downloaded from the web that has not yet been digitally signed with an Authenticode Code Signing Certificate. It indicates the installer is unsigned — always verify its SHA-256 checksum against `SHA256SUMS.txt` on the official GitHub Release page before deciding whether to run it.
+```powershell
+Get-FileHash .\NexoraAIDesktop-Setup-1.0.1-preview.9-x64.exe -Algorithm SHA256
+```
 
-## How to Verify Before Running
-1. Verify the SHA-256 hash in PowerShell matches `SHA256SUMS.txt` on [GitHub Releases](https://github.com/tatheer583/nexora-downloads/releases):
-   ```powershell
-   Get-FileHash .\NexoraAIDesktop-Setup-<version>-x64.exe -Algorithm SHA256
-   ```
-2. Run the verified installer.
-3. In the SmartScreen window, click **More info**, confirm the file name matches, and click **Run anyway** only if the SHA-256 hash matched `SHA256SUMS.txt`.
+Compare the entire hash with the entry for that exact filename. A match verifies consistency with the published file. It cannot prove who signed or produced the application.
 
-> **Note:** Checksum verification confirms file integrity against the release feed, not publisher code-signing identity. In the Community Preview source build, live automatic update checks and downloads remain disabled (`HOLD`) until a signed release pipeline is authorized.
+Keep Defender, SmartScreen and your device policies enabled. Stop if the hash differs, the app is blocked, or you are unsure of the source. If your device requires a verified publisher, wait for a signed release. Updates are manual in this preview.

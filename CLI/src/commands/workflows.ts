@@ -35,14 +35,19 @@ export async function handleWorkflowRun(
   const run = await orchestrator.executeWorkflow(workspaceId, wf.id, {
     inputPrompt: opts.inputPrompt || `Execute workflow ${wf.name}`,
     userModelId: opts.userModelId || null,
+    // The same explicit opt-in as CLI chat. Never probe a bare server default.
+    connector: 'offline_fixture',
+    model: 'offline-template',
   });
+  const code = run.status === 'completed' || (run.status === 'waiting_for_owner' &&
+    run.steps.some(step => step.status === 'waiting_for_owner' && (step.kind === 'approval' || step.requiresApproval))) ? 0 : 1;
   if (asJson) {
-    return { code: 0, stdout: JSON.stringify(run, null, 2) + '\n', stderr: '' };
+    return { code, stdout: JSON.stringify(run, null, 2) + '\n', stderr: '' };
   }
   const lines = [
     `Workflow Run ${run.id} — ${run.status}`,
     `  Summary: ${run.summary}`,
     ...run.steps.map((s) => `  #${s.order} [${s.status}] ${s.title}`),
   ];
-  return { code: 0, stdout: lines.join('\n') + '\n', stderr: '' };
+  return { code, stdout: lines.join('\n') + '\n', stderr: '' };
 }

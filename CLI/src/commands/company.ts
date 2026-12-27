@@ -1,5 +1,6 @@
 import {
   extractCompanyDetailsFromDescription,
+  updateWorkspaceAndProfile,
   type DesktopDatabase,
 } from '../../../Desktop/src/main/core-exports';
 import type { CliResult } from './models';
@@ -26,7 +27,7 @@ export function handleCompanyCommand(
     const desc = opts.description ?? ws.companyDescription;
     const baseName = opts.name ?? ws.companyName;
     const extracted = opts.autoFill && desc ? extractCompanyDetailsFromDescription(desc, baseName) : null;
-    target = db.updateWorkspace(ws.id, {
+    target = updateWorkspaceAndProfile(db, ws.id, {
       companyName: (opts.name || extracted?.companyName || ws.companyName).trim(),
       companyDescription: desc.trim(),
       companyIndustry: (opts.industry || extracted?.companyIndustry || ws.companyIndustry).trim(),

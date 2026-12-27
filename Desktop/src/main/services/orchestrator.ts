@@ -360,7 +360,7 @@ export class OrchestratorService {
       id: `conv_${randomUUID().slice(0, 10)}`,
       workspaceId,
       projectId: input.projectId ?? null,
-      title: input.title?.trim() || 'New conversation',
+      title: sanitizeSecretStrings(input.title?.trim() || 'New conversation'),
       pinned: false,
       temporary: Boolean(input.temporary),
       connector: input.connector ?? ws?.defaultConnector ?? 'offline_fixture',
@@ -425,7 +425,7 @@ export class OrchestratorService {
 
   public listMessages(workspaceId: string, conversationId: string): ChatMessage[] {
     return this.db.conn
-      .prepare('SELECT * FROM messages WHERE workspace_id = ? AND conversation_id = ? ORDER BY created_at ASC')
+      .prepare('SELECT * FROM messages WHERE workspace_id = ? AND conversation_id = ? ORDER BY created_at ASC, rowid ASC')
       .all(workspaceId, conversationId)
       .map((r) => ({
         id: String(r.id),
@@ -446,8 +446,7 @@ export class OrchestratorService {
       }));
   }
 
-  private persistMessage(msg: ChatMessage, temporary = false): void {
-    if (temporary) return;
+  private persistMessage(msg: ChatMessage): void {
     this.db.conn
       .prepare(
         `INSERT INTO messages(
@@ -465,8 +464,8 @@ export class OrchestratorService {
         msg.model ?? null,
         msg.executionHost ?? null,
         sanitizeSecretStrings(msg.content),
-        JSON.stringify(msg.attachments ?? []),
-        JSON.stringify(msg.evidenceLinks ?? []),
+        JSON.stringify(msg.attachments ?? [], redactStoredString),
+        JSON.stringify(msg.evidenceLinks ?? [], redactStoredString),
         msg.runId ?? null,
         msg.partial ? 1 : 0,
         msg.interrupted ? 1 : 0,
@@ -893,6 +892,15 @@ export class OrchestratorService {
       throw new Error('Emergency pause is active. Resume work in the top bar to send instructions.');
     }
 
+    if (!input.content?.trim()) throw new Error('Cannot send an empty message.');
+    const savedThread = () => this.db.conn.prepare(
+      'SELECT 1 FROM conversations WHERE workspace_id = ? AND id = ?',
+    ).get(input.workspaceId, input.conversationId);
+    const shouldPersist = !input.temporary;
+    if (Boolean(savedThread()) !== shouldPersist) {
+      throw new Error('Conversation is missing or has a different temporary mode. Open a new chat.');
+    }
+
     // Demo records are created only through an explicit demo command.
     const now = new Date().toISOString();
     const ownerMessage: ChatMessage = {
@@ -904,7 +912,6 @@ export class OrchestratorService {
       attachments: input.attachments ?? [],
       createdAt: now,
     };
-    this.persistMessage(ownerMessage, input.temporary);
 
     // Resolve @employee mention if present
     const emps = this.business.ensureSeededEmployees(input.workspaceId);
@@ -915,6 +922,17 @@ export class OrchestratorService {
 
     const userProfile = input.userModelId ? this.db.getUserModel(input.workspaceId, input.userModelId) : null;
     if (input.userModelId && !userProfile?.enabled) throw new Error("Selected model is disabled or removed. Choose another model.");
+    // Keep failed requests out of history, and never restore a thread deleted
+    // while a local model response was in flight.
+    const saveTurn = (assistant: ChatMessage, run: RunRecord) => {
+      if (input.temporary) return;
+      this.db.transaction(() => {
+        if (!savedThread()) throw new Error('Conversation was removed before the reply arrived.');
+        this.persistMessage(ownerMessage);
+        this.saveRun(run);
+        this.persistMessage(assistant);
+      });
+    };
     const requestedConnector = userProfile?.connector ?? input.connector ?? ws.defaultConnector ?? 'offline_fixture';
     const requestedModel = userProfile?.modelId ?? input.model ?? ws.defaultModel ?? 'offline-template';
     const checks = await detectAllConnectors(input.workspaceId, this.secrets);
@@ -974,7 +992,7 @@ export class OrchestratorService {
         summary: route.blockReason || 'Route unavailable.',
         error: route.blockReason || null,
       };
-      if (!input.temporary) this.saveRun(run);
+
       const assistantMessage: ChatMessage = {
         id: `msg_${randomUUID().slice(0, 10)}`,
         conversationId: input.conversationId,
@@ -990,7 +1008,7 @@ export class OrchestratorService {
         interrupted: true,
         createdAt: new Date().toISOString(),
       };
-      this.persistMessage(assistantMessage, input.temporary);
+      saveTurn(assistantMessage, run);
       return { ownerMessage, assistantMessage, run };
     }
 
@@ -1003,7 +1021,7 @@ export class OrchestratorService {
     const priorHistory: ChatTurnMessage[] = input.temporary
       ? []
       : this.listMessages(input.workspaceId, input.conversationId)
-          .filter((m) => m.id !== ownerMessage.id && (m.role === 'owner' || m.role === 'assistant'))
+          .filter((m) => m.role === 'owner' || m.role === 'assistant')
           .slice(-10)
           .map((m) => ({ role: m.role === 'owner' ? 'user' : 'assistant', content: m.content }));
 
@@ -1214,7 +1232,7 @@ export class OrchestratorService {
       summary: responseText.slice(0, 300),
       error: stepStatus === 'failed' ? responseText : null,
     };
-    if (!input.temporary) this.saveRun(run);
+
 
     const assistantMessage: ChatMessage = {
       id: `msg_${randomUUID().slice(0, 10)}`,
@@ -1232,7 +1250,7 @@ export class OrchestratorService {
       interrupted: stepStatus === 'cancelled',
       createdAt: new Date().toISOString(),
     };
-    this.persistMessage(assistantMessage, input.temporary);
+    saveTurn(assistantMessage, run);
 
     return { ownerMessage, assistantMessage, run };
   }
@@ -1753,9 +1771,9 @@ export class OrchestratorService {
         run.isDemoFixture ? 1 : 0,
         run.startedAt,
         run.finishedAt,
-        JSON.stringify(run.steps),
+        JSON.stringify(run.steps, redactStoredString),
         sanitizeSecretStrings(run.summary),
-        run.error,
+        run.error ? sanitizeSecretStrings(run.error) : null,
       );
 
     for (const st of run.steps) {
@@ -1799,4 +1817,9 @@ export class OrchestratorService {
       error: r.error ? String(r.error) : null,
     };
   }
+}
+
+// Redact string values before JSON encoding to preserve valid escaping and structure.
+function redactStoredString(_key: string, value: unknown): unknown {
+  return typeof value === 'string' ? sanitizeSecretStrings(value) : value;
 }

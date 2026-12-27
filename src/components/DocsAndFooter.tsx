@@ -1,8 +1,14 @@
+import { navigateTabs, useCopyFeedback } from './interaction';
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowUpRight, BookOpen, Check, ChevronDown, Copy, Search, Shield } from 'lucide-react';
 import { DOC_ARTICLES, FAQ_ITEMS, type DocArticle, type ReleasesManifest } from '../data/siteData';
 
 type ResourceTab = 'docs' | 'faq' | 'changelog';
+
+function currentResource(): ResourceTab | undefined {
+  const tab = window.location.hash.slice(1).toLowerCase();
+  if (tab === 'faq' || tab === 'docs' || tab === 'changelog') return tab;
+}
 
 const REPO_DOC_LINKS = [
   { label: 'CLI Reference', href: 'https://github.com/tatheer583/nexora.ai/blob/main/docs/cli-command-reference.md' },
@@ -14,24 +20,29 @@ const REPO_DOC_LINKS = [
 ];
 
 export const ResourcesHubSection: React.FC<{ manifest: ReleasesManifest }> = ({ manifest }) => {
-  const [activeTab, setActiveTab] = useState<ResourceTab>('faq');
+  const [activeTab, setActiveTab] = useState<ResourceTab>(() => currentResource() ?? 'faq');
   const [query, setQuery] = useState('');
   const [selectedDocId, setSelectedDocId] = useState(DOC_ARTICLES[0].id);
-  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const { copyValue, copyLabel, copiedKey } = useCopyFeedback();
   const [openFaq, setOpenFaq] = useState<number | null>(0);
 
-  // Sync tab when visitors jump to #docs, #faq, or #changelog
   useEffect(() => {
     const syncHash = () => {
-      const hash = window.location.hash.toLowerCase();
-      if (hash === '#faq') setActiveTab('faq');
-      else if (hash === '#changelog') setActiveTab('changelog');
-      else if (hash === '#docs') setActiveTab('docs');
+      const tab = currentResource();
+      if (tab) setActiveTab(tab);
     };
-    syncHash();
     window.addEventListener('hashchange', syncHash);
-    return () => window.removeEventListener('hashchange', syncHash);
+    window.addEventListener('popstate', syncHash);
+    return () => {
+      window.removeEventListener('hashchange', syncHash);
+      window.removeEventListener('popstate', syncHash);
+    };
   }, []);
+
+  function selectTab(tab: ResourceTab) {
+    setActiveTab(tab);
+    if (currentResource() !== tab) window.history.pushState(null, '', '#' + tab);
+  }
 
   const filteredDocs = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -45,19 +56,9 @@ export const ResourcesHubSection: React.FC<{ manifest: ReleasesManifest }> = ({ 
     );
   }, [query]);
 
-  const activeDoc = filteredDocs.find((t: DocArticle) => t.id === selectedDocId) ?? filteredDocs[0] ?? DOC_ARTICLES[0];
+  const activeDoc = filteredDocs.find((t: DocArticle) => t.id === selectedDocId) ?? filteredDocs[0];
   const latestRelease = manifest.changelog[0];
   const earlierReleases = manifest.changelog.slice(1);
-
-  const copyCode = async (id: string, code: string) => {
-    try {
-      await navigator.clipboard.writeText(code);
-      setCopiedId(id);
-      setTimeout(() => setCopiedId(null), 1600);
-    } catch {
-      // Ignore clipboard restriction
-    }
-  };
 
   return (
     <section id="docs" className="py-16 sm:py-20 max-w-6xl mx-auto px-4 sm:px-6 border-b border-white/[0.08] lazy-section">
@@ -73,7 +74,7 @@ export const ResourcesHubSection: React.FC<{ manifest: ReleasesManifest }> = ({ 
         </div>
 
         {/* Friendly Pill Tab Bar */}
-        <div role="tablist" aria-label="Documentation sections" className="inline-flex p-1 rounded-xl studio-surface self-start sm:self-auto">
+        <div role="tablist" onKeyDown={navigateTabs} aria-label="Documentation sections" className="inline-flex p-1 rounded-xl studio-surface self-start sm:self-auto">
           {(
             [
               { id: 'faq', label: `FAQ (${FAQ_ITEMS.length})` },
@@ -86,7 +87,10 @@ export const ResourcesHubSection: React.FC<{ manifest: ReleasesManifest }> = ({ 
               role="tab"
               type="button"
               aria-selected={activeTab === tab.id}
-              onClick={() => setActiveTab(tab.id)}
+              tabIndex={activeTab === tab.id ? 0 : -1}
+              id={'resource-' + tab.id}
+              aria-controls="resource-panel"
+              onClick={() => selectTab(tab.id)}
               className={`px-3.5 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
                 activeTab === tab.id
                   ? 'bg-indigo-500 text-white font-semibold'
@@ -115,7 +119,7 @@ export const ResourcesHubSection: React.FC<{ manifest: ReleasesManifest }> = ({ 
         ))}
       </div>
 
-      {/* Tab 1: FAQ (Default — immediately approachable for everyday visitors!) */}
+      <div role="tabpanel" id="resource-panel" aria-labelledby={'resource-' + activeTab}>
       {activeTab === 'faq' && (
         <div className="max-w-3xl space-y-2.5">
           {FAQ_ITEMS.map((item, idx) => {
@@ -177,6 +181,12 @@ export const ResourcesHubSection: React.FC<{ manifest: ReleasesManifest }> = ({ 
             </div>
           </div>
 
+          {!activeDoc ? (
+            <p role="status" className="lg:col-span-8 text-sm text-zinc-300 py-2">
+              No matching guides. Try a different search or{' '}
+              <button type="button" className="underline" onClick={() => setQuery('')}>clear the search</button>.
+            </p>
+          ) : (
           <article className="min-w-0 lg:col-span-8 p-5 sm:p-6 rounded-2xl studio-card space-y-3.5">
             <div className="flex items-center gap-2 text-xs text-indigo-300 font-medium">
               <BookOpen className="w-3.5 h-3.5" />
@@ -195,11 +205,11 @@ export const ResourcesHubSection: React.FC<{ manifest: ReleasesManifest }> = ({ 
                   <span className="text-[11px] font-mono text-zinc-400">Command</span>
                   <button
                     type="button"
-                    onClick={() => void copyCode(activeDoc.id, activeDoc.code!)}
+                    onClick={() => void copyValue(activeDoc.id, activeDoc.code!)}
                     className="inline-flex items-center gap-1 text-xs text-zinc-300 hover:text-white cursor-pointer"
                   >
-                    {copiedId === activeDoc.id ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                    {copiedId === activeDoc.id ? 'Copied' : 'Copy'}
+                    {copiedKey === activeDoc.id ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                    {copyLabel(activeDoc.id)}
                   </button>
                 </div>
                 <pre className="p-3.5 text-xs font-mono text-sky-200 whitespace-pre-wrap break-all">
@@ -208,6 +218,7 @@ export const ResourcesHubSection: React.FC<{ manifest: ReleasesManifest }> = ({ 
               </div>
             )}
           </article>
+          )}
         </div>
       )}
 
@@ -260,6 +271,7 @@ export const ResourcesHubSection: React.FC<{ manifest: ReleasesManifest }> = ({ 
           )}
         </div>
       )}
+      </div>
     </section>
   );
 };

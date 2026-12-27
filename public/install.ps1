@@ -12,20 +12,29 @@ if (-not $nodeCmd) {
     throw 'Node.js >= 22.14 is required to run Nexora CLI. Install Node.js LTS from https://nodejs.org/ and retry.'
 }
 
-$tmpZip = Join-Path $env:TEMP "nexora-cli-$Version.zip"
-Write-Host "Downloading Nexora CLI v$Version..." -ForegroundColor Cyan
-Invoke-WebRequest -Uri $ZipUrl -OutFile $tmpZip -UseBasicParsing
-
-$actualHash = (Get-FileHash -Path $tmpZip -Algorithm SHA256).Hash.ToUpperInvariant()
-if ($actualHash -ne $ExpectedSha256) {
-    Remove-Item -Force $tmpZip -ErrorAction SilentlyContinue
-    throw "SHA-256 mismatch! Expected $ExpectedSha256, got $actualHash. Aborting install."
+$nodeVersion = & node -p 'process.versions.node'
+if ($LASTEXITCODE -ne 0 -or [version]$nodeVersion -lt [version]'22.14.0') {
+    throw 'Nexora CLI requires Node.js 22.14 or later.'
 }
-Write-Host "SHA-256 verified ($actualHash)" -ForegroundColor Green
 
-New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
-Expand-Archive -Path $tmpZip -DestinationPath $InstallDir -Force
-Remove-Item -Force $tmpZip -ErrorAction SilentlyContinue
+$tmpZip = Join-Path $env:TEMP ("nexora-cli-" + [guid]::NewGuid().ToString('N') + ".zip")
+try {
+    Write-Host "Downloading Nexora CLI v$Version..." -ForegroundColor Cyan
+    Invoke-WebRequest -Uri $ZipUrl -OutFile $tmpZip -UseBasicParsing
+    $actualHash = (Get-FileHash -LiteralPath $tmpZip -Algorithm SHA256).Hash.ToUpperInvariant()
+    if ($actualHash -ne $ExpectedSha256) {
+        throw "SHA-256 mismatch! Expected $ExpectedSha256, got $actualHash. Aborting install."
+    }
+    Write-Host "SHA-256 verified ($actualHash)" -ForegroundColor Green
+    New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
+    Expand-Archive -LiteralPath $tmpZip -DestinationPath $InstallDir -Force
+} finally {
+    Remove-Item -LiteralPath $tmpZip -Force -ErrorAction SilentlyContinue
+}
+
+$InstallDir = (Get-Item -LiteralPath $InstallDir).FullName
+& (Join-Path $InstallDir 'nexora.cmd') --version
+if ($LASTEXITCODE -ne 0) { throw 'Nexora CLI failed to start. PATH was left unchanged.' }
 
 # Add InstallDir to current user PATH if missing (set NEXORA_SKIP_PATH=1 to skip)
 if ($env:NEXORA_SKIP_PATH -ne '1') {
@@ -39,5 +48,4 @@ if ($env:NEXORA_SKIP_PATH -ne '1') {
 }
 
 Write-Host "`nNexora CLI installed successfully!" -ForegroundColor Green
-& (Join-Path $InstallDir 'nexora.cmd') --version
 Write-Host "Try: nexora init   |   nexora doctor   |   nexora run --demo   |   nexora help"

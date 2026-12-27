@@ -135,20 +135,26 @@ export class DirectProviderAdapter implements ExecutionAdapter {
             mode: 'local',
             executionHost: 'Local Ollama',
           }));
+        const selected = config.selectedModel?.trim();
+        const matches = selected
+          ? models.some(m => m.id === selected || m.id === selected + ':latest')
+          : models.length > 0;
         return {
           installed: true,
           signedIn: 'yes',
-          modelSelectable: models.length > 0 ? 'yes' : 'no',
+          modelSelectable: matches ? 'yes' : 'no',
           tested: true,
-          ready: models.length > 0,
-          status: models.length > 0 ? 'ready' : 'installed',
+          ready: matches,
+          status: matches ? 'ready' : 'installed',
           publisher: 'Ollama',
           prerequisites: ['Ollama running on 127.0.0.1:11434'],
           installSummary: 'Local open-weight inference.',
           permissionsSummary: 'Loopback endpoint. Check whether the runtime uses cloud inference.',
           officialSetupUrl: 'https://ollama.com/download',
           lastCheckedAt: now,
-          detail: `Connected to Ollama (${models.length} model(s)).`,
+          detail: selected && !matches
+            ? 'Ollama is reachable, but this profile does not match an installed local model.'
+            : `Ollama reports ${models.length} local model(s). Inference has not been tested.`,
           models,
           capabilities: this.capabilities,
         };

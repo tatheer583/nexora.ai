@@ -501,12 +501,22 @@ export function parseT3UsageReportJson(
   };
 
   const out: MeterReadingInput[] = [];
-  const baseDate = parsed.utcDate || parsed.date || new Date().toISOString().slice(0, 10);
+  const checkDate = (date: string) => {
+    if (typeof date !== 'string' || !/^\d{4}-\d\d-\d\d$/.test(date) ||
+        !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date) {
+      throw new Error('Expected a valid UTC date (YYYY-MM-DD).');
+    }
+    return date;
+  };
+  const tokens = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+  const baseDate = checkDate(parsed.utcDate ?? parsed.date ?? new Date().toISOString().slice(0, 10));
 
   for (const [idx, m] of (parsed.models ?? []).entries()) {
     const model = String(m.model || 'Unknown model');
     const total = m.totalTokens ?? m.total;
-    if (typeof total !== 'number' || !Number.isFinite(total)) continue;
+    if (!tokens(total) || (m.inputTokens != null && !tokens(m.inputTokens)) || (m.outputTokens != null && !tokens(m.outputTokens))) {
+      throw new Error('Expected non-negative whole token counts.');
+    }
     out.push({
       id: `t3-utc-${baseDate}-${model}-${idx}`,
       workspaceId,
@@ -533,8 +543,8 @@ export function parseT3UsageReportJson(
   for (const [idx, e] of (parsed.entries ?? []).entries()) {
     const model = String(e.model || 'Unknown model');
     const total = e.totalTokens ?? e.total;
-    const utcDate = e.utcDate || baseDate;
-    if (typeof total !== 'number' || !Number.isFinite(total)) continue;
+    const utcDate = checkDate(e.utcDate ?? baseDate);
+    if (!tokens(total)) throw new Error('Expected a non-negative whole token count.');
     out.push({
       id: e.id || `t3-utc-${utcDate}-${model}-${idx}`,
       workspaceId,
@@ -556,5 +566,6 @@ export function parseT3UsageReportJson(
     });
   }
 
+  if (!out.length) throw new Error('Provide at least one usage entry.');
   return out;
 }

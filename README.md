@@ -50,6 +50,10 @@ node --test tests/cli.test.mjs
 
 See [Desktop/README.md](./Desktop/README.md), [docs/cli-command-reference.md](./docs/cli-command-reference.md), and [CONTRIBUTING.md](./CONTRIBUTING.md) (DCO `Signed-off-by` required for PRs).
 
+### Testing the download site
+
+From the repository root, run `npm ci`, `npm run typecheck`, `npm run build`, then `npm test`. The tests inspect the generated site. On a fresh checkout they create it if `dist/` is missing. Rebuild after editing the site. Use `npm run preview` and open the printed address under `/nexora.ai/` for local review.
+
 ---
 
 ## Nexora on Your Phone
@@ -79,18 +83,18 @@ For source builds, use the official [Electron 45.8.2 release](https://github.com
 Preview binaries on [GitHub Releases](https://github.com/tatheer583/nexora.ai/releases) are **unsigned preview builds** — always verify SHA-256 checksums against `SHA256SUMS.txt` before installing (see [SECURITY.md](./SECURITY.md) and [docs/CHECKSUM_VERIFICATION.md](./docs/CHECKSUM_VERIFICATION.md)).
 
 ### Windows (x64 Desktop Preview)
-1. Download `NexoraAIDesktop-Setup-<version>-x64.exe` from [GitHub Releases](https://github.com/tatheer583/nexora.ai/releases) or [tatheer583.github.io/nexora.ai](https://tatheer583.github.io/nexora.ai/#downloads).
-2. Verify its SHA-256 hash (`Get-FileHash .\NexoraAIDesktop-Setup-*.exe -Algorithm SHA256`).
+1. Download `NexoraAIDesktop-Setup-1.0.1-preview.9-x64.exe` from [Preview 9](https://github.com/tatheer583/nexora.ai/releases/tag/v1.0.1-preview.9) or [the download page](https://tatheer583.github.io/nexora.ai/#downloads).
+2. Verify the file using `Get-FileHash .\NexoraAIDesktop-Setup-1.0.1-preview.9-x64.exe -Algorithm SHA256`. Read the [SmartScreen guidance](./docs/WINDOWS_SMARTSCREEN.md) before installing.
 
 ### Linux (x64 Desktop Preview — `.deb` & Portable `.tar.gz`)
 - **Debian / Ubuntu / Mint / Pop!_OS:**
   ```bash
-  sudo apt install ./NexoraAIDesktop-<version>-linux-amd64.deb
+  sudo apt install ./NexoraAIDesktop-1.0.1-preview.9-linux-amd64.deb
   ```
 - **Portable Linux x64:**
   ```bash
-  tar -xzf NexoraAIDesktop-<version>-linux-x64.tar.gz
-  ./nexora-ai-desktop/install-desktop-entry.sh
+  tar -xzf NexoraAIDesktop-1.0.1-preview.9-linux-x64.tar.gz
+  ./nexora-ai-desktop/NexoraAIDesktop
   ```
 
 ### Nexora CLI (Windows, Linux & macOS · Node.js >= 22.14)
@@ -102,9 +106,9 @@ Preview binaries on [GitHub Releases](https://github.com/tatheer583/nexora.ai/re
   ```bash
   curl -fsSL https://tatheer583.github.io/nexora.ai/install.sh | bash
   ```
-- **Offline Update Manifest Inspection (Community Preview):**
+- **Inspect the local Community Preview manifest from the repository root**
   ```bash
-  nexora update --check --manifest ./community-manifest.json
+  nexora update --check --manifest ./public/community-manifest.json
   ```
 
 ---

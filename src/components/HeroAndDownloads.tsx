@@ -1,3 +1,4 @@
+import { navigateTabs, useCopyFeedback } from './interaction';
 import React, { useMemo, useState } from 'react';
 import {
   ArrowUpRight,
@@ -165,7 +166,7 @@ export const HeroSection: React.FC<{ manifest: ReleasesManifest }> = ({ manifest
                 </span>
               </div>
 
-              <div role="tablist" aria-label="Desktop preview screens" className="flex flex-wrap items-center gap-1">
+              <div role="tablist" onKeyDown={navigateTabs} aria-label="Desktop preview screens" className="flex flex-wrap items-center gap-1">
                 {PREVIEW_TABS.map((tab) => {
                   const isActive = activeShot === tab.id;
                   return (
@@ -173,6 +174,9 @@ export const HeroSection: React.FC<{ manifest: ReleasesManifest }> = ({ manifest
                       key={tab.id}
                       role="tab"
                       type="button"
+                      id={'shot-' + tab.id}
+                      aria-controls="screenshot-panel"
+                      tabIndex={isActive ? 0 : -1}
                       aria-selected={isActive}
                       onClick={() => setActiveShot(tab.id)}
                       className={`px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
@@ -188,7 +192,7 @@ export const HeroSection: React.FC<{ manifest: ReleasesManifest }> = ({ manifest
               </div>
             </div>
 
-            <div className="bg-black">
+            <div className="bg-black" role="tabpanel" id="screenshot-panel" aria-labelledby={'shot-' + activeShot}>
               <img
                 src={`${baseUrl}${currentShot.file}`}
                 alt={`Nexora AI Desktop — ${currentShot.label}`}
@@ -233,7 +237,7 @@ export const DownloadsSection: React.FC<{ manifest: ReleasesManifest }> = ({ man
   const [cliTab, setCliTab] = useState<'windows' | 'unix'>(
     detected === 'linux' || detected === 'macos' ? 'unix' : 'windows',
   );
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const { copyValue, copyLabel, copiedKey } = useCopyFeedback();
 
   const win = manifest.desktop['windows-x64'];
   const linux = manifest.desktop.linux;
@@ -241,16 +245,6 @@ export const DownloadsSection: React.FC<{ manifest: ReleasesManifest }> = ({ man
   const cli = manifest.cli;
 
   const cliSnippet = cliTab === 'windows' ? cli.installScripts.powershell : cli.installScripts.bash;
-
-  const copyValue = async (key: string, value: string) => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopiedKey(key);
-      setTimeout(() => setCopiedKey(null), 1800);
-    } catch {
-      // Clipboard restricted
-    }
-  };
 
   return (
     <section id="downloads" className="py-16 sm:py-20 studio-band border-b border-white/[0.08]">
@@ -329,7 +323,7 @@ export const DownloadsSection: React.FC<{ manifest: ReleasesManifest }> = ({ man
                     className="inline-flex items-center gap-1 text-[11px] text-zinc-400 hover:text-white cursor-pointer"
                   >
                     {copiedKey === 'win-sha' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-                    {copiedKey === 'win-sha' ? 'Copied' : 'Copy'}
+                    {copyLabel('win-sha')}
                   </button>
                 </div>
                 <code className="block text-[11px] font-mono text-zinc-400 break-all">{win.sha256}</code>
@@ -408,7 +402,7 @@ export const DownloadsSection: React.FC<{ manifest: ReleasesManifest }> = ({ man
                     className="inline-flex items-center gap-1 text-[11px] text-zinc-400 hover:text-white cursor-pointer"
                   >
                     {copiedKey === 'deb-sha' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-                    {copiedKey === 'deb-sha' ? 'Copied' : 'Copy'}
+                    {copyLabel('deb-sha')}
                   </button>
                 </div>
                 <code className="block text-[11px] font-mono text-zinc-400 break-all">{linux.sha256}</code>
@@ -444,7 +438,7 @@ export const DownloadsSection: React.FC<{ manifest: ReleasesManifest }> = ({ man
                         onClick={() => void copyValue('tar-sha', linuxTar.sha256)}
                         className="text-zinc-400 hover:text-white cursor-pointer"
                       >
-                        {copiedKey === 'tar-sha' ? 'Copied' : 'Copy'}
+                        {copyLabel('tar-sha')}
                       </button>
                     </div>
                     <code className="block text-[11px] font-mono text-zinc-400 break-all">{linuxTar.sha256}</code>
@@ -504,7 +498,7 @@ export const DownloadsSection: React.FC<{ manifest: ReleasesManifest }> = ({ man
                   className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] text-zinc-300 hover:text-white hover:bg-white/[0.08] cursor-pointer"
                 >
                   {copiedKey === 'cli-cmd' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-                  {copiedKey === 'cli-cmd' ? 'Copied' : 'Copy'}
+                  {copyLabel('cli-cmd')}
                 </button>
               </div>
               <pre className="p-3 text-[11px] font-mono text-sky-200 whitespace-pre-wrap break-all leading-relaxed">
@@ -549,14 +543,14 @@ export const DownloadsSection: React.FC<{ manifest: ReleasesManifest }> = ({ man
                   <div className="flex items-center justify-between">
                     <span className="text-emerald-400">Windows .zip SHA-256</span>
                     <button type="button" onClick={() => void copyValue('cli-zip', cli.windowsZip.sha256)} className="text-zinc-400 hover:text-white cursor-pointer">
-                      {copiedKey === 'cli-zip' ? 'Copied' : 'Copy'}
+                      {copyLabel('cli-zip')}
                     </button>
                   </div>
                   <code className="block text-zinc-400 break-all">{cli.windowsZip.sha256}</code>
                   <div className="flex items-center justify-between pt-1.5 border-t border-white/[0.06]">
                     <span className="text-emerald-400">Unix .tar.gz SHA-256</span>
                     <button type="button" onClick={() => void copyValue('cli-tar', cli.unixTarball.sha256)} className="text-zinc-400 hover:text-white cursor-pointer">
-                      {copiedKey === 'cli-tar' ? 'Copied' : 'Copy'}
+                      {copyLabel('cli-tar')}
                     </button>
                   </div>
                   <code className="block text-zinc-400 break-all">{cli.unixTarball.sha256}</code>
@@ -565,11 +559,15 @@ export const DownloadsSection: React.FC<{ manifest: ReleasesManifest }> = ({ man
                 <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
                   {CLI_COMMANDS.map((item) => (
                     <div key={item.cmd} className="p-2 rounded-lg bg-[#090a0f] border border-white/[0.06]">
-                      <code className="text-[11px] font-mono text-zinc-100 block">{item.cmd}</code>
+                      <code className="text-[11px] font-mono text-zinc-100 block break-words">{item.cmd}</code>
                       <p className="text-[11px] text-zinc-400 mt-0.5">{item.summary}</p>
                     </div>
                   ))}
                 </div>
+                <a href={`${import.meta.env.BASE_URL}community-manifest.json`} download="community-manifest.json"
+                  className="inline-flex py-2 text-xs text-zinc-200 underline underline-offset-2 hover:text-white">
+                  Download community-manifest.json for offline checks
+                </a>
               </div>
             </details>
           </article>

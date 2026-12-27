@@ -81,6 +81,19 @@ test('Ollama synthetic transport checks local model metadata before prompts and 
   assert.equal(JSON.parse(calls[2].init.body).messages.at(-1).content,prompt.prompt);
 });
 
+test('testing a saved Ollama profile checks that model, not merely a nonempty server', async () => {
+  const adapter = new DirectProviderAdapter('local_ollama', neverRead, async () =>
+    Response.json({ models: [{ name: 'local:latest' }, { name: 'alias', remote_model: 'remote' }] }));
+  for (const selectedModel of ['missing', 'alias', 'local:cloud', 'local:2b']) {
+    const check = await adapter.detect({ selectedModel });
+    assert.equal(check.ready, false);
+    assert.equal(check.modelSelectable, 'no');
+  }
+  for (const selectedModel of ['local', 'local:latest']) {
+    assert.equal((await adapter.detect({ selectedModel })).ready, true);
+  }
+});
+
 test('Ollama rejects remote hosts, cloud tags, cloud aliases, unknown metadata and blank output', async () => {
   const calls = [];
   const adapter = new DirectProviderAdapter('local_ollama',neverRead,async (url,init) => {
@@ -108,9 +121,10 @@ test('Renderer UI discloses HOLD posture, offers Local Ollama in onboarding, and
   const ops = fs.readFileSync(path.join(compDir, 'OperationsViews.tsx'), 'utf8');
   const biz = fs.readFileSync(path.join(compDir, 'BusinessViews.tsx'), 'utf8');
 
-  // F-UI-01: ChatView only marks local_ollama live (never held API-key or T3 profiles)
-  assert.match(primary, /const isLocalOllama = um\.connector === 'local_ollama'/);
-  assert.match(primary, /live:\s*isLocalOllama/);
+  // F-UI-01: Held profiles are unselectable in both chat and workflows.
+  assert.equal(primary.match(/disabled=\{m\.connector !== 'local_ollama'\}/g)?.length, 2);
+  assert.match(primary, /defaultLocalProfile\(modelOptions\)/);
+  assert.match(primary, /defaultLocalProfile\(userModels\)/);
   // F-UI-02: WorkflowView checks activeRun.workflowId and catches resume errors
   assert.match(primary, /Boolean\(activeRun\.workflowId\)/);
   assert.match(primary, /await onResumeRun\(activeRun\.id[\s\S]*?catch\s*\(/);

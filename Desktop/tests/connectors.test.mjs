@@ -151,6 +151,39 @@ test('T3 MCP adapter: discovery prefers Gemini Neon, enforces read-only, reconci
   db.close();
 });
 
+test('Colab results must be complete before staging or metering, and only measured token counts enter the ledger', t => {
+  const db = new DesktopDatabase(':memory:');
+  t.after(() => db.close());
+  const ws = db.ensureDefaultWorkspace();
+  const usage = new UsageService(db);
+  const service = new ColabIntegrationService(db, usage);
+  const request = { workspaceId: ws.id, title: 'Local job', objective: 'Count items', approvedFields: {} };
+  const { job } = service.createManualJobPackage(request);
+  service.recordExport(job);
+  const result = {
+    schemaVersion: 1, workspaceId: ws.id, jobId: job.jobId, stepId: job.stepId, attemptId: job.attemptId,
+    sourceReferences: [], model: 'Example', runtime: 'CPU', runtimeMinutes: 2,
+    startedAt: '2026-11-15T12:00:00Z', finishedAt: '2026-11-15T12:02:00Z',
+    result: { count: 3 }, errors: [], tokenBasis: 'locally_measured', promptTokens: 1, generatedTokens: 3,
+  };
+  const submit = patch => service.importJobResult(ws.id, JSON.stringify({ ...result, ...patch }));
+  for (const patch of [
+    { result: undefined }, { result: [] }, { jobId: {} }, { runtimeMinutes: -4 }, { runtimeMinutes: '6' },
+    { finishedAt: 'yesterday' }, { finishedAt: '2026-11-15T11:30:00Z' }, { model: [] }, { accelerator: {} },
+    { promptTokens: -8 }, { generatedTokens: 2.5 }, { generatedTokens: null },
+    { promptTokens: Number.MAX_SAFE_INTEGER }, { tokenBasis: 'estimated' }, { errors: 'oops' },
+  ]) assert.equal(submit(patch).accepted, false, 'invalid field ' + Object.keys(patch)[0]);
+  assert.equal(service.listJobs(ws.id)[0].status, 'exported');
+  assert.equal(db.conn.prepare('SELECT COUNT(*) AS n FROM meter_readings').get().n, 0);
+  const unmetered = submit({ tokenBasis: 'unavailable' });
+  assert.equal(unmetered.accepted, true);
+  assert.equal(unmetered.measuredTokens, null);
+  const summary = usage.getSummary({ workspaceId: ws.id, range: 'all' });
+  assert.equal(summary.colabRuntime.totalMinutes, 2);
+  assert.equal(summary.nexoraRuns.knownTokens, 0);
+  assert.throws(() => service.createManualJobPackage({ ...request, title: '  ' }));
+});
+
 test('Google Colab exchange: export scoped JSON, reject wrong-workspace/wrong-job/duplicates, strip forged approval, separate GPU min from tokens', async () => {
   const db = new DesktopDatabase(':memory:');
   const ws = db.ensureDefaultWorkspace();

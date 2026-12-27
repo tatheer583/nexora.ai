@@ -36,7 +36,7 @@ export async function detectAllConnectors(
     prerequisites: ['None — works immediately with zero external accounts or API spend'],
     installSummary: 'Built-in deterministic template & labeled fixture verification engine.',
     permissionsSummary: 'Local workspace SQLite only. Zero outbound network calls.',
-    officialSetupUrl: 'https://github.com/tatheer583/nexora-downloads',
+    officialSetupUrl: 'https://github.com/tatheer583/nexora.ai',
     lastCheckedAt: now,
     detail: 'Ready for offline onboarding tour, deterministic template drafting, and labeled fixture verification ($0.00 spend).',
     models: [

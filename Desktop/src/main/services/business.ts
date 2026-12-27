@@ -6,6 +6,7 @@
  * - Projects (founder-confirmed Win workspace), Multi-Currency Finance (integer cents), Scoped Knowledge/Memory, Scheduler
  */
 import { randomUUID } from 'node:crypto';
+import { isValidTimeZone, toLocalDate } from '../../shared/accounting';
 import {
   ALL_TOOLS,
   type ApprovalAuditRecord,
@@ -33,7 +34,7 @@ export function upsertCompanyProfileKnowledge(db: DesktopDatabase, ws: Workspace
   if (!content.trim()) return false;
   const docId = `k_company_${ws.id}`;
   const now = new Date().toISOString();
-  db.conn
+  const result = db.conn
     .prepare(
       `INSERT INTO knowledge_docs(id, workspace_id, scope, title, source_ref, content, trusted, revoked, created_at)
        VALUES(?, ?, 'owner_fact', ?, 'onboarding:company-profile', ?, 1, 0, ?)
@@ -42,11 +43,23 @@ export function upsertCompanyProfileKnowledge(db: DesktopDatabase, ws: Workspace
          title=excluded.title,
          content=excluded.content,
          trusted=1,
-         revoked=0,
-         created_at=excluded.created_at`,
+         created_at=excluded.created_at
+       WHERE knowledge_docs.workspace_id=excluded.workspace_id AND knowledge_docs.revoked=0`,
     )
     .run(docId, ws.id, `${ws.companyName} — Company Profile`, content, now);
-  return true;
+  return Number(result.changes) > 0;
+}
+
+/** Keep CLI edits and Desktop's owner facts in the same SQLite transaction. */
+export function updateWorkspaceAndProfile(db: DesktopDatabase, id: string, patch: Partial<WorkspaceRecord>): WorkspaceRecord {
+  return db.transaction(() => {
+    const updated = db.updateWorkspace(id, patch);
+    if (['companyName', 'companyDescription', 'companyIndustry', 'companyWebsite', 'companyContact',
+      'serviceAreas', 'preferredMarkets', 'timezone'].some(key => Object.hasOwn(patch, key))) {
+      upsertCompanyProfileKnowledge(db, updated);
+    }
+    return updated;
+  });
 }
 
 export const OWNER_ONLY_ACTIONS = new Set([
@@ -643,7 +656,7 @@ export class BusinessService {
    */
   public exportOpportunitySummary(workspaceId: string, includeFixtures = false): string {
     const items = this.listOpportunities(workspaceId)
-      .filter((o) => o.status !== 'closed_rejected' && (includeFixtures || !o.isDemoFixture))
+      .filter((o) => o.status !== 'closed_rejected' && o.status !== 'suppressed' && (includeFixtures || !o.isDemoFixture))
       .map((o) => ({
         kind: o.kind,
         country: o.country,
@@ -844,6 +857,7 @@ export class BusinessService {
     if (actorRole !== 'owner') {
       throw new Error('Only the workspace owner may approve, reject, or snooze proposals.');
     }
+    if (!['approved', 'rejected', 'snoozed'].includes(decision)) throw new Error('Invalid approval decision.');
     const row = this.db.conn
       .prepare('SELECT * FROM proposals WHERE id = ? AND workspace_id = ?')
       .get(proposalId, workspaceId);
@@ -972,6 +986,7 @@ export class BusinessService {
       .get(opportunityId, workspaceId);
     if (!oppRow) throw new Error(`Opportunity not found: ${opportunityId}`);
     const opp = this.mapOpportunity(oppRow);
+    if (opp.kind !== 'posted' || opp.status !== 'open') throw new Error('Only open posted opportunities can be confirmed.');
 
     const now = new Date().toISOString();
     const id = `prj_${randomUUID().slice(0, 10)}`;
@@ -1068,12 +1083,19 @@ export class BusinessService {
     if (actorRole !== 'owner') {
       throw new Error('Only the workspace owner may record financial entries.');
     }
-    if (!Number.isInteger(input.amountCents) || input.amountCents < 0) {
+    if (!Number.isSafeInteger(input.amountCents) || input.amountCents < 0) {
       throw new Error('Amount must be a non-negative integer number of minor currency units (cents).');
     }
     const id = `fin_${randomUUID().slice(0, 10)}`;
     const now = new Date().toISOString();
-    const cur = input.currency.trim().toUpperCase().slice(0, 6) || 'USD';
+    const cur = input.currency.trim().toUpperCase();
+    if (!/^[A-Z]{3}$/.test(cur)) throw new Error('Enter a three-letter currency code.');
+    if (!input.reference.trim()) throw new Error('Enter a unique reference.');
+    if (!['receipt', 'expense', 'model_cost', 'invoice_draft'].includes(input.kind)) throw new Error('Invalid entry type.');
+    const project = input.projectId ? this.db.conn.prepare('SELECT is_demo_fixture FROM projects WHERE workspace_id=? AND id=?')
+      .get(workspaceId, input.projectId) : null;
+    if (input.projectId && !project) throw new Error('Project not found in this workspace.');
+    const isDemoFixture = Boolean(input.isDemoFixture || project?.is_demo_fixture);
     this.db.conn
       .prepare(
         `INSERT INTO finance_entries(
@@ -1090,7 +1112,7 @@ export class BusinessService {
         input.reference.trim(),
         input.note?.trim() || '',
         now,
-        input.isDemoFixture ? 1 : 0,
+        isDemoFixture ? 1 : 0,
       );
     return {
       id,
@@ -1102,7 +1124,7 @@ export class BusinessService {
       reference: input.reference.trim(),
       note: input.note?.trim() || '',
       recordedAt: now,
-      isDemoFixture: Boolean(input.isDemoFixture),
+      isDemoFixture,
     };
   }
 
@@ -1114,7 +1136,9 @@ export class BusinessService {
     >;
   } {
     const entries = this.db.conn
-      .prepare('SELECT * FROM finance_entries WHERE workspace_id = ? ORDER BY recorded_at DESC')
+      .prepare(`SELECT f.*, p.is_demo_fixture AS project_demo FROM finance_entries f
+                LEFT JOIN projects p ON p.id=f.project_id AND p.workspace_id=f.workspace_id
+                WHERE f.workspace_id = ? ORDER BY f.recorded_at DESC`)
       .all(workspaceId)
       .map((r) => ({
         id: String(r.id),
@@ -1126,7 +1150,7 @@ export class BusinessService {
         reference: String(r.reference),
         note: String(r.note || ''),
         recordedAt: String(r.recorded_at),
-        isDemoFixture: Boolean(r.is_demo_fixture),
+        isDemoFixture: Boolean(r.is_demo_fixture || r.project_demo),
       }));
 
     const byCurrency: Record<
@@ -1259,22 +1283,25 @@ export class BusinessService {
       .prepare("SELECT finished_at FROM runs WHERE workspace_id = ? AND status = 'completed' ORDER BY finished_at DESC LIMIT 1")
       .get(workspaceId);
     const timeStr = ws?.scheduleTime || '08:17';
-    const [hh, mm] = timeStr.split(':').map((x) => Number(x) || 0);
-    // Compute next Asia/Karachi (UTC+5) slot cleanly
-    const pktMs = now.getTime() + 5 * 3600_000;
-    const pkt = new Date(pktMs);
-    const target = new Date(Date.UTC(pkt.getUTCFullYear(), pkt.getUTCMonth(), pkt.getUTCDate(), hh, mm, 0));
-    if (target.getTime() <= pktMs) {
+    // Compare wall times in the selected zone. This is only a preference
+    // label, never a background timer or a conversion to an execution instant.
+    const zone = ws?.scheduleTimezone ?? 'Asia/Karachi';
+    const timeZone = isValidTimeZone(zone) ? zone : 'UTC';
+    const localTime = new Intl.DateTimeFormat('en-GB', {
+      timeZone, hourCycle: 'h23', hour: '2-digit', minute: '2-digit',
+    }).format(now);
+    const target = new Date(toLocalDate(now.toISOString(), timeZone));
+    if (timeStr <= localTime) {
       target.setUTCDate(target.getUTCDate() + 1);
     }
-    const nextRunLabel = `${target.toISOString().slice(0, 16).replace('T', ' ')} (${ws?.scheduleTimezone || 'Asia/Karachi'})`;
+    const nextRunLabel = `${target.toISOString().slice(0, 10)} ${timeStr} (${timeZone})`;
     return {
       enabled: Boolean(ws?.scheduleEnabled),
       scheduleTime: timeStr,
-      timezone: ws?.scheduleTimezone || 'Asia/Karachi',
+      timezone: timeZone,
       nextRunLabel: ws?.scheduleEnabled
         ? `Preference saved for ${nextRunLabel} (manual trigger required — no background timer in Community Preview)`
-        : `Manual only (preferred slot ${timeStr} ${ws?.scheduleTimezone || 'Asia/Karachi'})`,
+        : `Manual only (preferred slot ${timeStr} ${timeZone})`,
       lastSuccessfulRun: lastRun?.finished_at ? String(lastRun.finished_at) : null,
       activeScheduler: 'Manual execution only (background timer not active in Community Preview)',
       catchUpPolicy: ws?.catchUpPolicy || 'single_catchup',

@@ -19,11 +19,15 @@ export const SalesView: React.FC<{
 }> = ({ opportunities, onConfirmWin, onExportCrm, onOpenExternal }) => {
   const [tab, setTab] = useState<'posted' | 'prospect' | 'inbound' | 'closed'>('posted');
   const [crmJsonPreview, setCrmJsonPreview] = useState('');
+  const [salesError, setSalesError] = useState('');
 
   const filtered = opportunities.filter((o) => {
     if (tab === 'closed') return o.status === 'closed_rejected' || o.status === 'suppressed';
     return o.kind === tab && o.status !== 'closed_rejected' && o.status !== 'suppressed';
   });
+  const categoryCount = (kind: OpportunityRecord['kind']) => opportunities.filter(o =>
+    o.kind === kind && o.status !== 'closed_rejected' && o.status !== 'suppressed',
+  ).length;
 
   return (
     <div>
@@ -47,19 +51,20 @@ export const SalesView: React.FC<{
 
       <div style={{ display: 'flex', gap: 6, marginBottom: 12, flexWrap: 'wrap' }}>
         <button className={`btn btn-sm ${tab === 'posted' ? 'btn-primary' : ''}`} onClick={() => setTab('posted')}>
-          Posted Projects ({opportunities.filter((o) => o.kind === 'posted' && o.status !== 'closed_rejected').length})
+          Posted Projects ({categoryCount('posted')})
         </button>
         <button className={`btn btn-sm ${tab === 'prospect' ? 'btn-primary' : ''}`} onClick={() => setTab('prospect')}>
-          Speculative Prospects ({opportunities.filter((o) => o.kind === 'prospect' && o.status !== 'closed_rejected').length})
+          Speculative Prospects ({categoryCount('prospect')})
         </button>
         <button className={`btn btn-sm ${tab === 'inbound' ? 'btn-primary' : ''}`} onClick={() => setTab('inbound')}>
-          Inbound ({opportunities.filter((o) => o.kind === 'inbound').length})
+          Inbound ({categoryCount('inbound')})
         </button>
         <button className={`btn btn-sm ${tab === 'closed' ? 'btn-primary' : ''}`} onClick={() => setTab('closed')}>
           Closed / Rejected ({opportunities.filter((o) => o.status === 'closed_rejected' || o.status === 'suppressed').length})
         </button>
       </div>
 
+      {salesError && <div role="alert" className="banner banner-danger">{salesError}</div>}
       <div className="card">
         <div className="table-wrap">
           <table>
@@ -84,7 +89,11 @@ export const SalesView: React.FC<{
                   <td><span className={`pill ${statusPillClass(o.status)}`}>{o.status}</span></td>
                   <td>
                     {o.kind === 'posted' && o.status === 'open' && (
-                      <button className="btn btn-primary btn-sm" onClick={() => void onConfirmWin(o.id)}>Confirm Win → Project</button>
+                      <button className="btn btn-primary btn-sm" onClick={async () => {
+                        setSalesError('');
+                        try { await onConfirmWin(o.id); }
+                        catch { setSalesError('Could not create a project. Check owner access and opportunity status.'); }
+                      }}>{o.isDemoFixture ? 'Create demo project' : 'Confirm Win → Project'}</button>
                     )}
                   </td>
                 </tr>
@@ -122,7 +131,7 @@ export const ProjectsView: React.FC<{ projects: ProjectRecord[] }> = ({ projects
         <div key={p.id} className="card">
           <div className="card-header">
             <div>
-              <h3 className="card-title">{p.name}</h3>
+              <h3 className="card-title">{p.name} {p.isDemoFixture && <span className="pill pill-warn">Demo project</span>}</h3>
               <div className="muted">Client: {p.client} · Invoice Draft: <span className="mono">{p.invoiceDraftRef}</span></div>
             </div>
             <span className={`pill ${statusPillClass(p.status)}`}>{p.status}</span>
@@ -148,10 +157,12 @@ export const FinanceView: React.FC<{
   onAddEntry: (entry: { kind: FinanceEntry['kind']; amountCents: number; currency: string; reference: string; note: string }) => Promise<void>;
 }> = ({ finance, onAddEntry }) => {
   const [kind, setKind] = useState<FinanceEntry['kind']>('receipt');
-  const [amount, setAmount] = useState('0');
+  const [amount, setAmount] = useState('');
   const [currency, setCurrency] = useState('USD');
   const [ref, setRef] = useState('');
   const [note, setNote] = useState('');
+  const [financeError, setFinanceError] = useState('');
+  const [saving, setSaving] = useState(false);
 
   const fmt = (cents: number, cur: string) => `${cur} ${(cents / 100).toFixed(2)}`;
   const currencies = Object.keys(finance.byCurrency);
@@ -198,22 +209,36 @@ export const FinanceView: React.FC<{
           <input className="input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Evidence / note" />
           <button
             className="btn btn-primary"
-            disabled={!ref.trim()}
+            disabled={saving || !ref.trim() || !amount.trim()}
             onClick={async () => {
-              await onAddEntry({
-                kind,
-                amountCents: Math.round((Number(amount) || 0) * 100),
-                currency,
-                reference: ref.trim(),
-                note,
-              });
-              setRef('');
-              setNote('');
+              setFinanceError('');
+              const [whole, fraction = ''] = amount.split('.');
+              const amountCents = Number(whole + fraction.padEnd(2, '0'));
+              if (!/^(?:\d+|\d*\.\d{1,2})$/.test(amount) || !Number.isSafeInteger(amountCents)) {
+                setFinanceError('Enter a non-negative amount with up to two decimal places.');
+                return;
+              }
+              if (!/^[a-z]{3}$/i.test(currency.trim())) {
+                setFinanceError('Enter a three-letter currency code such as USD.');
+                return;
+              }
+              setSaving(true);
+              try {
+                await onAddEntry({ kind, amountCents, currency, reference: ref.trim(), note });
+                setAmount('');
+                setRef('');
+                setNote('');
+              } catch {
+                setFinanceError('Could not save this entry. Check owner access and use a unique reference.');
+              } finally {
+                setSaving(false);
+              }
             }}
           >
             Record Entry
           </button>
         </div>
+        {financeError && <div role="alert" className="banner banner-danger">{financeError}</div>}
       </div>
 
       <div className="card">
@@ -226,7 +251,7 @@ export const FinanceView: React.FC<{
               {finance.entries.map((e) => (
                 <tr key={e.id}>
                   <td className="mono muted">{e.recordedAt.slice(0, 10)}</td>
-                  <td><span className="pill">{e.kind}</span></td>
+                  <td><span className="pill">{e.kind}</span> {e.isDemoFixture && <span className="pill pill-warn">Demo</span>}</td>
                   <td className="mono">{e.reference}</td>
                   <td className="mono">{fmt(e.amountCents, e.currency)}</td>
                   <td className="muted">{e.note}</td>
@@ -401,11 +426,21 @@ export const ActivitySettingsView: React.FC<{
   onDownloadUpdate,
   onInstallUpdate,
   onOpenExternal,
-  onUpdateWorkspace,
+  onUpdateWorkspace: saveWorkspace,
   onBackup,
   onDeleteWorkspaceData,
 }) => {
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [settingsError, setSettingsError] = useState('');
+  const onUpdateWorkspace = async (patch: Partial<WorkspaceRecord>) => {
+    setSettingsError('');
+    try { await saveWorkspace(patch); }
+    catch {
+      setSettingsError(patch.timezone !== undefined
+        ? 'Time zone was not saved. Use a valid time zone such as Asia/Karachi or UTC.'
+        : 'Could not save your changes. Check the value and your workspace permissions.');
+    }
+  };
 
   if (mode === 'activity') {
     return (
@@ -433,13 +468,14 @@ export const ActivitySettingsView: React.FC<{
 
   return (
     <div>
+      {settingsError && <div role="alert" className="banner banner-danger">{settingsError}</div>}
       <div className="grid-2">
         <div className="card">
           <h3 className="card-title" style={{ marginBottom: 10 }}>Company Profile & Workspace Preferences</h3>
           <div className="grid-2">
             <div className="field">
               <label>Company Name</label>
-              <input className="input" defaultValue={workspace.companyName} onBlur={(e) => void onUpdateWorkspace({ companyName: e.target.value })} />
+              <input className="input" aria-label="Company Name" defaultValue={workspace.companyName} onBlur={(e) => void onUpdateWorkspace({ companyName: e.target.value })} />
             </div>
             <div className="field">
               <label>Industry / Sector</label>
@@ -485,11 +521,11 @@ export const ActivitySettingsView: React.FC<{
           <div className="grid-2">
             <div className="field">
               <label>Timezone</label>
-              <input className="input" defaultValue={workspace.timezone} onBlur={(e) => void onUpdateWorkspace({ timezone: e.target.value })} />
+              <input className="input" aria-label="Timezone" defaultValue={workspace.timezone} onBlur={(e) => void onUpdateWorkspace({ timezone: e.target.value })} />
             </div>
             <div className="field">
               <label>Hourly Rate (USD)</label>
-              <input className="input" type="number" defaultValue={workspace.hourlyRateUsd} onBlur={(e) => void onUpdateWorkspace({ hourlyRateUsd: Number(e.target.value) || 25 })} />
+              <input className="input" type="number" min="0" step="0.01" defaultValue={workspace.hourlyRateUsd} onBlur={(e) => void onUpdateWorkspace({ hourlyRateUsd: e.target.valueAsNumber })} />
             </div>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}>

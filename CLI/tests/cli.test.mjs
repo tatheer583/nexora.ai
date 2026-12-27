@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { DatabaseSync } from 'node:sqlite';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 
 const CLI_BIN = path.resolve(import.meta.dirname, '..', 'dist', 'nexora.mjs');
 
@@ -272,4 +272,155 @@ test('CLI archives are repeatable, include the exact notices and preserve execut
     pos += 46 + nameLength;
   }
   assert.equal(files.size, 0);
+});
+
+// Keep every fallback path synthetic, including malformed command lines.
+function isolatedCli(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nx-cli-options-'));
+  const db = path.join(dir, 'my workspace.db');
+  const fallback = path.join(dir, 'must-not-open.db');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const invoke = (...args) => spawnSync(process.execPath, [CLI_BIN, ...args], {
+    env: { ...process.env, NEXORA_DB_PATH: fallback }, encoding: 'utf8', timeout: 15000, cwd: dir,
+  });
+  const json = (...args) => {
+    const result = invoke(...args, '--json', '--db', db);
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  };
+  return { db, fallback, invoke, json };
+}
+
+test('global flags are position independent and malformed options never select a fallback workspace', (t) => {
+  const { db, fallback, invoke } = isolatedCli(t);
+  for (const args of [
+    ['init', '--db'], ['init', '--db='], ['init', '--db', ' ', '--json'],
+    ['init', '--db', '--company', 'Example'], ['init', '--db', db, '--db', fallback],
+    ['models', '--json', 'delete'], ['workflows', 'typo'], ['agents', 'activate', '--json'],
+    ['run', 'task', '--model-id'], ['run', '--demo', '--model-id', 'x'], ['init', '--typo'], ['not-a-command'],
+  ]) {
+    assert.equal(invoke(...args).status, 1, args.join(' '));
+    assert.ok(!fs.existsSync(fallback) && !fs.existsSync(db), args.join(' '));
+  }
+  const ok = invoke('--db', db, '--json', 'init', '--company=Option Studio');
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.equal(JSON.parse(ok.stdout).companyName, 'Option Studio');
+  const act = invoke('agents', '--json', '--db=' + db, 'activate', 'Opportunity Researcher');
+  assert.equal(JSON.parse(act.stdout).active, true);
+  assert.ok(!fs.existsSync(fallback));
+});
+
+test('init preserves existing settings, rejects bad time zones, and activity validates limits', (t) => {
+  const { db, json, invoke } = isolatedCli(t);
+  const first = json('init', '--company', 'Synthetic West', '--timezone', 'America/Vancouver');
+  const again = json('init');
+  assert.equal(again.companyName, first.companyName);
+  assert.equal(again.timezone, first.timezone);
+  const invalid = invoke('init', '--company', 'Unwanted', '--timezone', 'Mistyped/Zone', '--db', db);
+  assert.equal(invalid.status, 1);
+  assert.match(invalid.stderr, /time ?zone/i);
+  assert.equal(json('status').workspace.companyName, first.companyName);
+  for (const limit of ['2.5', '0', '-4', 'oops']) {
+    const result = invoke('activity', '--limit=' + limit, '--db', db);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /limit/);
+  }
+});
+
+test('sample accounting never creates or contaminates a workspace ledger', (t) => {
+  const { db, json } = isolatedCli(t);
+  const demo = json('usage', '--fixture');
+  assert.equal(demo.nexoraRuns.knownTokens, 4250);
+  assert.equal(demo.fixture, true);
+  assert.ok(!fs.existsSync(db));
+  json('init', '--company', 'Real Ledger');
+  json('usage', '--fixture');
+  const stats = json('usage');
+  assert.equal(stats.nexoraRuns.knownTokens, 0);
+  assert.equal(stats.providerTotals.bySourceAndModel.length, 0);
+  assert.equal(stats.colabRuntime.totalMinutes, 0);
+});
+
+test('model edits require a unique target and disabling the default clears the workspace route', (t) => {
+  const { db, json, invoke } = isolatedCli(t);
+  const add = (...args) => json('models', 'add', '--connector', 'local_ollama', '--model', 'fixture', '--label', 'Desk', ...args);
+  const a = add('--default');
+  const b = add();
+  for (const sub of ['disable', 'remove']) {
+    const result = invoke('models', sub, 'desk', '--db', db);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /ambiguous/i);
+    assert.equal(json('models', 'list').length, 2);
+  }
+  assert.equal(json('models', 'disable', a.id).isDefault, false);
+  const conn = new DatabaseSync(db, { readOnly: true });
+  try {
+    assert.equal(conn.prepare('SELECT default_connector FROM workspaces').get().default_connector, 'offline_fixture');
+  } finally { conn.close(); }
+  assert.equal(json('models', 'remove', b.id).id, b.id);
+  assert.equal(json('models', 'list')[0].id, a.id);
+});
+
+test('CLI routes only explicit enabled model IDs and separates flags from prompts', async (t) => {
+  const { db, json } = isolatedCli(t);
+  const local = json('models', 'add', '--connector', 'local_ollama', '--model', 'fixture',
+    '--base-url', 'http://127.0.0.1:39511', '--default');
+  const { runCli } = await import('../dist/nexora.mjs');
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    const body = JSON.parse(options.body);
+    calls.push({ url, body });
+    if (url.endsWith('/api/show')) return Response.json({ details: { family: 'fixture' } });
+    return Response.json({ model: 'fixture', message: { content: 'Synthetic reply' }, prompt_eval_count: 5, eval_count: 2 });
+  });
+  const run = (...args) => runCli(['run', ...args, '--db', db, '--json']);
+  const offline = await run('Offline only');
+  assert.equal(offline.code, 0);
+  assert.equal(calls.length, 0);
+  const reply = await run('--model-id', local.id, 'Only my task');
+  assert.equal(reply.code, 0);
+  assert.equal(JSON.parse(reply.stdout).reply, 'Synthetic reply');
+  assert.deepEqual(calls.map(c => c.url), ['http://127.0.0.1:39511/api/show', 'http://127.0.0.1:39511/api/chat']);
+  const prompt = calls[1].body.messages.at(-1).content;
+  assert.ok(prompt.includes('Only my task') && !prompt.includes(local.id));
+  assert.equal(json('usage').nexoraRuns.knownTokens, 7);
+  json('models', 'disable', local.id);
+  assert.equal((await run('--model-id', local.id, 'Disabled')).code, 1);
+  const held = json('models', 'add', '--connector', 'gemini_api', '--model', 'held');
+  assert.equal((await run('Held', '--model-id=' + held.id)).code, 1);
+  assert.equal(calls.length, 2);
+});
+
+test('mistyped Colab hardware cannot silently export a CPU job', t => {
+  const { db, invoke } = isolatedCli(t);
+  const target = db + '.json';
+  const result = invoke('colab', 'export', '--runtime', 'l5', '--out', target, '--db', db);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /runtime/i);
+  assert.equal(fs.existsSync(target), false);
+  assert.equal(fs.existsSync(db), false);
+});
+
+test('CLI and Desktop share a single company profile and keep revoked knowledge revoked', t => {
+  const { db, json, invoke } = isolatedCli(t);
+  json('init', '--company', 'First Studio', '--timezone', 'UTC');
+  const storage = new DatabaseSync(db);
+  try {
+    const docs = () => storage.prepare("SELECT * FROM knowledge_docs WHERE source_ref = 'onboarding:company-profile'").all();
+    assert.equal(docs().length, 1);
+    assert.match(docs()[0].content, /First Studio/);
+    json('company', '--name', 'Next Studio', '--description', 'Local design');
+    assert.equal(docs().length, 1);
+    assert.match(docs()[0].content, /Next Studio/);
+    assert.match(docs()[0].content, /Local design/);
+    assert.doesNotMatch(docs()[0].content, /First Studio/);
+    storage.exec("CREATE TRIGGER reject_profile BEFORE UPDATE ON knowledge_docs BEGIN SELECT RAISE(ABORT,'Synthetic write error'); END;");
+    assert.equal(invoke('company', '--name', 'Aborted', '--db', db).status, 1);
+    assert.equal(json('company').companyName, 'Next Studio');
+    storage.exec('DROP TRIGGER reject_profile; UPDATE knowledge_docs SET revoked=1');
+    json('init', '--timezone', 'Asia/Karachi');
+    assert.equal(docs()[0].revoked, 1);
+  } finally {
+    storage.close();
+  }
 });
