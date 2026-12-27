@@ -14,7 +14,7 @@ const REPO_DOC_LINKS = [
 ];
 
 export const ResourcesHubSection: React.FC<{ manifest: ReleasesManifest }> = ({ manifest }) => {
-  const [activeTab, setActiveTab] = useState<ResourceTab>('docs');
+  const [activeTab, setActiveTab] = useState<ResourceTab>('faq');
   const [query, setQuery] = useState('');
   const [selectedDocId, setSelectedDocId] = useState(DOC_ARTICLES[0].id);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -60,25 +60,25 @@ export const ResourcesHubSection: React.FC<{ manifest: ReleasesManifest }> = ({ 
   };
 
   return (
-    <section id="docs" className="py-14 sm:py-16 max-w-6xl mx-auto px-4 sm:px-6 border-b border-white/[0.08] lazy-section">
+    <section id="docs" className="py-16 sm:py-20 max-w-6xl mx-auto px-4 sm:px-6 border-b border-white/[0.08] lazy-section">
       <span id="faq" className="sr-only" aria-hidden="true" />
       <span id="changelog" className="sr-only" aria-hidden="true" />
 
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6">
         <div>
-          <p className="text-xs font-mono uppercase tracking-wider text-indigo-400">Documentation &amp; Reference</p>
-          <h2 className="text-2xl sm:text-3xl font-bold tracking-[-0.03em] mt-1 text-white">
-            Guides, answers &amp; release history
+          <p className="text-xs font-semibold uppercase tracking-wider text-indigo-400">Help &amp; Docs</p>
+          <h2 className="text-2xl sm:text-4xl font-bold tracking-[-0.03em] mt-1 text-white">
+            Questions, guides &amp; release notes
           </h2>
         </div>
 
-        {/* Clean Tab Bar */}
+        {/* Friendly Pill Tab Bar */}
         <div role="tablist" aria-label="Documentation sections" className="inline-flex p-1 rounded-xl studio-surface self-start sm:self-auto">
           {(
             [
-              { id: 'docs', label: `Docs (${DOC_ARTICLES.length})` },
               { id: 'faq', label: `FAQ (${FAQ_ITEMS.length})` },
-              { id: 'changelog', label: 'Changelog' },
+              { id: 'docs', label: `Guides (${DOC_ARTICLES.length})` },
+              { id: 'changelog', label: 'Release History' },
             ] as Array<{ id: ResourceTab; label: string }>
           ).map((tab) => (
             <button
@@ -89,7 +89,7 @@ export const ResourcesHubSection: React.FC<{ manifest: ReleasesManifest }> = ({ 
               onClick={() => setActiveTab(tab.id)}
               className={`px-3.5 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
                 activeTab === tab.id
-                  ? 'bg-white text-black font-semibold'
+                  ? 'bg-indigo-500 text-white font-semibold'
                   : 'text-zinc-400 hover:text-white'
               }`}
             >
@@ -99,7 +99,7 @@ export const ResourcesHubSection: React.FC<{ manifest: ReleasesManifest }> = ({ 
         </div>
       </div>
 
-      {/* Quick External Repo Documentation Pills */}
+      {/* Quick External Repo Guides */}
       <div className="mb-6 flex flex-wrap gap-2 text-xs">
         {REPO_DOC_LINKS.map((item) => (
           <a
@@ -107,7 +107,7 @@ export const ResourcesHubSection: React.FC<{ manifest: ReleasesManifest }> = ({ 
             href={item.href}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg studio-surface text-zinc-300 hover:text-white hover:border-white/20 transition"
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg studio-surface text-zinc-300 hover:text-white hover:border-white/20 transition"
           >
             <span>{item.label}</span>
             <ArrowUpRight className="w-3 h-3 text-zinc-500" />
@@ -115,76 +115,7 @@ export const ResourcesHubSection: React.FC<{ manifest: ReleasesManifest }> = ({ 
         ))}
       </div>
 
-      {/* Tab 1: Documentation */}
-      {activeTab === 'docs' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          <div className="min-w-0 lg:col-span-4 space-y-2.5">
-            <div className="relative">
-              <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="search"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Filter topics…"
-                aria-label="Filter documentation topics"
-                className="w-full pl-9 pr-3 py-2 rounded-xl bg-[#0c0d10] border border-white/[0.1] text-sm text-white placeholder:text-zinc-500 focus:border-indigo-400/60"
-              />
-            </div>
-
-            <div className="space-y-1 max-h-[360px] overflow-y-auto pr-1">
-              {filteredDocs.map((topic) => (
-                <button
-                  key={topic.id}
-                  type="button"
-                  onClick={() => setSelectedDocId(topic.id)}
-                  className={`w-full text-left px-3 py-2.5 rounded-xl border transition cursor-pointer ${
-                    activeDoc.id === topic.id
-                      ? 'bg-[#151722] border-indigo-400/40 text-white'
-                      : 'bg-[#0c0d10] border-white/[0.06] text-zinc-400 hover:text-white hover:border-white/15'
-                  }`}
-                >
-                  <div className="text-[10px] font-mono uppercase text-zinc-500">{topic.category}</div>
-                  <div className="text-xs font-medium mt-0.5">{topic.title}</div>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <article className="min-w-0 lg:col-span-8 p-5 sm:p-6 rounded-2xl studio-card space-y-3.5">
-            <div className="flex items-center gap-2 text-xs font-mono text-zinc-400">
-              <BookOpen className="w-3.5 h-3.5 text-indigo-400" />
-              <span>{activeDoc.category}</span>
-            </div>
-            <h3 className="text-xl font-semibold tracking-tight text-white">{activeDoc.title}</h3>
-            <p className="text-sm text-zinc-300">{activeDoc.summary}</p>
-            <div className="space-y-2.5 pt-1">
-              {activeDoc.body.map((para, i) => (
-                <p key={i} className="text-sm text-zinc-400 leading-relaxed">{para}</p>
-              ))}
-            </div>
-            {activeDoc.code && (
-              <div className="mt-3 rounded-xl bg-[#08090c] border border-white/[0.08] overflow-hidden">
-                <div className="flex items-center justify-between px-3.5 py-2 border-b border-white/[0.08] bg-[#0e0f13]">
-                  <span className="text-[11px] font-mono text-zinc-400">Command</span>
-                  <button
-                    type="button"
-                    onClick={() => void copyCode(activeDoc.id, activeDoc.code!)}
-                    className="inline-flex items-center gap-1 text-xs font-mono text-zinc-300 hover:text-white cursor-pointer"
-                  >
-                    {copiedId === activeDoc.id ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                    {copiedId === activeDoc.id ? 'Copied' : 'Copy'}
-                  </button>
-                </div>
-                <pre className="p-3.5 text-xs font-mono text-zinc-200 overflow-x-auto">
-                  <code>{activeDoc.code}</code>
-                </pre>
-              </div>
-            )}
-          </article>
-        </div>
-      )}
-
-      {/* Tab 2: FAQ */}
+      {/* Tab 1: FAQ (Default — immediately approachable for everyday visitors!) */}
       {activeTab === 'faq' && (
         <div className="max-w-3xl space-y-2.5">
           {FAQ_ITEMS.map((item, idx) => {
@@ -201,13 +132,82 @@ export const ResourcesHubSection: React.FC<{ manifest: ReleasesManifest }> = ({ 
                   <ChevronDown className={`w-4 h-4 text-zinc-400 transition-transform shrink-0 ${isOpen ? 'rotate-180' : ''}`} />
                 </button>
                 {isOpen && (
-                  <div className="px-4 pb-4 text-sm text-zinc-400 leading-relaxed border-t border-white/[0.06] pt-3">
+                  <div className="px-4 pb-4 text-sm text-zinc-300 leading-relaxed border-t border-white/[0.06] pt-3">
                     {item.a}
                   </div>
                 )}
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* Tab 2: Searchable Guides */}
+      {activeTab === 'docs' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          <div className="min-w-0 lg:col-span-4 space-y-2.5">
+            <div className="relative">
+              <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search guides…"
+                aria-label="Search documentation guides"
+                className="w-full pl-9 pr-3 py-2.5 rounded-xl bg-[#111319] border border-white/[0.1] text-sm text-white placeholder:text-zinc-500 focus:border-indigo-400/60"
+              />
+            </div>
+
+            <div className="space-y-1 max-h-[360px] overflow-y-auto pr-1">
+              {filteredDocs.map((topic) => (
+                <button
+                  key={topic.id}
+                  type="button"
+                  onClick={() => setSelectedDocId(topic.id)}
+                  className={`w-full text-left px-3 py-2.5 rounded-xl border transition cursor-pointer ${
+                    activeDoc.id === topic.id
+                      ? 'bg-indigo-500/15 border-indigo-400/45 text-white'
+                      : 'bg-[#111319] border-white/[0.06] text-zinc-400 hover:text-white hover:border-white/15'
+                  }`}
+                >
+                  <div className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">{topic.category}</div>
+                  <div className="text-xs font-medium mt-0.5">{topic.title}</div>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <article className="min-w-0 lg:col-span-8 p-5 sm:p-6 rounded-2xl studio-card space-y-3.5">
+            <div className="flex items-center gap-2 text-xs text-indigo-300 font-medium">
+              <BookOpen className="w-3.5 h-3.5" />
+              <span>{activeDoc.category}</span>
+            </div>
+            <h3 className="text-xl font-semibold tracking-tight text-white">{activeDoc.title}</h3>
+            <p className="text-sm text-zinc-200">{activeDoc.summary}</p>
+            <div className="space-y-2.5 pt-1">
+              {activeDoc.body.map((para, i) => (
+                <p key={i} className="text-sm text-zinc-400 leading-relaxed">{para}</p>
+              ))}
+            </div>
+            {activeDoc.code && (
+              <div className="mt-3 rounded-xl bg-[#090a0f] border border-white/[0.08] overflow-hidden">
+                <div className="flex items-center justify-between px-3.5 py-2 border-b border-white/[0.08] bg-[#12141c]">
+                  <span className="text-[11px] font-mono text-zinc-400">Command</span>
+                  <button
+                    type="button"
+                    onClick={() => void copyCode(activeDoc.id, activeDoc.code!)}
+                    className="inline-flex items-center gap-1 text-xs text-zinc-300 hover:text-white cursor-pointer"
+                  >
+                    {copiedId === activeDoc.id ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                    {copiedId === activeDoc.id ? 'Copied' : 'Copy'}
+                  </button>
+                </div>
+                <pre className="p-3.5 text-xs font-mono text-sky-200 whitespace-pre-wrap break-all">
+                  <code>{activeDoc.code}</code>
+                </pre>
+              </div>
+            )}
+          </article>
         </div>
       )}
 
@@ -219,11 +219,11 @@ export const ResourcesHubSection: React.FC<{ manifest: ReleasesManifest }> = ({ 
               <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                 <div className="flex items-center gap-2">
                   <span className="font-mono font-semibold text-white">v{latestRelease.version}</span>
-                  <span className="px-2 py-0.5 rounded-full text-[11px] font-mono bg-amber-500/10 text-amber-300 border border-amber-500/25">
+                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-indigo-500/15 text-indigo-200 border border-indigo-400/30">
                     Current Preview
                   </span>
                 </div>
-                <span className="text-xs font-mono text-zinc-400">
+                <span className="text-xs text-zinc-400">
                   {latestRelease.date} · {latestRelease.status}
                 </span>
               </div>
@@ -237,13 +237,13 @@ export const ResourcesHubSection: React.FC<{ manifest: ReleasesManifest }> = ({ 
 
           {earlierReleases.length > 0 && (
             <details className="rounded-xl studio-surface p-4 group">
-              <summary className="flex items-center justify-between cursor-pointer text-xs font-medium text-zinc-300 hover:text-white select-none">
+              <summary className="flex items-center justify-between cursor-pointer text-xs font-medium text-zinc-200 hover:text-white select-none">
                 <span>Earlier preview releases ({earlierReleases.length} archived)</span>
                 <ChevronDown className="w-4 h-4 text-zinc-500 transition-transform group-open:rotate-180" />
               </summary>
               <div className="mt-3 pt-3 border-t border-white/[0.08] space-y-2.5">
                 {earlierReleases.map((rel) => (
-                  <div key={rel.version} className="p-3.5 rounded-xl bg-[#08090c] border border-white/[0.06]">
+                  <div key={rel.version} className="p-3.5 rounded-xl bg-[#090a0f] border border-white/[0.06]">
                     <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5 text-xs font-mono">
                       <span className="text-zinc-200 font-semibold">v{rel.version}</span>
                       <span className="text-zinc-500">{rel.date} · {rel.status}</span>
@@ -275,25 +275,25 @@ export const Footer: React.FC<{ manifest: ReleasesManifest }> = ({ manifest }) =
           <div>
             <div className="text-white font-semibold">{manifest.product} · {manifest.company}</div>
             <div className="text-zinc-500 mt-0.5">
-              Operated by Muhammad Tatheer (Pakistan) · Apache-2.0 Community Source (Desktop/, CLI/, 11 docs)
+              Operated by Muhammad Tatheer (Pakistan) · Apache-2.0 Community Source
             </div>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 font-mono">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
           <a href={manifest.releasesUrl} target="_blank" rel="noopener noreferrer" className="hover:text-white">
             Releases
           </a>
           <a href="?mobile" className="hover:text-white">
             Phone tasks
           </a>
-          <a href={`${import.meta.env.BASE_URL}releases.json`} className="hover:text-white">
+          <a href={`${import.meta.env.BASE_URL}releases.json`} className="font-mono hover:text-white">
             releases.json
           </a>
-          <a href={`${import.meta.env.BASE_URL}community-manifest.json`} className="hover:text-white">
+          <a href={`${import.meta.env.BASE_URL}community-manifest.json`} className="font-mono hover:text-white">
             community-manifest.json
           </a>
-          <a href={`${import.meta.env.BASE_URL}update-manifest.json`} className="hover:text-white">
+          <a href={`${import.meta.env.BASE_URL}update-manifest.json`} className="font-mono hover:text-white">
             update-manifest.json (legacy)
           </a>
           <a

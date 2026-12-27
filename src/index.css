@@ -3,14 +3,15 @@
 @layer base {
   :root {
     color-scheme: dark;
-    --bg: #060608;
-    --bg-elev: #0c0d10;
-    --bg-card: #101116;
+    --bg: #09090b;
+    --bg-band: #0d0f14;
+    --bg-elev: #111319;
+    --bg-card: #12141c;
     --fg: #f8fafc;
     --fg-muted: #a1a1aa;
     --fg-dim: #71717a;
-    --border: rgba(255, 255, 255, 0.08);
-    --border-strong: rgba(255, 255, 255, 0.16);
+    --border: rgba(255, 255, 255, 0.085);
+    --border-strong: rgba(255, 255, 255, 0.17);
     --accent: #818cf8;
     --ok: #34d399;
     --warn: #fbbf24;
@@ -43,15 +44,17 @@
   }
 }
 
+/* Tactile layered card with crisp top hairline */
 .studio-card {
-  background: var(--bg-card);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.04) 0%, rgba(255, 255, 255, 0.012) 100%), var(--bg-card);
   border: 1px solid var(--border);
-  transition: border-color 160ms ease, background-color 160ms ease;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  transition: border-color 180ms ease, transform 180ms ease, background-color 180ms ease;
 }
 
 .studio-card-interactive:hover {
   border-color: var(--border-strong);
-  background: #13141b;
+  transform: translateY(-1px);
 }
 
 .studio-surface {
@@ -59,8 +62,15 @@
   border: 1px solid var(--border);
 }
 
+.studio-band {
+  background: var(--bg-band);
+}
+
+/* Subtle architectural top wash — calm, zero neon glow */
 .studio-hero-bg {
-  background: radial-gradient(ellipse 68% 36% at 50% 0%, rgba(99, 102, 241, 0.09), transparent 70%);
+  background:
+    radial-gradient(ellipse 75% 42% at 50% -4%, rgba(99, 102, 241, 0.14), transparent 68%),
+    radial-gradient(ellipse 45% 28% at 80% 10%, rgba(56, 189, 248, 0.06), transparent 65%);
 }
 
 .lazy-section {
@@ -87,5 +97,6 @@ details > summary::-webkit-details-marker {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    transform: none !important;
   }
 }

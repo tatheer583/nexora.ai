@@ -54,7 +54,7 @@ export const App: React.FC = () => {
   }, []);
 
   return (
-    <div className="min-h-screen bg-[#060608] text-zinc-100">
+    <div className="min-h-screen bg-[#09090b] text-zinc-100">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus:px-3 focus:py-2 focus:rounded-lg focus:bg-white focus:text-black focus:text-xs focus:font-semibold"
@@ -62,20 +62,20 @@ export const App: React.FC = () => {
         Skip to content
       </a>
 
-      {/* Clean, focused sticky header */}
-      <header className="fixed top-0 inset-x-0 z-50 bg-[#060608]/85 backdrop-blur-xl border-b border-white/[0.08]">
+      {/* Friendly, uncluttered sticky header */}
+      <header className="fixed top-0 inset-x-0 z-50 bg-[#09090b]/85 backdrop-blur-xl border-b border-white/[0.08]">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-15 flex items-center justify-between gap-3">
           <a href="#home" className="flex items-center gap-2.5 font-semibold text-white tracking-tight text-sm shrink-0">
-            <span className="w-7 h-7 rounded-lg bg-white text-black font-extrabold inline-flex items-center justify-center text-sm">
+            <span className="w-7 h-7 rounded-lg bg-white text-black font-extrabold inline-flex items-center justify-center text-sm shadow-sm">
               N
             </span>
             <span>Nexora AI</span>
-            <span className="hidden sm:inline-block px-2 py-0.5 rounded-full text-[11px] font-mono text-zinc-400 border border-white/[0.1] bg-white/[0.03]">
+            <span className="hidden sm:inline-block px-2 py-0.5 rounded-full text-[11px] font-medium text-indigo-300 border border-indigo-400/25 bg-indigo-500/10">
               v{manifest.latestVersion}
             </span>
           </a>
 
-          <nav aria-label="Main navigation" className="hidden md:flex items-center gap-7 text-[13px] text-zinc-400">
+          <nav aria-label="Main navigation" className="hidden md:flex items-center gap-7 text-[13.5px] text-zinc-400">
             {PRIMARY_NAV.map((item) => (
               <a key={item.href} href={item.href} className="hover:text-white transition-colors">
                 {item.label}
@@ -95,7 +95,7 @@ export const App: React.FC = () => {
           <div className="hidden md:flex items-center gap-2.5">
             <a
               href="#downloads"
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-[13px] font-semibold bg-white text-black hover:bg-zinc-200 transition"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-[13px] font-semibold bg-white text-black hover:bg-zinc-200 transition"
             >
               <Download className="w-3.5 h-3.5" />
               Download
@@ -116,7 +116,7 @@ export const App: React.FC = () => {
               aria-label="Toggle navigation menu"
               aria-expanded={mobileOpen}
               aria-controls="mobile-nav-drawer"
-              className="p-2 rounded-lg border border-white/[0.12] bg-white/[0.03] text-white cursor-pointer"
+              className="p-2 rounded-lg border border-white/[0.12] bg-white/[0.04] text-white cursor-pointer"
             >
               {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
@@ -127,7 +127,7 @@ export const App: React.FC = () => {
           <nav
             id="mobile-nav-drawer"
             aria-label="Mobile navigation"
-            className="md:hidden px-4 pb-4 pt-2 bg-[#0c0d10] border-b border-white/[0.08] space-y-2 text-sm"
+            className="md:hidden px-4 pb-4 pt-2 bg-[#111319] border-b border-white/[0.08] space-y-2 text-sm"
           >
             <div className="flex flex-col gap-1">
               {PRIMARY_NAV.map((item) => (
@@ -152,20 +152,20 @@ export const App: React.FC = () => {
               </a>
             </div>
 
-            <div className="pt-2 border-t border-white/[0.08] flex flex-wrap gap-2 px-2 text-xs text-zinc-400">
-              <a href="#demo" onClick={() => setMobileOpen(false)} className="px-2.5 py-1.5 rounded-md bg-white/[0.04] hover:text-white">
-                Workflow Demo
+            <div className="pt-2.5 border-t border-white/[0.08] flex flex-wrap gap-2 px-1 text-xs text-zinc-300">
+              <a href="#demo" onClick={() => setMobileOpen(false)} className="px-2.5 py-1.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1]">
+                Interactive Demo
               </a>
-              <a href="#cli" onClick={() => setMobileOpen(false)} className="px-2.5 py-1.5 rounded-md bg-white/[0.04] hover:text-white">
-                CLI
+              <a href="#cli" onClick={() => setMobileOpen(false)} className="px-2.5 py-1.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1]">
+                Terminal CLI
               </a>
-              <a href="#changelog" onClick={() => setMobileOpen(false)} className="px-2.5 py-1.5 rounded-md bg-white/[0.04] hover:text-white">
-                Changelog
+              <a href="#changelog" onClick={() => setMobileOpen(false)} className="px-2.5 py-1.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1]">
+                What&apos;s New
               </a>
-              <a href="#faq" onClick={() => setMobileOpen(false)} className="px-2.5 py-1.5 rounded-md bg-white/[0.04] hover:text-white">
+              <a href="#faq" onClick={() => setMobileOpen(false)} className="px-2.5 py-1.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1]">
                 FAQ
               </a>
-              <a href="?mobile" onClick={() => setMobileOpen(false)} className="px-2.5 py-1.5 rounded-md bg-white/[0.04] hover:text-white">
+              <a href="?mobile" onClick={() => setMobileOpen(false)} className="px-2.5 py-1.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1]">
                 Phone tasks
               </a>
             </div>
@@ -176,11 +176,11 @@ export const App: React.FC = () => {
       <main id="main-content">
         <HeroSection manifest={manifest} />
         <FeaturesSection />
-        <Suspense fallback={<div className="py-12 text-center text-xs font-mono text-zinc-500">Loading workflow walkthrough…</div>}>
+        <Suspense fallback={<div className="py-12 text-center text-xs text-zinc-500">Loading walkthrough…</div>}>
           <WorkflowBundle />
         </Suspense>
         <DownloadsSection manifest={manifest} />
-        <Suspense fallback={<div className="py-12 text-center text-xs font-mono text-zinc-500">Loading documentation…</div>}>
+        <Suspense fallback={<div className="py-12 text-center text-xs text-zinc-500">Loading help center…</div>}>
           <DocsBundle manifest={manifest} />
         </Suspense>
       </main>
