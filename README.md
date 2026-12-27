@@ -3,8 +3,8 @@
 > **Local-first AI workforce workbench, multi-step workflow studio, immutable approval queue, and token accounting ledger.**  
 > Operated by **Muhammad Tatheer** (individual operator, Pakistan; working brand *Nexora Digital Labs*) — cross-platform for **Windows**, **Linux**, and your **terminal**.
 
-[![Live Website](https://img.shields.io/badge/Website-Live_on_GitHub_Pages-000000?style=flat-square&logo=github)](https://tatheer583.github.io/nexora-downloads/)
-[![Releases](https://img.shields.io/badge/Releases-Windows_%2B_Linux_%2B_CLI-ffffff?style=flat-square&logo=github)](https://github.com/tatheer583/nexora-downloads/releases)
+[![Live Website](https://img.shields.io/badge/Website-Live_on_GitHub_Pages-000000?style=flat-square&logo=github)](https://tatheer583.github.io/nexora.ai/)
+[![Releases](https://img.shields.io/badge/Releases-Windows_%2B_Linux_%2B_CLI-ffffff?style=flat-square&logo=github)](https://github.com/tatheer583/nexora.ai/releases)
 [![Community Source License](https://img.shields.io/badge/Community_Source-Apache--2.0-blue?style=flat-square)](./COMMUNITY_LICENSE_SCOPE.md)
 [![Security](https://img.shields.io/badge/Downloads-SHA--256_Verified-4ade80?style=flat-square)](./SECURITY.md)
 
@@ -54,7 +54,7 @@ See [Desktop/README.md](./Desktop/README.md), [docs/cli-command-reference.md](./
 
 ## Nexora on Your Phone
 
-[Open My tasks](https://tatheer583.github.io/nexora-downloads/?mobile) in a phone browser. Create a task or import a Desktop Markdown export (up to 64 KB). Select ChatGPT, Claude or Gemini for that task. **Copy brief** puts the instructions on your clipboard. Open the chosen app, paste the brief yourself, and verify the answer before marking the task done.
+[Open My tasks](https://tatheer583.github.io/nexora.ai/?mobile) in a phone browser. Create a task or import a Desktop Markdown export (up to 64 KB). Select ChatGPT, Claude or Gemini for that task. **Copy brief** puts the instructions on your clipboard. Open the chosen app, paste the brief yourself, and verify the answer before marking the task done.
 
 Tasks stay in browser storage on this device. Clearing site data removes them. Export important notes first. Keep confidential information out of this public website. Desktop accounts, model credentials and approvals do not sync to the phone.
 
@@ -68,7 +68,7 @@ Tasks stay in browser storage on this device. Clearing site data removes them. E
 
 ### Community Preview 1.0.1-preview.9
 
-The Windows x64 installer, Linux x64 Debian package and portable archive, and both CLI archives use the reviewed [community source](https://github.com/tatheer583/nexora-downloads/commit/bfc9703bc5c22768e5e30b32ae176d9a6b730120). Check the version on the [release page](https://github.com/tatheer583/nexora-downloads/releases) before downloading. Keep a backup of your closed workspace before upgrading. Update manually. The older preview.8 feed stays separate.
+The Windows x64 installer, Linux x64 Debian package and portable archive, and both CLI archives use the reviewed [community source](https://github.com/tatheer583/nexora.ai/commit/bfc9703bc5c22768e5e30b32ae176d9a6b730120). Check the version on the [release page](https://github.com/tatheer583/nexora.ai/releases) before downloading. Keep a backup of your closed workspace before upgrading. Update manually. The older preview.8 feed stays separate.
 
 Windows builds are unsigned and may trigger SmartScreen. A matching checksum verifies file integrity only. Keep OS protections enabled. Hosted Windows and Ubuntu 22.04 tests covered installation, upgrade, rollback and data preservation. Interactive Windows setup, physical Linux desktops, Wayland and KDE KWallet remain unverified. Local Ollama is optional and uncertified. External providers remain on HOLD and Colab only exchanges JSON files.
 
@@ -76,10 +76,10 @@ Desktop uses replaceable [FFmpeg](https://ffmpeg.org/) libraries under [LGPL-2.1
 
 For source builds, use the official [Electron 45.8.2 release](https://github.com/electron/electron/releases/tag/v45.8.2). Extract the matching Chromium FFmpeg archive for the target platform. Set `NEXORA_CHROMIUM_FFMPEG_FILE` to the absolute path of `ffmpeg.dll` or `libffmpeg.so` before packaging. The packaging hook checks the pinned size and SHA-256. The community packaging and documentation updates used AI assistance under maintainer direction.
 
-Preview binaries on [GitHub Releases](https://github.com/tatheer583/nexora-downloads/releases) are **unsigned preview builds** — always verify SHA-256 checksums against `SHA256SUMS.txt` before installing (see [SECURITY.md](./SECURITY.md) and [docs/CHECKSUM_VERIFICATION.md](./docs/CHECKSUM_VERIFICATION.md)).
+Preview binaries on [GitHub Releases](https://github.com/tatheer583/nexora.ai/releases) are **unsigned preview builds** — always verify SHA-256 checksums against `SHA256SUMS.txt` before installing (see [SECURITY.md](./SECURITY.md) and [docs/CHECKSUM_VERIFICATION.md](./docs/CHECKSUM_VERIFICATION.md)).
 
 ### Windows (x64 Desktop Preview)
-1. Download `NexoraAIDesktop-Setup-<version>-x64.exe` from [GitHub Releases](https://github.com/tatheer583/nexora-downloads/releases) or [tatheer583.github.io/nexora-downloads](https://tatheer583.github.io/nexora-downloads/#downloads).
+1. Download `NexoraAIDesktop-Setup-<version>-x64.exe` from [GitHub Releases](https://github.com/tatheer583/nexora.ai/releases) or [tatheer583.github.io/nexora.ai](https://tatheer583.github.io/nexora.ai/#downloads).
 2. Verify its SHA-256 hash (`Get-FileHash .\NexoraAIDesktop-Setup-*.exe -Algorithm SHA256`).
 
 ### Linux (x64 Desktop Preview — `.deb` & Portable `.tar.gz`)
@@ -96,11 +96,11 @@ Preview binaries on [GitHub Releases](https://github.com/tatheer583/nexora-downl
 ### Nexora CLI (Windows, Linux & macOS · Node.js >= 22.14)
 - **Windows PowerShell:**
   ```powershell
-  irm https://tatheer583.github.io/nexora-downloads/install.ps1 | iex
+  irm https://tatheer583.github.io/nexora.ai/install.ps1 | iex
   ```
 - **Linux / macOS:**
   ```bash
-  curl -fsSL https://tatheer583.github.io/nexora-downloads/install.sh | bash
+  curl -fsSL https://tatheer583.github.io/nexora.ai/install.sh | bash
   ```
 - **Offline Update Manifest Inspection (Community Preview):**
   ```bash

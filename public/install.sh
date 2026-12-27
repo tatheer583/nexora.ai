@@ -4,7 +4,7 @@
 set -euo pipefail
 
 VERSION="1.0.1-preview.9"
-TARBALL_URL="https://github.com/tatheer583/nexora-downloads/releases/download/v1.0.1-preview.9/nexora-cli-1.0.1-preview.9.tar.gz"
+TARBALL_URL="https://github.com/tatheer583/nexora.ai/releases/download/v1.0.1-preview.9/nexora-cli-1.0.1-preview.9.tar.gz"
 EXPECTED_SHA256="82139DC193108A3B31736FF75F7C11689CD1427633E52DEF9AE81C854DBE2CAF"
 INSTALL_DIR="${NEXORA_INSTALL_DIR:-${HOME}/.local/share/nexora-cli}"
 BIN_DIR="${NEXORA_BIN_DIR:-${HOME}/.local/bin}"

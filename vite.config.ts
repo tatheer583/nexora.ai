@@ -8,9 +8,9 @@ const initialReleases = JSON.parse(
   fs.readFileSync(path.resolve(import.meta.dirname, 'public', 'releases.json'), 'utf8'),
 );
 
-// Configured cleanly for GitHub Pages subpath: https://tatheer583.github.io/nexora-downloads/
+// Configured cleanly for GitHub Pages subpath: https://tatheer583.github.io/nexora.ai/
 export default defineConfig({
-  base: '/nexora-downloads/',
+  base: '/nexora.ai/',
   define: {
     __INITIAL_RELEASES_MANIFEST__: JSON.stringify(initialReleases),
   },

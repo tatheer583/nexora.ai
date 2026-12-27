@@ -8,7 +8,7 @@
 
 Please do **not** report security vulnerabilities, active exploits, API keys, or confidential data in public GitHub issues.
 
-- **Proposed Private Reporting Channel:** Use **GitHub Private Vulnerability Reporting** on `tatheer583/nexora-downloads` (`Security` → `Advisories` → `Report a vulnerability`).
+- **Proposed Private Reporting Channel:** Use **GitHub Private Vulnerability Reporting** on `tatheer583/nexora.ai` (`Security` → `Advisories` → `Report a vulnerability`).
 - **Target Acknowledgment:** Within 3 business days (best effort by individual maintainer).
 - **Coordinated Disclosure Target:** 90 days after fix verification.
 
@@ -31,7 +31,7 @@ Please do **not** report security vulnerabilities, active exploits, API keys, or
 
 ## 3. Verifying Published Downloads (SHA-256)
 
-Every binary release published on [GitHub Releases](https://github.com/tatheer583/nexora-downloads/releases) includes a `SHA256SUMS.txt` file. Always verify checksums before running any installer or archive:
+Every binary release published on [GitHub Releases](https://github.com/tatheer583/nexora.ai/releases) includes a `SHA256SUMS.txt` file. Always verify checksums before running any installer or archive:
 
 ### Windows (PowerShell)
 ```powershell

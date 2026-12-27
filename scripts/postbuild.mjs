@@ -9,7 +9,7 @@ const notFoundHtml = `<!doctype html>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>404 — Page Not Found · Nexora AI</title>
-  <link rel="icon" type="image/svg+xml" href="/nexora-downloads/favicon.svg" />
+  <link rel="icon" type="image/svg+xml" href="/nexora.ai/favicon.svg" />
   <style>
     * { box-sizing: border-box; }
     body {
@@ -41,9 +41,9 @@ const notFoundHtml = `<!doctype html>
     <h1>404</h1>
     <p>That route does not exist on the Nexora AI portal. Head back to downloads, documentation, or GitHub Releases.</p>
     <div class="row">
-      <a href="/nexora-downloads/">Return Home</a>
-      <a class="ghost" href="/nexora-downloads/#downloads">Downloads</a>
-      <a class="ghost" href="https://github.com/tatheer583/nexora-downloads/releases">GitHub Releases</a>
+      <a href="/nexora.ai/">Return Home</a>
+      <a class="ghost" href="/nexora.ai/#downloads">Downloads</a>
+      <a class="ghost" href="https://github.com/tatheer583/nexora.ai/releases">GitHub Releases</a>
     </div>
   </div>
 </body>

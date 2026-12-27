@@ -58,17 +58,30 @@ test('dist build output contains all required public files and assets', () => {
   }
 });
 
-test('index.html and 404.html use /nexora-downloads/ subpath assets and SEO metadata', () => {
+test('index.html, 404.html, robots.txt, and sitemap.xml use /nexora.ai/ subpath assets and SEO metadata', () => {
   const indexHtml = fs.readFileSync(path.join(DIST, 'index.html'), 'utf8');
-  assert.match(indexHtml, /\/nexora-downloads\/assets\//, 'Vite assets must resolve under /nexora-downloads/assets/');
-  assert.match(indexHtml, /\/nexora-downloads\/favicon\.svg/, 'Favicon must resolve under /nexora-downloads/');
+  assert.match(indexHtml, /\/nexora\.ai\/assets\//, 'Vite assets must resolve under /nexora.ai/assets/');
+  assert.match(indexHtml, /\/nexora\.ai\/favicon\.svg/, 'Favicon must resolve under /nexora.ai/');
   assert.match(indexHtml, /<meta property="og:title"/, 'Open Graph title tag missing');
-  assert.match(indexHtml, /<link rel="canonical" href="https:\/\/tatheer583\.github\.io\/nexora-downloads\/"/, 'Canonical URL missing');
+  assert.match(indexHtml, /<link rel="canonical" href="https:\/\/tatheer583\.github\.io\/nexora\.ai\/"/, 'Canonical URL missing');
+  assert.match(indexHtml, /<meta property="og:url" content="https:\/\/tatheer583\.github\.io\/nexora\.ai\/"/, 'OG URL missing');
+  assert.match(indexHtml, /<meta property="og:image" content="https:\/\/tatheer583\.github\.io\/nexora\.ai\/screenshots\/desktop-workspace-chat\.png"/, 'OG image URL missing');
+  assert.match(indexHtml, /<meta name="twitter:image" content="https:\/\/tatheer583\.github\.io\/nexora\.ai\/screenshots\/desktop-workspace-chat\.png"/, 'Twitter image URL missing');
   assert.match(indexHtml, /Nexora AI/, 'Title/brand missing');
+  assert.doesNotMatch(indexHtml, /\/nexora-downloads\//, 'Stale /nexora-downloads/ path must not appear in dist/index.html');
 
   const notFoundHtml = fs.readFileSync(path.join(DIST, '404.html'), 'utf8');
   assert.match(notFoundHtml, /404/, '404 marker missing');
-  assert.match(notFoundHtml, /\/nexora-downloads\//, '404 page must link back to /nexora-downloads/');
+  assert.match(notFoundHtml, /\/nexora\.ai\//, '404 page must link back to /nexora.ai/');
+  assert.match(notFoundHtml, /\/nexora\.ai\/favicon\.svg/, '404 favicon must use /nexora.ai/');
+  assert.match(notFoundHtml, /https:\/\/github\.com\/tatheer583\/nexora\.ai\/releases/, '404 page must link to canonical GitHub releases');
+  assert.doesNotMatch(notFoundHtml, /\/nexora-downloads\//, 'Stale /nexora-downloads/ path must not appear in dist/404.html');
+
+  const robotsTxt = fs.readFileSync(path.join(DIST, 'robots.txt'), 'utf8');
+  assert.match(robotsTxt, /https:\/\/tatheer583\.github\.io\/nexora\.ai\/sitemap\.xml/, 'robots.txt must point to /nexora.ai/sitemap.xml');
+  const sitemapXml = fs.readFileSync(path.join(DIST, 'sitemap.xml'), 'utf8');
+  assert.match(sitemapXml, /https:\/\/tatheer583\.github\.io\/nexora\.ai\//, 'sitemap.xml must use /nexora.ai/');
+  assert.doesNotMatch(sitemapXml, /nexora-downloads/, 'sitemap.xml must not reference old /nexora-downloads/ path');
 });
 
 test('releases.json schema, checksums, and platform honesty rules pass', () => {
@@ -80,9 +93,18 @@ test('releases.json schema, checksums, and platform honesty rules pass', () => {
 
   const winX64 = releases.desktop['windows-x64'];
   assert.equal(winX64.available, true);
-  assert.match(winX64.downloadUrl, /^https:\/\/github\.com\/tatheer583\/nexora-downloads\/releases\/download\//);
+  assert.equal(releases.releasesUrl, 'https://github.com/tatheer583/nexora.ai/releases');
+  assert.equal(releases.releaseTagUrl, 'https://github.com/tatheer583/nexora.ai/releases/tag/v1.0.1-preview.9');
+  assert.equal(releases.communityManifestUrl, 'https://tatheer583.github.io/nexora.ai/community-manifest.json');
+  assert.match(winX64.downloadUrl, /^https:\/\/github\.com\/tatheer583\/nexora\.ai\/releases\/download\/v1\.0\.1-preview\.9\//);
   assert.match(winX64.sha256, /^[A-F0-9]{64}$/);
   assert.ok(winX64.sizeBytes > 10_000_000, 'Desktop installer size should reflect real binary size');
+  assert.match(releases.desktop.linux.downloadUrl, /^https:\/\/github\.com\/tatheer583\/nexora\.ai\/releases\/download\/v1\.0\.1-preview\.9\//);
+  assert.match(releases.desktop.linux.secondaryPackage.downloadUrl, /^https:\/\/github\.com\/tatheer583\/nexora\.ai\/releases\/download\/v1\.0\.1-preview\.9\//);
+  assert.match(releases.cli.windowsZip.downloadUrl, /^https:\/\/github\.com\/tatheer583\/nexora\.ai\/releases\/download\/v1\.0\.1-preview\.9\//);
+  assert.match(releases.cli.unixTarball.downloadUrl, /^https:\/\/github\.com\/tatheer583\/nexora\.ai\/releases\/download\/v1\.0\.1-preview\.9\//);
+  assert.equal(releases.cli.installScripts.powershell, 'irm https://tatheer583.github.io/nexora.ai/install.ps1 | iex');
+  assert.equal(releases.cli.installScripts.bash, 'curl -fsSL https://tatheer583.github.io/nexora.ai/install.sh | bash');
 
   // Unavailable desktop builds must honestly have available: false and downloadUrl: null
   for (const key of ['windows-arm64', 'macos', 'linux']) {
@@ -98,13 +120,16 @@ test('releases.json schema, checksums, and platform honesty rules pass', () => {
   assert.match(releases.cli.windowsZip.sha256, /^[A-F0-9]{64}$/);
   assert.match(releases.cli.unixTarball.sha256, /^[A-F0-9]{64}$/);
 
-  // Install scripts must match releases.json version & SHA-256 exactly
+  // Install scripts must match releases.json version, canonical repo URL, & SHA-256 exactly
   const ps1 = fs.readFileSync(path.join(DIST, 'install.ps1'), 'utf8');
   const sh = fs.readFileSync(path.join(DIST, 'install.sh'), 'utf8');
   assert.ok(ps1.includes(`$Version = '${releases.cli.version}'`), 'install.ps1 version mismatch');
+  assert.ok(ps1.includes(releases.cli.windowsZip.downloadUrl), 'install.ps1 canonical URL mismatch');
   assert.ok(ps1.includes(releases.cli.windowsZip.sha256), 'install.ps1 SHA-256 mismatch');
   assert.ok(sh.includes(`VERSION="${releases.cli.version}"`), 'install.sh version mismatch');
+  assert.ok(sh.includes(releases.cli.unixTarball.downloadUrl), 'install.sh canonical URL mismatch');
   assert.ok(sh.includes(releases.cli.unixTarball.sha256), 'install.sh SHA-256 mismatch');
+  assert.doesNotMatch(sh, /\r\n/, 'install.sh must remain LF-only');
 
   // Community manual manifest must match releases.json & enforce trusted HTTPS GitHub Releases origin
   const community = JSON.parse(fs.readFileSync(path.join(DIST, 'community-manifest.json'), 'utf8'));
@@ -130,8 +155,9 @@ test('releases.json schema, checksums, and platform honesty rules pass', () => {
     );
   }
   assert.equal(releases.ffmpegNotice.sourceArchive, 'ffmpeg-source-electron-v45.8.2-chromium-9db86ce5.tar.gz');
-  assert.match(releases.ffmpegNotice.sourceArchiveUrl, /^https:\/\/github\.com\/tatheer583\/nexora-downloads\/releases\/download\/v1\.0\.1-preview\.9\//);
+  assert.match(releases.ffmpegNotice.sourceArchiveUrl, /^https:\/\/github\.com\/tatheer583\/nexora\.ai\/releases\/download\/v1\.0\.1-preview\.9\//);
   assert.doesNotMatch(JSON.stringify(releases), /win32-x64\.zip/i, 'Inventory-only Windows portable ZIP must not be published');
+  assert.doesNotMatch(JSON.stringify(releases), /nexora-downloads/i, 'releases.json must use canonical nexora.ai URLs');
   assert.doesNotMatch(JSON.stringify(community), /win32-x64\.zip/i, 'Inventory-only Windows portable ZIP must not be in community manifest');
 
   // Legacy auto-update feed must stay frozen on preview.8 so live automatic updates remain disabled for 1.0.1-preview.9
