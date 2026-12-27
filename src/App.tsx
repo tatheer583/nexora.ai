@@ -1,34 +1,36 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
-import { Download, Github, Menu, X } from 'lucide-react';
-import { CliSection, FeaturesSection } from './components/CliAndFeatures';
+import { ArrowUpRight, Download, Menu, X } from 'lucide-react';
+import { FeaturesSection } from './components/CliAndFeatures';
 import { DownloadsSection, HeroSection } from './components/HeroAndDownloads';
 import { FALLBACK_MANIFEST, type ReleasesManifest } from './data/siteData';
 
-const InteractiveDemoSection = lazy(() =>
-  import('./components/InteractiveDemo').then((m) => ({ default: m.InteractiveDemoSection })),
+const WorkflowBundle = lazy(() =>
+  import('./components/InteractiveDemo').then((m) => ({
+    default: () => (
+      <>
+        <m.HowItWorksSection />
+        <m.InteractiveDemoSection />
+      </>
+    ),
+  })),
 );
+
 const DocsBundle = lazy(() =>
   import('./components/DocsAndFooter').then((m) => ({
     default: ({ manifest }: { manifest: ReleasesManifest }) => (
       <>
-        <m.QuickStartSection manifest={manifest} />
-        <m.DocsSection />
-        <m.ChangelogAndFaqSection manifest={manifest} />
+        <m.ResourcesHubSection manifest={manifest} />
         <m.Footer manifest={manifest} />
       </>
     ),
   })),
 );
 
-const NAV_LINKS = [
-  { label: 'Mobile', href: '?mobile' },
-  { label: 'Features', href: '#features' },
+const PRIMARY_NAV = [
+  { label: 'Product', href: '#features' },
+  { label: 'How it works', href: '#how-it-works' },
   { label: 'Downloads', href: '#downloads' },
-  { label: 'CLI', href: '#cli' },
-  { label: 'Workflow', href: '#demo' },
-  { label: 'Quick Start', href: '#quickstart' },
   { label: 'Docs', href: '#docs' },
-  { label: 'FAQ', href: '#faq' },
 ];
 
 export const App: React.FC = () => {
@@ -52,89 +54,133 @@ export const App: React.FC = () => {
   }, []);
 
   return (
-    <div className="min-h-screen bg-black text-white">
-      {/* Ultra-minimal T3-inspired sticky navigation */}
-      <header className="fixed top-0 inset-x-0 z-50 bg-black/80 backdrop-blur-xl border-b border-white/[0.08]">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-15 flex items-center justify-between gap-2">
-          <a href="#home" className="flex items-center gap-2.5 font-semibold text-white tracking-tight text-sm">
+    <div className="min-h-screen bg-[#060608] text-zinc-100">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus:px-3 focus:py-2 focus:rounded-lg focus:bg-white focus:text-black focus:text-xs focus:font-semibold"
+      >
+        Skip to content
+      </a>
+
+      {/* Clean, focused sticky header */}
+      <header className="fixed top-0 inset-x-0 z-50 bg-[#060608]/85 backdrop-blur-xl border-b border-white/[0.08]">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-15 flex items-center justify-between gap-3">
+          <a href="#home" className="flex items-center gap-2.5 font-semibold text-white tracking-tight text-sm shrink-0">
             <span className="w-7 h-7 rounded-lg bg-white text-black font-extrabold inline-flex items-center justify-center text-sm">
               N
             </span>
             <span>Nexora AI</span>
-            <span className="hidden sm:inline-block px-2 py-0.5 rounded-full text-[11px] font-mono text-neutral-400 border border-white/[0.1] bg-white/[0.03]">
+            <span className="hidden sm:inline-block px-2 py-0.5 rounded-full text-[11px] font-mono text-zinc-400 border border-white/[0.1] bg-white/[0.03]">
               v{manifest.latestVersion}
             </span>
           </a>
 
-          <nav aria-label="Main navigation" className="hidden lg:flex items-center gap-6 text-[13px] text-neutral-400">
-            {NAV_LINKS.map((item) => (
+          <nav aria-label="Main navigation" className="hidden md:flex items-center gap-7 text-[13px] text-zinc-400">
+            {PRIMARY_NAV.map((item) => (
               <a key={item.href} href={item.href} className="hover:text-white transition-colors">
                 {item.label}
               </a>
             ))}
-          </nav>
-
-          <div className="hidden lg:flex items-center gap-2.5">
             <a
               href="https://github.com/tatheer583/nexora.ai"
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] text-neutral-300 border border-white/[0.12] bg-white/[0.03] hover:bg-white/[0.08] hover:text-white transition"
+              className="inline-flex items-center gap-1 hover:text-white transition-colors"
             >
-              <Github className="w-3.5 h-3.5" />
               GitHub
+              <ArrowUpRight className="w-3.5 h-3.5 opacity-70" />
             </a>
+          </nav>
+
+          <div className="hidden md:flex items-center gap-2.5">
             <a
               href="#downloads"
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-[13px] font-semibold bg-white text-black hover:bg-neutral-200 transition"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-[13px] font-semibold bg-white text-black hover:bg-zinc-200 transition"
             >
               <Download className="w-3.5 h-3.5" />
               Download
             </a>
           </div>
 
-          <a href="?mobile" className="lg:hidden ml-auto px-3 py-3 text-sm rounded-xl bg-white text-black">My tasks</a>
-          <button
-            type="button"
-            onClick={() => setMobileOpen((v) => !v)}
-            aria-label="Toggle navigation menu"
-            className="lg:hidden p-2 rounded-lg border border-white/[0.12] bg-white/[0.03] text-white cursor-pointer"
-          >
-            {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-          </button>
+          <div className="flex md:hidden items-center gap-2">
+            <a
+              href="#downloads"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-black"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Download
+            </a>
+            <button
+              type="button"
+              onClick={() => setMobileOpen((v) => !v)}
+              aria-label="Toggle navigation menu"
+              aria-expanded={mobileOpen}
+              aria-controls="mobile-nav-drawer"
+              className="p-2 rounded-lg border border-white/[0.12] bg-white/[0.03] text-white cursor-pointer"
+            >
+              {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            </button>
+          </div>
         </div>
 
         {mobileOpen && (
-          <div className="lg:hidden px-4 pb-4 pt-2 bg-[#0a0a0a] border-b border-white/[0.08] flex flex-col gap-1.5 text-sm">
-            {NAV_LINKS.map((item) => (
+          <nav
+            id="mobile-nav-drawer"
+            aria-label="Mobile navigation"
+            className="md:hidden px-4 pb-4 pt-2 bg-[#0c0d10] border-b border-white/[0.08] space-y-2 text-sm"
+          >
+            <div className="flex flex-col gap-1">
+              {PRIMARY_NAV.map((item) => (
+                <a
+                  key={item.href}
+                  href={item.href}
+                  onClick={() => setMobileOpen(false)}
+                  className="px-3 py-2.5 rounded-lg text-zinc-200 hover:text-white hover:bg-white/[0.06]"
+                >
+                  {item.label}
+                </a>
+              ))}
               <a
-                key={item.href}
-                href={item.href}
+                href="https://github.com/tatheer583/nexora.ai"
+                target="_blank"
+                rel="noopener noreferrer"
                 onClick={() => setMobileOpen(false)}
-                className="px-3 py-2 rounded-lg text-neutral-300 hover:text-white hover:bg-white/[0.05]"
+                className="px-3 py-2.5 rounded-lg text-zinc-200 hover:text-white hover:bg-white/[0.06] inline-flex items-center justify-between"
               >
-                {item.label}
+                <span>GitHub</span>
+                <ArrowUpRight className="w-4 h-4 text-zinc-400" />
               </a>
-            ))}
-            <a
-              href="https://github.com/tatheer583/nexora.ai"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="px-3 py-2 rounded-lg text-white font-medium inline-flex items-center gap-2"
-            >
-              <Github className="w-4 h-4" /> GitHub Releases
-            </a>
-          </div>
+            </div>
+
+            <div className="pt-2 border-t border-white/[0.08] flex flex-wrap gap-2 px-2 text-xs text-zinc-400">
+              <a href="#demo" onClick={() => setMobileOpen(false)} className="px-2.5 py-1.5 rounded-md bg-white/[0.04] hover:text-white">
+                Workflow Demo
+              </a>
+              <a href="#cli" onClick={() => setMobileOpen(false)} className="px-2.5 py-1.5 rounded-md bg-white/[0.04] hover:text-white">
+                CLI
+              </a>
+              <a href="#changelog" onClick={() => setMobileOpen(false)} className="px-2.5 py-1.5 rounded-md bg-white/[0.04] hover:text-white">
+                Changelog
+              </a>
+              <a href="#faq" onClick={() => setMobileOpen(false)} className="px-2.5 py-1.5 rounded-md bg-white/[0.04] hover:text-white">
+                FAQ
+              </a>
+              <a href="?mobile" onClick={() => setMobileOpen(false)} className="px-2.5 py-1.5 rounded-md bg-white/[0.04] hover:text-white">
+                Phone tasks
+              </a>
+            </div>
+          </nav>
         )}
       </header>
 
-      <main>
+      <main id="main-content">
         <HeroSection manifest={manifest} />
-        <DownloadsSection manifest={manifest} />
-        <CliSection manifest={manifest} />
         <FeaturesSection />
-        <Suspense fallback={<div className="py-16 text-center text-sm font-mono text-neutral-500">Loading interactive studio...</div>}>
-          <InteractiveDemoSection />
+        <Suspense fallback={<div className="py-12 text-center text-xs font-mono text-zinc-500">Loading workflow walkthrough…</div>}>
+          <WorkflowBundle />
+        </Suspense>
+        <DownloadsSection manifest={manifest} />
+        <Suspense fallback={<div className="py-12 text-center text-xs font-mono text-zinc-500">Loading documentation…</div>}>
           <DocsBundle manifest={manifest} />
         </Suspense>
       </main>

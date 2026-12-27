@@ -1,15 +1,16 @@
 import React, { useMemo, useState } from 'react';
 import {
+  ArrowUpRight,
   Check,
+  ChevronDown,
   Copy,
   Download,
   ExternalLink,
   Monitor,
-  RefreshCw,
-  ShieldCheck,
+  ShieldAlert,
   Terminal,
 } from 'lucide-react';
-import type { ReleasesManifest } from '../data/siteData';
+import { CLI_COMMANDS, type ReleasesManifest } from '../data/siteData';
 
 export type PlatformKey = 'windows-x64' | 'linux' | 'windows-arm64' | 'macos';
 
@@ -23,142 +24,158 @@ export function detectVisitorPlatform(): PlatformKey {
 }
 
 const PREVIEW_TABS = [
-  { id: 'workspace', label: 'Clean Chat (preview.8)', file: 'screenshots/desktop-workspace-chat.png', caption: 'Screenshot from the existing v1.0.0-preview.8 build: local-first pure-black workspace with workflow routing and approval gates.' },
-  { id: 'models', label: 'AI Models (HOLD in source)', file: 'screenshots/desktop-models-hub.png', caption: 'Screenshot from existing v1.0.0-preview.8. In the new Apache-2.0 Community Preview source, external APIs & subscription CLIs (Claude Code, Codex, Gemini, OpenAI, Anthropic, custom endpoints, Antigravity, T3) fail closed (HOLD); offline engine and optional loopback Local Ollama are available.' },
-  { id: 'colab', label: 'Google Colab (JSON-only in source)', file: 'screenshots/desktop-colab-mcp.png', caption: 'Screenshot from existing v1.0.0-preview.8. In the new Apache-2.0 Community Preview source, live colab-mcp subprocess execution is on HOLD — only data-only JSON job export/import (zero .ipynb notebooks) is enabled.' },
-  { id: 'onboarding', label: 'Setup Wizard (preview.8)', file: 'screenshots/desktop-onboarding.png', caption: 'Screenshot from existing v1.0.0-preview.8. The Community Preview source guides offline setup and optional loopback Local Ollama while disclosing held external providers.' },
-  { id: 'workflow', label: 'Workflows (preview.8)', file: 'screenshots/desktop-workflow.png', caption: 'Guided workflow templates, manual run inspector, and immutable version-bound owner approvals (zero auto-send).' },
-  { id: 'security', label: 'Security (preview.8)', file: 'screenshots/desktop-security-updates.png', caption: 'Screenshot from existing v1.0.0-preview.8. The Community Preview source keeps strict Electron sandboxing, CSP, and OS credential protection; live auto-update downloads are on HOLD (offline manifest inspection only).' },
+  {
+    id: 'workflow',
+    label: 'Workflows',
+    file: 'screenshots/desktop-workflow.png',
+    caption: 'Guided local workflow pausing at the owner approval gate with zero auto-send.',
+  },
+  {
+    id: 'workspace',
+    label: 'Workspace',
+    file: 'screenshots/desktop-workspace-chat.png',
+    caption: 'Local-first workspace with role routing, safe mode, and approval checkpoints.',
+  },
+  {
+    id: 'onboarding',
+    label: 'Setup',
+    file: 'screenshots/desktop-onboarding.png',
+    caption: 'Guided local workspace setup for offline mode and optional loopback Ollama.',
+  },
+  {
+    id: 'models',
+    label: 'Models (HOLD)',
+    file: 'screenshots/desktop-models-hub.png',
+    caption: 'External APIs & subscription CLIs are held fail-closed (HOLD) in v1.0.1-preview.9; offline engine and optional uncertified loopback Ollama are available.',
+  },
+  {
+    id: 'colab',
+    label: 'Colab (JSON)',
+    file: 'screenshots/desktop-colab-mcp.png',
+    caption: 'Live colab-mcp subprocess execution is on HOLD in Community Preview — data-only JSON job export/import (zero .ipynb) is supported.',
+  },
+  {
+    id: 'security',
+    label: 'Security',
+    file: 'screenshots/desktop-security-updates.png',
+    caption: 'Strict sandboxing, CSP, and OS credential protection; live automatic updates remain disabled (manual install only).',
+  },
 ] as const;
 
 export const HeroSection: React.FC<{ manifest: ReleasesManifest }> = ({ manifest }) => {
   const baseUrl = import.meta.env.BASE_URL;
-  const detected = useMemo(() => detectVisitorPlatform(), []);
-  const primaryPlatform: PlatformKey = manifest.desktop[detected]?.available ? detected : 'windows-x64';
-  const primaryAsset = manifest.desktop[primaryPlatform];
-  const [activeShot, setActiveShot] = useState<(typeof PREVIEW_TABS)[number]['id']>('workspace');
-  const [copiedCli, setCopiedCli] = useState(false);
-
-  const cliOneLiner =
-    detected === 'linux' || detected === 'macos'
-      ? manifest.cli.installScripts.bash
-      : manifest.cli.installScripts.powershell;
-
+  const winAsset = manifest.desktop['windows-x64'];
+  const [activeShot, setActiveShot] = useState<(typeof PREVIEW_TABS)[number]['id']>('workflow');
   const currentShot = PREVIEW_TABS.find((t) => t.id === activeShot) ?? PREVIEW_TABS[0];
 
-  const copyCli = async () => {
-    try {
-      await navigator.clipboard.writeText(cliOneLiner);
-      setCopiedCli(true);
-      setTimeout(() => setCopiedCli(false), 1800);
-    } catch {
-      // Ignore clipboard restriction
-    }
-  };
-
   return (
-    <section id="home" className="relative pt-28 pb-20 border-b border-white/[0.08] studio-grid-bg overflow-hidden">
-      <div className="absolute inset-0 studio-hero-glow pointer-events-none" />
-
-      <div className="relative z-10 max-w-6xl mx-auto px-4 sm:px-6">
+    <section id="home" className="relative pt-20 pb-12 sm:pt-22 sm:pb-14 border-b border-white/[0.08] studio-hero-bg">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6">
         <div className="max-w-3xl mx-auto text-center">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-white/[0.12] bg-[#0a0a0a] text-xs font-mono text-neutral-300 mb-6">
-            <span className="w-2 h-2 rounded-full bg-emerald-400" />
-            <span>Unsigned Community Preview v{manifest.latestVersion} · Manual Install Only · Apache-2.0 Source</span>
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-white/[0.1] bg-[#0c0d10] text-xs font-mono text-zinc-300 mb-3.5">
+            <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+            <span>v{manifest.latestVersion} · Unsigned Community Preview</span>
           </div>
 
-          <h1 className="text-4xl sm:text-6xl lg:text-[68px] font-bold tracking-[-0.04em] leading-[1.03] text-white">
-            Local-first workspace to manage your AI workforce.
+          <h1 className="text-3xl sm:text-5xl lg:text-[52px] font-bold tracking-[-0.035em] leading-[1.06] text-white">
+            Your AI workforce. One workspace.
           </h1>
 
-          <p className="mt-6 text-base sm:text-lg text-neutral-400 max-w-2xl mx-auto leading-relaxed">
-            Built for Windows, Linux, and your terminal from the reviewed <strong className="text-neutral-200">Apache-2.0 Community Preview source</strong> (<code className="text-neutral-200">Desktop/</code>, <code className="text-neutral-200">CLI/</code>).
-            Download unsigned <strong className="text-neutral-200">v{manifest.latestVersion}</strong> packages with SHA-256 verification and LGPL-2.1 FFmpeg corresponding source —
-            featuring human approvals, data-only Colab JSON exchange, optional uncertified loopback Ollama, disabled live auto-updates, and external providers on <code className="text-amber-300">HOLD</code>.
+          <p className="mt-3 text-sm sm:text-base text-zinc-400 max-w-2xl mx-auto leading-relaxed">
+            Organize AI agents, run local workflows, and approve every action before it leaves your computer.
+            Open-source community preview for Windows, Linux, and your terminal.
           </p>
 
-          <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-            {primaryAsset?.available && primaryAsset.downloadUrl ? (
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+            {winAsset?.available && winAsset.downloadUrl ? (
               <a
-                href={primaryAsset.downloadUrl}
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-xl font-semibold text-sm bg-white text-black hover:bg-neutral-200 transition"
+                href={winAsset.downloadUrl}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl font-semibold text-sm bg-white text-black hover:bg-zinc-200 transition"
               >
                 <Download className="w-4 h-4" />
-                Download for {primaryAsset.label}
+                Download for Windows
               </a>
             ) : (
               <a
                 href="#downloads"
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-xl font-semibold text-sm bg-white text-black hover:bg-neutral-200 transition"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl font-semibold text-sm bg-white text-black hover:bg-zinc-200 transition"
               >
                 <Download className="w-4 h-4" />
-                Download Nexora AI
+                Download for Windows
               </a>
             )}
             <a
               href="#downloads"
-              className="inline-flex items-center gap-2 px-5 py-3 rounded-xl font-medium text-sm border border-white/[0.14] bg-[#0d0d0d] text-white hover:bg-white/[0.08] transition"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl font-medium text-sm border border-white/[0.12] bg-[#101116] text-zinc-100 hover:bg-white/[0.08] transition"
             >
-              <Monitor className="w-4 h-4 text-neutral-400" />
-              Windows &amp; Linux
+              <Monitor className="w-4 h-4 text-zinc-400" />
+              Other platforms
             </a>
+            <a
+              href="https://github.com/tatheer583/nexora.ai"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl font-medium text-sm border border-white/[0.12] bg-transparent text-zinc-300 hover:text-white hover:bg-white/[0.06] transition"
+            >
+              View GitHub
+              <ArrowUpRight className="w-3.5 h-3.5 text-zinc-400" />
+            </a>
+          </div>
+
+          <div className="mt-3.5 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs text-zinc-500">
+            <span className="font-mono text-zinc-400">Windows x64 · {winAsset?.sizeLabel ?? '152.5 MB'} · Unsigned .exe</span>
+            <span aria-hidden="true">·</span>
+            <span>Manual updates only</span>
+            <span aria-hidden="true">·</span>
             <a
               href={manifest.releaseTagUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 px-5 py-3 rounded-xl font-medium text-sm border border-white/[0.14] bg-[#0d0d0d] text-neutral-200 hover:bg-white/[0.08] hover:text-white transition"
+              className="text-zinc-300 hover:text-white underline underline-offset-4"
             >
-              <ExternalLink className="w-4 h-4 text-neutral-400" />
-              Release Notes
+              Release notes &amp; SHA-256
             </a>
-          </div>
-
-          {/* Instant 1-Click CLI Copy Bar */}
-          <div className="mt-5 inline-flex items-center gap-3 px-4 py-2.5 rounded-xl border border-white/[0.1] bg-[#0a0a0a] max-w-full">
-            <Terminal className="w-4 h-4 text-neutral-400 shrink-0" />
-            <code className="text-xs font-mono text-neutral-200 truncate">{cliOneLiner}</code>
-            <button
-              type="button"
-              onClick={() => void copyCli()}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-mono bg-white/[0.08] hover:bg-white/[0.15] text-white transition cursor-pointer shrink-0"
-            >
-              {copiedCli ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-              {copiedCli ? 'Copied' : 'Copy'}
-            </button>
           </div>
         </div>
 
-        {/* Real Desktop App Interactive Showcase */}
-        <div className="mt-14 max-w-5xl mx-auto">
-          <div className="flex flex-wrap items-center justify-center gap-2 mb-4">
-            {PREVIEW_TABS.map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveShot(tab.id)}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition cursor-pointer border ${
-                  activeShot === tab.id
-                    ? 'bg-white text-black border-white font-semibold'
-                    : 'bg-[#0a0a0a] text-neutral-400 border-white/[0.1] hover:text-white hover:border-white/[0.22]'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="rounded-2xl overflow-hidden border border-white/[0.14] bg-[#0a0a0a] shadow-2xl shadow-black">
-            <div className="flex items-center justify-between px-4 py-2.5 border-b border-white/[0.08] bg-[#0d0d0d]">
-              <div className="flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-white/20" />
-                <span className="w-2.5 h-2.5 rounded-full bg-white/20" />
-                <span className="w-2.5 h-2.5 rounded-full bg-white/20" />
+        {/* Prominent Desktop Product Preview */}
+        <div className="mt-8 sm:mt-10 max-w-5xl mx-auto">
+          <div className="rounded-2xl overflow-hidden border border-white/[0.12] bg-[#0a0b0e] shadow-2xl shadow-black/80">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 border-b border-white/[0.08] bg-[#0e0f13]">
+              <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5" aria-hidden="true">
+                  <span className="w-2.5 h-2.5 rounded-full bg-white/15" />
+                  <span className="w-2.5 h-2.5 rounded-full bg-white/15" />
+                  <span className="w-2.5 h-2.5 rounded-full bg-white/15" />
+                </div>
+                <span className="text-[11px] font-mono text-zinc-400 hidden sm:inline">
+                  Nexora AI Desktop
+                </span>
               </div>
-              <span className="text-[11px] font-mono text-neutral-400">
-                Nexora AI Desktop · UI Reference (v1.0.0-preview.8) · {currentShot.label}
-              </span>
-              <span className="text-[11px] font-mono text-emerald-400">Pure Black UI</span>
+
+              <div role="tablist" aria-label="Desktop preview screens" className="flex flex-wrap items-center gap-1">
+                {PREVIEW_TABS.map((tab) => {
+                  const isActive = activeShot === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      role="tab"
+                      type="button"
+                      aria-selected={isActive}
+                      onClick={() => setActiveShot(tab.id)}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition cursor-pointer ${
+                        isActive
+                          ? 'bg-white text-black font-semibold'
+                          : 'text-zinc-400 hover:text-white hover:bg-white/[0.06]'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
+
             <div className="bg-black">
               <img
                 src={`${baseUrl}${currentShot.file}`}
@@ -169,26 +186,12 @@ export const HeroSection: React.FC<{ manifest: ReleasesManifest }> = ({ manifest
                 className="w-full h-auto block"
               />
             </div>
-            <div className="px-4 py-2.5 border-t border-white/[0.08] bg-[#0a0a0a] text-xs text-neutral-400 flex flex-wrap items-center justify-between gap-2">
+
+            <div className="px-4 py-2.5 border-t border-white/[0.08] bg-[#0c0d10] text-xs text-zinc-400 flex flex-wrap items-center justify-between gap-2">
               <span>{currentShot.caption}</span>
-              <span className="font-mono text-neutral-500">Captured from earlier v1.0.0-preview.8 build</span>
+              <span className="font-mono text-[11px] text-zinc-500">UI reference captured from v1.0.0-preview.8</span>
             </div>
           </div>
-        </div>
-
-        {/* Minimal Platform & Scope Strip */}
-        <div className="mt-12 grid grid-cols-2 sm:grid-cols-4 gap-3 max-w-4xl mx-auto">
-          {[
-            { title: `v${manifest.latestVersion} Prerelease`, sub: 'Unsigned · Manual install' },
-            { title: 'Apache-2.0 Source', sub: 'Desktop/, CLI/ & 11 docs' },
-            { title: 'Providers on HOLD', sub: 'Offline + uncertified Ollama' },
-            { title: 'Colab JSON Only', sub: 'Zero .ipynb · Auto-update off' },
-          ].map((item) => (
-            <div key={item.title} className="p-4 rounded-xl studio-card text-center">
-              <div className="text-sm font-semibold text-white">{item.title}</div>
-              <div className="text-xs font-mono text-neutral-400 mt-1">{item.sub}</div>
-            </div>
-          ))}
         </div>
       </div>
     </section>
@@ -197,237 +200,448 @@ export const HeroSection: React.FC<{ manifest: ReleasesManifest }> = ({ manifest
 
 export const DownloadsSection: React.FC<{ manifest: ReleasesManifest }> = ({ manifest }) => {
   const detected = useMemo(() => detectVisitorPlatform(), []);
-  const [selected, setSelected] = useState<PlatformKey>(
-    manifest.desktop[detected]?.available ? detected : 'windows-x64',
+  const [cliTab, setCliTab] = useState<'windows' | 'unix'>(
+    detected === 'linux' || detected === 'macos' ? 'unix' : 'windows',
   );
-  const [copiedSha, setCopiedSha] = useState(false);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
-  const platforms: PlatformKey[] = ['windows-x64', 'linux', 'windows-arm64', 'macos'];
-  const active = manifest.desktop[selected];
+  const win = manifest.desktop['windows-x64'];
+  const linux = manifest.desktop.linux;
+  const linuxTar = linux.secondaryPackage;
+  const cli = manifest.cli;
 
-  const copyChecksum = async (sha: string) => {
+  const cliSnippet = cliTab === 'windows' ? cli.installScripts.powershell : cli.installScripts.bash;
+
+  const copyValue = async (key: string, value: string) => {
     try {
-      await navigator.clipboard.writeText(sha);
-      setCopiedSha(true);
-      setTimeout(() => setCopiedSha(false), 1800);
+      await navigator.clipboard.writeText(value);
+      setCopiedKey(key);
+      setTimeout(() => setCopiedKey(null), 1800);
     } catch {
-      // Clipboard blocked
+      // Clipboard restricted
     }
   };
 
   return (
-    <section id="downloads" className="py-20 max-w-6xl mx-auto px-4 sm:px-6 border-b border-white/[0.08]">
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-10">
+    <section id="downloads" className="py-14 sm:py-16 max-w-6xl mx-auto px-4 sm:px-6 border-b border-white/[0.08]">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
         <div>
-          <span className="text-xs font-mono uppercase tracking-widest text-neutral-400">Unsigned Community Prerelease · Manual Install Only</span>
-          <h2 className="text-3xl sm:text-4xl font-bold tracking-[-0.03em] mt-1 text-white">
-            Download Community Preview v{manifest.latestVersion}
+          <p className="text-xs font-mono uppercase tracking-wider text-indigo-400">Downloads · v{manifest.latestVersion}</p>
+          <h2 className="text-2xl sm:text-3xl font-bold tracking-[-0.03em] mt-1 text-white">
+            Get Nexora AI for your machine
           </h2>
-          <p className="text-neutral-400 mt-2 max-w-2xl text-sm sm:text-base">
-            Built from the reviewed Apache-2.0 community source tree (<code className="text-white">Desktop/</code>, <code className="text-white">CLI/</code>). Always verify SHA-256 checksums against <code className="text-white">SHA256SUMS.txt</code> (integrity only, not publisher identity) and back up your closed workspace before upgrading. Live automatic updates remain disabled.
+          <p className="text-zinc-400 mt-1.5 max-w-2xl text-sm">
+            Unsigned community preview packages with verified SHA-256 checksums. Back up any closed workspace before upgrading — live automatic updates remain disabled.
           </p>
         </div>
-        <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl studio-card text-xs font-mono text-neutral-300">
-          <Monitor className="w-4 h-4 text-white" />
-          <span>Detected OS: <strong className="text-white">{manifest.desktop[detected].label}</strong></span>
+
+        <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
+          <a
+            href={manifest.releaseTagUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg studio-surface text-zinc-200 hover:text-white hover:border-white/20 transition"
+          >
+            <ExternalLink className="w-3.5 h-3.5 text-zinc-400" />
+            Release {manifest.tag}
+          </a>
+          <a
+            href={manifest.checksumsUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg studio-surface text-zinc-200 hover:text-white hover:border-white/20 transition"
+          >
+            SHA256SUMS.txt
+          </a>
         </div>
       </div>
 
-      {/* Explicit Licensing, FFmpeg Source & Disclosed Limitations Banner */}
-      <div className="mb-6 grid md:grid-cols-2 gap-3.5 text-xs">
-        <div className="p-4 rounded-xl bg-[#0d0d0d] border border-white/[0.12] space-y-2">
-          <div className="font-mono uppercase tracking-wider text-neutral-200 font-semibold">
-            Source License, Notices &amp; LGPL-2.1 FFmpeg Source
+      {/* 3 Clean Platform Cards: Windows, Linux, CLI */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-stretch">
+        {/* Card 1: Windows Desktop */}
+        <article
+          className={`min-w-0 rounded-2xl p-5 sm:p-6 flex flex-col gap-4 ${
+            detected === 'windows-x64'
+              ? 'bg-[#12131a] border border-indigo-400/40'
+              : 'studio-card'
+          }`}
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <h3 className="text-lg font-semibold text-white">Windows</h3>
+              <p className="text-xs font-mono text-zinc-400 mt-0.5">
+                v{manifest.latestVersion} · x64 Installer (.exe) · {win.sizeLabel}
+              </p>
+            </div>
+            <span className="px-2 py-0.5 rounded-full text-[11px] font-mono bg-amber-500/10 text-amber-300 border border-amber-500/30 shrink-0">
+              {detected === 'windows-x64' ? 'Recommended' : 'Unsigned'}
+            </span>
           </div>
-          <p className="text-neutral-400 leading-relaxed">
-            First-party community source is under <a href="https://github.com/tatheer583/nexora.ai/blob/v1.0.1-preview.9/COMMUNITY_LICENSE_SCOPE.md" target="_blank" rel="noopener noreferrer" className="underline text-white hover:text-neutral-200">Apache-2.0</a>; third-party software retains its own licenses (<a href={manifest.ffmpegNotice?.noticesUrl || 'https://github.com/tatheer583/nexora.ai/blob/v1.0.1-preview.9/THIRD_PARTY_NOTICES.md'} target="_blank" rel="noopener noreferrer" className="underline text-white hover:text-neutral-200">THIRD_PARTY_NOTICES.md</a> · <a href="https://github.com/tatheer583/nexora.ai/blob/v1.0.1-preview.9/sbom-community.json" target="_blank" rel="noopener noreferrer" className="underline text-white hover:text-neutral-200">SBOM</a>).
-            Desktop dynamically links official non-proprietary Chromium FFmpeg under <a href={manifest.ffmpegNotice?.lgplUrl || 'https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html'} target="_blank" rel="noopener noreferrer" className="underline text-white hover:text-neutral-200">GNU LGPL v2.1+</a>; matching source archive:{' '}
+
+          {win.downloadUrl && (
+            <a
+              href={win.downloadUrl}
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl font-semibold text-sm bg-white text-black hover:bg-zinc-200 transition"
+            >
+              <Download className="w-4 h-4" />
+              Download Windows (.exe)
+            </a>
+          )}
+
+          {win.sha256 && (
+            <div className="p-3 rounded-xl bg-[#08090c] border border-white/[0.08]">
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <span className="text-[11px] font-mono text-emerald-400">SHA-256</span>
+                <button
+                  type="button"
+                  onClick={() => void copyValue('win-sha', win.sha256!)}
+                  className="inline-flex items-center gap-1 text-[11px] font-mono text-zinc-400 hover:text-white cursor-pointer"
+                >
+                  {copiedKey === 'win-sha' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                  {copiedKey === 'win-sha' ? 'Copied' : 'Copy'}
+                </button>
+              </div>
+              <code className="block text-[11px] font-mono text-zinc-300 break-all">{win.sha256}</code>
+            </div>
+          )}
+
+          <div className="p-3 rounded-xl bg-amber-500/[0.06] border border-amber-500/25 text-xs text-zinc-300 leading-relaxed space-y-1">
+            <div className="font-medium text-amber-300 flex items-center gap-1.5">
+              <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+              <span>Unsigned preview build</span>
+            </div>
+            <p>
+              Windows SmartScreen may warn or block installation. SHA-256 confirms file integrity only, not publisher identity. Keep Windows Defender and SmartScreen enabled; physical interactive setup remains unverified.
+            </p>
+          </div>
+
+          <details className="group mt-auto border-t border-white/[0.08] pt-3 text-xs text-zinc-400">
+            <summary className="flex items-center justify-between cursor-pointer text-zinc-300 hover:text-white font-medium select-none">
+              <span>Verification, prerequisites &amp; notes</span>
+              <ChevronDown className="w-4 h-4 text-zinc-500 transition-transform group-open:rotate-180" />
+            </summary>
+            <div className="mt-3 space-y-2.5 leading-relaxed">
+              <p>{win.requirements}</p>
+              <div className="p-2.5 rounded-lg bg-[#08090c] border border-white/[0.08] font-mono text-[11px] text-zinc-200 break-all">
+                Get-FileHash .\{win.fileName} -Algorithm SHA256
+              </div>
+              <ol className="list-decimal list-inside space-y-1.5 text-zinc-400">
+                {win.installSteps.map((step, i) => (
+                  <li key={i}>{step}</li>
+                ))}
+              </ol>
+              <p className="text-zinc-500">
+                Windows ARM64 native installer is planned. Windows portable ZIP is not published (inventory-only).
+              </p>
+            </div>
+          </details>
+        </article>
+
+        {/* Card 2: Linux Desktop */}
+        <article
+          className={`min-w-0 rounded-2xl p-5 sm:p-6 flex flex-col gap-4 ${
+            detected === 'linux'
+              ? 'bg-[#12131a] border border-indigo-400/40'
+              : 'studio-card'
+          }`}
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <h3 className="text-lg font-semibold text-white">Linux</h3>
+              <p className="text-xs font-mono text-zinc-400 mt-0.5">
+                v{manifest.latestVersion} · x64 .deb · {linux.sizeLabel}
+              </p>
+            </div>
+            <span className="px-2 py-0.5 rounded-full text-[11px] font-mono bg-white/[0.05] text-zinc-300 border border-white/[0.12] shrink-0">
+              {detected === 'linux' ? 'Recommended' : '.deb & .tar.gz'}
+            </span>
+          </div>
+
+          {linux.downloadUrl && (
+            <a
+              href={linux.downloadUrl}
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl font-semibold text-sm bg-white text-black hover:bg-zinc-200 transition"
+            >
+              <Download className="w-4 h-4" />
+              Download Debian / Ubuntu (.deb)
+            </a>
+          )}
+
+          {linux.sha256 && (
+            <div className="p-3 rounded-xl bg-[#08090c] border border-white/[0.08]">
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <span className="text-[11px] font-mono text-emerald-400">SHA-256 (.deb)</span>
+                <button
+                  type="button"
+                  onClick={() => void copyValue('deb-sha', linux.sha256!)}
+                  className="inline-flex items-center gap-1 text-[11px] font-mono text-zinc-400 hover:text-white cursor-pointer"
+                >
+                  {copiedKey === 'deb-sha' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                  {copiedKey === 'deb-sha' ? 'Copied' : 'Copy'}
+                </button>
+              </div>
+              <code className="block text-[11px] font-mono text-zinc-300 break-all">{linux.sha256}</code>
+            </div>
+          )}
+
+          <p className="p-3 rounded-xl bg-[#0c0d10] border border-white/[0.08] text-xs text-zinc-400 leading-relaxed">
+            Automated Ubuntu 22.04 x64 (Xvfb + GNOME Keyring) checks passed. Physical Linux desktops, Wayland, and KDE KWallet remain unverified. Keep the Chromium sandbox and OS keyring enabled.
+          </p>
+
+          <details className="group mt-auto border-t border-white/[0.08] pt-3 text-xs text-zinc-400">
+            <summary className="flex items-center justify-between cursor-pointer text-zinc-300 hover:text-white font-medium select-none">
+              <span>Portable .tar.gz, commands &amp; verification</span>
+              <ChevronDown className="w-4 h-4 text-zinc-500 transition-transform group-open:rotate-180" />
+            </summary>
+            <div className="mt-3 space-y-3 leading-relaxed">
+              {linuxTar && (
+                <div className="p-3 rounded-xl bg-[#08090c] border border-white/[0.08] space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-zinc-200 font-medium">{linuxTar.label} ({linuxTar.sizeLabel})</span>
+                    <a
+                      href={linuxTar.downloadUrl}
+                      className="inline-flex items-center gap-1 text-indigo-300 hover:text-indigo-200 font-medium"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      Download
+                    </a>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-[11px] font-mono">
+                    <span className="text-emerald-400">SHA-256</span>
+                    <button
+                      type="button"
+                      onClick={() => void copyValue('tar-sha', linuxTar.sha256)}
+                      className="text-zinc-400 hover:text-white cursor-pointer"
+                    >
+                      {copiedKey === 'tar-sha' ? 'Copied' : 'Copy'}
+                    </button>
+                  </div>
+                  <code className="block text-[11px] font-mono text-zinc-400 break-all">{linuxTar.sha256}</code>
+                </div>
+              )}
+              <div className="p-2.5 rounded-lg bg-[#08090c] border border-white/[0.08] font-mono text-[11px] text-zinc-200 overflow-x-auto space-y-1">
+                <div>sha256sum {linux.fileName}</div>
+                <div>sudo apt install ./{linux.fileName}</div>
+              </div>
+              <p>{linux.requirements}</p>
+            </div>
+          </details>
+        </article>
+
+        {/* Card 3: Nexora CLI */}
+        <article id="cli" className="min-w-0 rounded-2xl p-5 sm:p-6 studio-card flex flex-col gap-4">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <h3 className="text-lg font-semibold text-white flex items-center gap-2">
+                <Terminal className="w-4 h-4 text-indigo-400" />
+                Nexora CLI
+              </h3>
+              <p className="text-xs font-mono text-zinc-400 mt-0.5">
+                v{cli.version} · Windows, Linux &amp; macOS · Node ≥ 22.14
+              </p>
+            </div>
+            <span className="px-2 py-0.5 rounded-full text-[11px] font-mono bg-emerald-500/10 text-emerald-300 border border-emerald-500/25 shrink-0">
+              No FFmpeg
+            </span>
+          </div>
+
+          <div className="rounded-xl bg-[#08090c] border border-white/[0.08] overflow-hidden">
+            <div className="flex items-center justify-between px-2.5 py-2 border-b border-white/[0.08] bg-[#0e0f13]">
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setCliTab('windows')}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-mono cursor-pointer transition ${
+                    cliTab === 'windows' ? 'bg-white text-black font-semibold' : 'text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  PowerShell
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCliTab('unix')}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-mono cursor-pointer transition ${
+                    cliTab === 'unix' ? 'bg-white text-black font-semibold' : 'text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  Linux / macOS
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => void copyValue('cli-cmd', cliSnippet)}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-mono text-zinc-300 hover:text-white hover:bg-white/[0.08] cursor-pointer"
+              >
+                {copiedKey === 'cli-cmd' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                {copiedKey === 'cli-cmd' ? 'Copied' : 'Copy'}
+              </button>
+            </div>
+            <pre className="p-3 text-[11px] font-mono text-zinc-100 whitespace-pre-wrap break-all leading-relaxed">
+              <code>{cliSnippet}</code>
+            </pre>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <a
+              href={cli.windowsZip.downloadUrl}
+              className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#0c0d10] border border-white/[0.08] hover:border-white/25 transition text-xs"
+            >
+              <div>
+                <div className="text-white font-medium">Windows .zip</div>
+                <div className="text-[11px] font-mono text-zinc-500">{cli.windowsZip.sizeLabel}</div>
+              </div>
+              <Download className="w-3.5 h-3.5 text-zinc-300 shrink-0" />
+            </a>
+            <a
+              href={cli.unixTarball.downloadUrl}
+              className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#0c0d10] border border-white/[0.08] hover:border-white/25 transition text-xs"
+            >
+              <div>
+                <div className="text-white font-medium">Unix .tar.gz</div>
+                <div className="text-[11px] font-mono text-zinc-500">{cli.unixTarball.sizeLabel}</div>
+              </div>
+              <Download className="w-3.5 h-3.5 text-zinc-300 shrink-0" />
+            </a>
+          </div>
+
+          <p className="text-xs text-zinc-400 leading-relaxed">
+            Zero third-party npm runtime dependencies. Scripts verify SHA-256 before extracting. Not published on npm.
+          </p>
+
+          <details className="group mt-auto border-t border-white/[0.08] pt-3 text-xs text-zinc-400">
+            <summary className="flex items-center justify-between cursor-pointer text-zinc-300 hover:text-white font-medium select-none">
+              <span>CLI checksums &amp; command reference ({CLI_COMMANDS.length})</span>
+              <ChevronDown className="w-4 h-4 text-zinc-500 transition-transform group-open:rotate-180" />
+            </summary>
+            <div className="mt-3 space-y-3">
+              <div className="space-y-1.5 p-2.5 rounded-lg bg-[#08090c] border border-white/[0.08] font-mono text-[11px]">
+                <div className="flex items-center justify-between">
+                  <span className="text-emerald-400">Windows .zip SHA-256</span>
+                  <button type="button" onClick={() => void copyValue('cli-zip', cli.windowsZip.sha256)} className="text-zinc-400 hover:text-white cursor-pointer">
+                    {copiedKey === 'cli-zip' ? 'Copied' : 'Copy'}
+                  </button>
+                </div>
+                <code className="block text-zinc-400 break-all">{cli.windowsZip.sha256}</code>
+                <div className="flex items-center justify-between pt-1.5 border-t border-white/[0.06]">
+                  <span className="text-emerald-400">Unix .tar.gz SHA-256</span>
+                  <button type="button" onClick={() => void copyValue('cli-tar', cli.unixTarball.sha256)} className="text-zinc-400 hover:text-white cursor-pointer">
+                    {copiedKey === 'cli-tar' ? 'Copied' : 'Copy'}
+                  </button>
+                </div>
+                <code className="block text-zinc-400 break-all">{cli.unixTarball.sha256}</code>
+              </div>
+
+              <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
+                {CLI_COMMANDS.map((item) => (
+                  <div key={item.cmd} className="p-2 rounded-lg bg-[#08090c] border border-white/[0.06]">
+                    <code className="text-[11px] font-mono text-zinc-100 block">{item.cmd}</code>
+                    <p className="text-[11px] text-zinc-400 mt-0.5">{item.summary}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </details>
+        </article>
+      </div>
+
+      {/* Compact Trust, Licensing, FFmpeg Source & Limitations Strip */}
+      <div className="mt-5 grid md:grid-cols-2 gap-4 text-xs">
+        <div className="p-4 rounded-xl studio-surface space-y-1.5">
+          <div className="font-semibold text-zinc-200">Licensing, Notices &amp; LGPL-2.1 FFmpeg Source</div>
+          <p className="text-zinc-400 leading-relaxed">
+            Community source (<code className="text-zinc-200">Desktop/</code>, <code className="text-zinc-200">CLI/</code>, 11 docs) is licensed under{' '}
+            <a
+              href="https://github.com/tatheer583/nexora.ai/blob/v1.0.1-preview.9/COMMUNITY_LICENSE_SCOPE.md"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-zinc-200 underline underline-offset-2 hover:text-white"
+            >
+              Apache-2.0
+            </a>
+            ; third-party software retains its own licenses (
+            <a
+              href={manifest.ffmpegNotice?.noticesUrl || 'https://github.com/tatheer583/nexora.ai/releases/download/v1.0.1-preview.9/THIRD_PARTY_NOTICES.md'}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-zinc-200 underline underline-offset-2 hover:text-white"
+            >
+              THIRD_PARTY_NOTICES.md
+            </a>
+            {' · '}
+            <a
+              href="https://github.com/tatheer583/nexora.ai/blob/v1.0.1-preview.9/sbom-community.json"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-zinc-200 underline underline-offset-2 hover:text-white"
+            >
+              SBOM
+            </a>
+            ). Desktop dynamically links official non-proprietary Chromium FFmpeg under{' '}
+            <a
+              href={manifest.ffmpegNotice?.lgplUrl || 'https://github.com/tatheer583/nexora.ai/releases/download/v1.0.1-preview.9/LGPL-2.1.txt'}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-zinc-200 underline underline-offset-2 hover:text-white"
+            >
+              GNU LGPL v2.1+
+            </a>
+            ; matching source:{' '}
             {manifest.ffmpegNotice ? (
-              <a href={manifest.ffmpegNotice.sourceArchiveUrl} className="underline text-emerald-300 hover:text-emerald-200 break-all">
+              <a
+                href={manifest.ffmpegNotice.sourceArchiveUrl}
+                className="text-emerald-300 underline underline-offset-2 hover:text-emerald-200 break-all"
+              >
                 {manifest.ffmpegNotice.sourceArchive} ({manifest.ffmpegNotice.sourceArchiveSizeLabel})
               </a>
             ) : (
-              <code className="text-neutral-200">ffmpeg-source-electron-v45.8.2-chromium-9db86ce5.tar.gz</code>
-            )}. Standalone CLI bundles no FFmpeg.
-          </p>
-        </div>
-        <div className="p-4 rounded-xl bg-amber-500/[0.06] border border-amber-500/30 space-y-2">
-          <div className="font-mono uppercase tracking-wider text-amber-300 font-semibold">
-            Disclosed Preview Limitations &amp; Scope
-          </div>
-          <p className="text-neutral-300 leading-relaxed">
-            Windows packages are <strong>unsigned</strong> (SmartScreen may warn or block; Windows portable ZIP is not published). Hosted Windows x64 and Ubuntu 22.04 x64 acceptance passed; <strong>physical interactive Windows installation, physical Linux desktops, Wayland, and KDE KWallet remain unverified</strong>. Optional loopback Local Ollama is <strong>uncertified</strong> (<code className="text-white">OLLAMA_NO_CLOUD=1</code>). External AI providers remain on <strong>HOLD</strong>, Google Colab is <strong>JSON-only</strong>, and live automatic updates remain disabled (legacy <code className="text-white">update-manifest.json</code> stays on <code className="text-white">preview.8</code>).
-          </p>
-        </div>
-      </div>
-
-      {/* Platform Tabs */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
-        {platforms.map((key) => {
-          const item = manifest.desktop[key];
-          const isSelected = selected === key;
-          const isDetected = detected === key;
-          return (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setSelected(key)}
-              className={`text-left p-4 rounded-xl border transition cursor-pointer ${
-                isSelected
-                  ? 'bg-[#141416] border-white/40'
-                  : 'studio-card hover:border-white/20'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2 mb-1.5">
-                <span className="font-semibold text-sm text-white">{item.label}</span>
-                {isDetected && (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-white text-black font-semibold">
-                    Your OS
-                  </span>
-                )}
-              </div>
-              <div className="flex items-center justify-between text-xs font-mono">
-                <span className={item.available ? 'text-emerald-400' : 'text-neutral-500'}>
-                  {item.available ? 'Available' : 'Planned'}
-                </span>
-                <span className="text-neutral-400">{item.sizeLabel}</span>
-              </div>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Active Platform Card */}
-      <div className="rounded-2xl p-6 sm:p-8 studio-card">
-        <div className="grid lg:grid-cols-12 gap-8 items-start">
-          <div className="lg:col-span-7 space-y-5">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <h3 className="text-2xl font-bold tracking-tight text-white">{active.label}</h3>
-              <span className="px-2.5 py-0.5 rounded-full text-xs font-mono bg-white/[0.08] text-white border border-white/[0.12]">
-                v{manifest.latestVersion}
-              </span>
-              {active.available && (
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-mono bg-white/[0.06] text-neutral-200 border border-white/[0.14]">
-                  <RefreshCw className="w-3 h-3" />
-                  Manual Install Only
-                </span>
-              )}
-              {active.available && !active.signed && (
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-mono bg-amber-500/10 text-amber-300 border border-amber-500/30">
-                  <ShieldCheck className="w-3 h-3" />
-                  Unsigned Preview (Verify SHA-256)
-                </span>
-              )}
-            </div>
-
-            <div className="grid sm:grid-cols-3 gap-3 text-xs font-mono">
-              <div className="p-3 rounded-xl bg-black border border-white/[0.08]">
-                <div className="text-neutral-500">Release Date</div>
-                <div className="text-white mt-0.5">{manifest.releaseDate}</div>
-              </div>
-              <div className="p-3 rounded-xl bg-black border border-white/[0.08]">
-                <div className="text-neutral-500">File Size</div>
-                <div className="text-white mt-0.5">{active.sizeLabel}</div>
-              </div>
-              <div className="p-3 rounded-xl bg-black border border-white/[0.08]">
-                <div className="text-neutral-500">Package</div>
-                <div className="text-white mt-0.5 truncate" title={active.fileName || 'Pending'}>
-                  {active.fileName || 'Pending build'}
-                </div>
-              </div>
-            </div>
-
-            <div>
-              <div className="text-xs font-mono uppercase tracking-wider text-neutral-500 mb-1">System Requirements</div>
-              <p className="text-sm text-neutral-300">{active.requirements}</p>
-            </div>
-
-            {active.sha256 && (
-              <div className="p-3.5 rounded-xl bg-black border border-white/[0.08]">
-                <div className="flex items-center justify-between gap-2 mb-1">
-                  <span className="text-xs font-mono text-emerald-400">SHA-256 Checksum</span>
-                  <button
-                    type="button"
-                    onClick={() => void copyChecksum(active.sha256!)}
-                    className="inline-flex items-center gap-1 text-xs font-mono text-neutral-300 hover:text-white cursor-pointer"
-                  >
-                    {copiedSha ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                    {copiedSha ? 'Copied' : 'Copy SHA-256'}
-                  </button>
-                </div>
-                <code className="block text-xs font-mono text-neutral-200 break-all">{active.sha256}</code>
-              </div>
+              <code className="text-zinc-200">ffmpeg-source-electron-v45.8.2-chromium-9db86ce5.tar.gz</code>
             )}
+            .
+          </p>
+        </div>
 
-            <div className="flex flex-wrap gap-3 pt-1">
-              {active.available && active.downloadUrl ? (
-                <a
-                  href={active.downloadUrl}
-                  className="inline-flex items-center gap-2 px-5 py-3 rounded-xl font-semibold text-sm bg-white text-black hover:bg-neutral-200 transition"
-                >
-                  <Download className="w-4 h-4" />
-                  Download {active.fileName}
-                </a>
-              ) : (
-                <button
-                  type="button"
-                  disabled
-                  className="inline-flex items-center gap-2 px-5 py-3 rounded-xl font-semibold text-sm bg-white/[0.04] border border-white/[0.08] text-neutral-500 cursor-not-allowed"
-                >
-                  Installer Not Yet Available for {active.label}
-                </button>
-              )}
-              {active.available && active.secondaryPackage?.downloadUrl && (
-                <a
-                  href={active.secondaryPackage.downloadUrl}
-                  className="inline-flex items-center gap-2 px-4 py-3 rounded-xl text-sm font-semibold bg-[#141416] border border-white/[0.16] text-white hover:bg-white/[0.12] transition"
-                >
-                  <Download className="w-4 h-4" />
-                  {active.secondaryPackage.label} ({active.secondaryPackage.sizeLabel})
-                </a>
-              )}
-              <a
-                href={manifest.checksumsUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 px-4 py-3 rounded-xl text-sm font-mono bg-black border border-white/[0.12] text-neutral-300 hover:text-white hover:border-white/30 transition"
-              >
-                SHA256SUMS.txt
-              </a>
-            </div>
+        <div className="p-4 rounded-xl studio-surface space-y-1.5">
+          <div className="font-semibold text-zinc-200">Current Preview Scope &amp; Limitations</div>
+          <p className="text-zinc-400 leading-relaxed">
+            Manual installation only — live automatic updates remain disabled (offline manifest:{' '}
+            <a href={`${import.meta.env.BASE_URL}community-manifest.json`} className="text-zinc-200 underline underline-offset-2 hover:text-white">
+              community-manifest.json
+            </a>
+            ; legacy <code className="text-zinc-300">update-manifest.json</code> stays on <code className="text-zinc-300">preview.8</code>).
+            External AI providers and live <code className="text-zinc-300">colab-mcp</code> remain on <strong className="text-amber-300">HOLD</strong>, Google Colab is JSON-only, optional loopback Ollama is uncertified, and{' '}
+            <a href="?mobile" className="text-zinc-200 underline underline-offset-2 hover:text-white">
+              Phone tasks (?mobile)
+            </a>{' '}
+            stores notes in local browser storage only (no Desktop sync).
+          </p>
+        </div>
+      </div>
+
+      {/* Expandable Planned Platforms & Source Build Notes */}
+      <details className="mt-4 rounded-xl studio-surface p-4 text-xs text-zinc-400 group">
+        <summary className="flex items-center justify-between cursor-pointer text-zinc-300 hover:text-white font-medium select-none">
+          <span>Planned desktop platforms (macOS, Windows ARM64) &amp; FFmpeg source checksum</span>
+          <ChevronDown className="w-4 h-4 text-zinc-500 transition-transform group-open:rotate-180" />
+        </summary>
+        <div className="mt-3 pt-3 border-t border-white/[0.08] grid md:grid-cols-3 gap-4 leading-relaxed">
+          <div>
+            <div className="text-zinc-200 font-medium mb-1">macOS Desktop (Planned)</div>
+            <p>{manifest.desktop.macos.requirements}</p>
           </div>
-
-          <div className="lg:col-span-5 space-y-4">
-            <div className="p-5 rounded-xl bg-black border border-white/[0.08]">
-              <h4 className="text-sm font-semibold text-white mb-3">Quick Installation Steps</h4>
-              <ol className="space-y-3 text-sm text-neutral-300 list-decimal list-inside">
-                {active.installSteps.map((step, idx) => (
-                  <li key={idx} className="leading-relaxed">{step}</li>
-                ))}
-              </ol>
-              <div className="mt-4 pt-3 border-t border-white/[0.08] text-xs text-neutral-400">
-                Your local SQLite database stays outside the install directory and is preserved across upgrades and uninstalls; back up your closed workspace before upgrading manually.
-              </div>
-            </div>
-
-            {selected === 'windows-x64' && active.available && !active.signed && (
-              <div className="p-4 rounded-xl bg-amber-500/[0.07] border border-amber-500/30 text-xs text-amber-100 space-y-2">
-                <div className="font-semibold text-amber-300 flex items-center gap-1.5">
-                  <ShieldCheck className="w-4 h-4 shrink-0" />
-                  <span>Unsigned Windows Build — SmartScreen Notice</span>
-                </div>
-                <p className="text-neutral-300 leading-relaxed">
-                  This preview <code className="text-white">.exe</code> is not Authenticode-signed, so Windows Defender SmartScreen may warn or block installation. Keep Windows Defender and SmartScreen protections enabled.
-                </p>
-                <ol className="list-decimal list-inside space-y-1 text-neutral-200">
-                  <li>Verify the <strong>SHA-256 checksum</strong> above against <code className="text-white">SHA256SUMS.txt</code> (integrity check only, not publisher authentication).</li>
-                  <li>Physical interactive Windows setup remains unverified; stop immediately if antivirus flags malware.</li>
-                </ol>
-              </div>
+          <div>
+            <div className="text-zinc-200 font-medium mb-1">Windows ARM64 (Planned)</div>
+            <p>{manifest.desktop['windows-arm64'].requirements}</p>
+          </div>
+          <div>
+            <div className="text-zinc-200 font-medium mb-1">FFmpeg Corresponding Source SHA-256</div>
+            {manifest.ffmpegNotice && (
+              <code className="block font-mono text-[11px] text-zinc-300 break-all">
+                {manifest.ffmpegNotice.sourceArchiveSha256}
+              </code>
             )}
           </div>
         </div>
-      </div>
+      </details>
     </section>
   );
 };

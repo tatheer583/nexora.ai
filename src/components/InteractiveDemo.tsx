@@ -1,5 +1,68 @@
 import React, { useState } from 'react';
-import { ArrowRight, CheckCircle2, Play, RotateCcw, ShieldAlert, ShieldCheck } from 'lucide-react';
+import {
+  ArrowRight,
+  CheckCircle2,
+  Download,
+  Play,
+  RotateCcw,
+  ShieldAlert,
+  ShieldCheck,
+  SlidersHorizontal,
+  Workflow,
+} from 'lucide-react';
+
+const HOW_IT_WORKS_STEPS = [
+  {
+    num: '01',
+    icon: Download,
+    title: 'Install',
+    detail: 'Download the Windows installer, Linux package, or CLI archive and check its SHA-256 hash against SHA256SUMS.txt.',
+  },
+  {
+    num: '02',
+    icon: SlidersHorizontal,
+    title: 'Configure your workspace',
+    detail: 'Set up your local profile in SQLite. Use the built-in offline engine immediately or opt in to loopback Local Ollama.',
+  },
+  {
+    num: '03',
+    icon: Workflow,
+    title: 'Run and review a workflow',
+    detail: 'Trigger tasks manually across scoped AI roles and review every draft at the owner approval gate before exporting.',
+  },
+];
+
+export const HowItWorksSection: React.FC = () => {
+  return (
+    <section id="how-it-works" className="py-14 sm:py-16 max-w-6xl mx-auto px-4 sm:px-6 border-b border-white/[0.08]">
+      <span id="quickstart" className="sr-only" aria-hidden="true" />
+      <div className="max-w-xl mb-8">
+        <p className="text-xs font-mono uppercase tracking-wider text-indigo-400">How it works</p>
+        <h2 className="text-2xl sm:text-3xl font-bold tracking-[-0.03em] mt-1 text-white">
+          Three straightforward steps
+        </h2>
+      </div>
+
+      <div className="grid md:grid-cols-3 gap-4">
+        {HOW_IT_WORKS_STEPS.map((step) => {
+          const Icon = step.icon;
+          return (
+            <div key={step.num} className="p-5 sm:p-6 rounded-2xl studio-card flex flex-col gap-3">
+              <div className="flex items-center justify-between">
+                <span className="p-2 rounded-lg bg-white/[0.05] border border-white/[0.08] text-zinc-100">
+                  <Icon className="w-4 h-4" />
+                </span>
+                <span className="text-xs font-mono text-zinc-500">{step.num}</span>
+              </div>
+              <h3 className="text-base font-semibold text-white">{step.title}</h3>
+              <p className="text-sm text-zinc-400 leading-relaxed">{step.detail}</p>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+};
 
 interface Stage {
   id: number;
@@ -14,51 +77,51 @@ const DEMO_STAGES: Stage[] = [
   {
     id: 0,
     role: 'Owner',
-    title: 'Instruction Received',
-    detail: 'Owner sets objective in local Nexora AI Desktop workspace.',
+    title: 'Set the goal',
+    detail: 'You enter an objective in your local Nexora workspace.',
     output: 'Objective: Prepare website & booking proposal for an international hospitality lead.',
   },
   {
     id: 1,
-    role: 'AI Manager',
-    title: 'Task Decomposed & Routed',
-    detail: 'Assigns steps across inactive-by-default roles with strict token & cost budgets.',
-    output: 'Assigned: Researcher → Developer → QA → Owner Approval Gate (Zero Auto-Send).',
+    role: 'Manager',
+    title: 'Plan & assign roles',
+    detail: 'Nexora breaks the goal into steps with clear permission and budget boundaries.',
+    output: 'Route: Researcher → Developer → QA → Owner Approval Gate (Zero Auto-Send).',
   },
   {
     id: 2,
     role: 'Researcher',
-    title: 'Evidence & Eligibility Verified',
-    detail: 'Separates posted open opportunities from speculative prospects and rejects closed notices.',
+    title: 'Check eligibility',
+    detail: 'Separates open opportunities from prospects and filters closed notices.',
     output: '1 eligible open project · 1 separate prospect · 1 closed notice rejected · 0 emails sent.',
   },
   {
     id: 3,
     role: 'Developer',
-    title: 'Architecture & Milestone Plan',
-    detail: 'Drafts implementation scope, timeline, and fixed-milestone estimate from company profile.',
-    output: '3 milestones drafted · $0.00 unapproved paid API calls · SHA-256 checkpoint stored.',
+    title: 'Draft scope & milestones',
+    detail: 'Builds a milestone plan using your local workspace profile.',
+    output: '3 milestones drafted · $0.00 unapproved API calls · SHA-256 checkpoint stored.',
   },
   {
     id: 4,
-    role: 'QA Engineer',
-    title: 'Quality & Security Gate',
-    detail: 'Verifies draft matches latest evidence version and strips unverified claims.',
-    output: 'QC Passed · Version v1 hash bound · Escalated to Owner Approval Gate.',
+    role: 'QA Check',
+    title: 'Verify draft integrity',
+    detail: 'Checks that the draft matches the latest evidence and removes unsupported claims.',
+    output: 'QC passed · Version v1 hash bound · Routed to Owner Approval Gate.',
   },
   {
     id: 5,
-    role: 'Human Approval',
-    title: 'Owner Decision Required',
-    detail: 'Nexora pauses automatically. External sending is blocked until the owner approves v1.',
-    output: 'Waiting for owner approval (Approve unlocks manual copy/export ONLY).',
+    role: 'Approval Gate',
+    title: 'Paused for your review',
+    detail: 'Execution stops automatically here. Nothing can be sent or exported until you approve v1.',
+    output: 'Waiting for owner decision (Approving unlocks manual copy/export only).',
     needsApproval: true,
   },
   {
     id: 6,
-    role: 'Completed',
-    title: 'Approved for Manual Export',
-    detail: 'Owner approval recorded in immutable SQLite audit log; editing invalidates prior approval.',
+    role: 'Ready',
+    title: 'Approved for manual export',
+    detail: 'Your decision is logged in local SQLite. Any later edit invalidates this approval.',
     output: 'Proposal v1 approved (Manual Copy/Export unlocked) · External auto-messages sent: 0.',
   },
 ];
@@ -68,6 +131,7 @@ export const InteractiveDemoSection: React.FC = () => {
   const [approved, setApproved] = useState(false);
 
   const current = DEMO_STAGES[step];
+  const progressPct = Math.round(((step + (approved ? 1 : 0)) / DEMO_STAGES.length) * 100);
 
   const handleNext = () => {
     if (step === 5 && !approved) return;
@@ -85,98 +149,118 @@ export const InteractiveDemoSection: React.FC = () => {
   };
 
   return (
-    <section id="demo" className="py-20 max-w-6xl mx-auto px-4 sm:px-6 border-b border-white/[0.08] lazy-section">
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
+    <section id="demo" className="py-14 sm:py-16 max-w-6xl mx-auto px-4 sm:px-6 border-b border-white/[0.08]">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-7">
         <div>
-          <span className="text-xs font-mono uppercase tracking-widest text-neutral-400">Interactive Workflow</span>
-          <h2 className="text-3xl sm:text-4xl font-bold tracking-[-0.03em] mt-1 text-white">
-            Human-in-the-Loop Execution
+          <p className="text-xs font-mono uppercase tracking-wider text-indigo-400">Interactive Walkthrough</p>
+          <h2 className="text-2xl sm:text-3xl font-bold tracking-[-0.03em] mt-1 text-white">
+            See how the approval gate works
           </h2>
-          <p className="text-neutral-400 mt-2 max-w-2xl text-sm sm:text-base">
-            Step through how Nexora routes work across roles and pauses automatically before anything leaves your computer.
+          <p className="text-zinc-400 mt-1.5 text-sm max-w-xl">
+            Step through a sample workflow to see how Nexora pauses before anything leaves your computer.
           </p>
         </div>
-        <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs font-mono">
-          <ShieldAlert className="w-3.5 h-3.5" />
-          DEMONSTRATION DATA (Browser Simulator)
+
+        <span className="inline-flex items-center gap-1.5 self-start sm:self-auto px-3 py-1.5 rounded-lg bg-amber-500/10 border border-amber-500/25 text-amber-300 text-xs font-mono">
+          <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+          Browser Simulation · Sample Data
         </span>
       </div>
 
-      <div className="rounded-2xl p-6 sm:p-8 studio-card">
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 mb-6">
-          {DEMO_STAGES.map((st) => {
-            const done = st.id < step || (st.id === 6 && approved);
-            const active = st.id === step;
-            return (
-              <button
-                key={st.id}
-                type="button"
-                onClick={() => {
-                  if (st.id <= 5 || approved) setStep(st.id);
-                }}
-                className={`p-3 rounded-xl border text-left transition cursor-pointer ${
-                  active
-                    ? 'bg-white text-black border-white font-semibold'
-                    : done
-                      ? 'bg-[#141416] text-emerald-400 border-emerald-500/40'
-                      : 'bg-black text-neutral-400 border-white/[0.08] hover:border-white/25'
-                }`}
-              >
-                <div className="text-[10px] font-mono opacity-75">0{st.id + 1}</div>
-                <div className="text-xs font-semibold truncate mt-0.5">{st.role}</div>
-              </button>
-            );
-          })}
+      <div className="rounded-2xl p-5 sm:p-6 studio-card space-y-5">
+        {/* Clean Step Rail */}
+        <div>
+          <div className="flex items-center justify-between text-[11px] font-mono text-zinc-500 mb-2">
+            <span>Stage {step + 1} of {DEMO_STAGES.length}</span>
+            <span>{approved ? 'Approved (Manual export only)' : current.needsApproval ? 'Paused at approval gate' : `${progressPct}%`}</span>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+            {DEMO_STAGES.map((st) => {
+              const done = st.id < step || (st.id === 6 && approved);
+              const active = st.id === step;
+              const isGate = st.needsApproval && active && !approved;
+              return (
+                <button
+                  key={st.id}
+                  type="button"
+                  disabled={st.id === 6 && !approved}
+                  onClick={() => {
+                    if (st.id <= 5 || approved) setStep(st.id);
+                  }}
+                  className={`px-3 py-2.5 rounded-xl border text-left transition ${
+                    isGate
+                      ? 'bg-amber-500/15 text-amber-200 border-amber-400/50 cursor-pointer'
+                      : active
+                        ? 'bg-white text-black border-white font-semibold cursor-pointer'
+                        : done
+                          ? 'bg-[#14161e] text-emerald-300 border-emerald-500/35 cursor-pointer'
+                          : 'bg-[#090a0d] text-zinc-400 border-white/[0.07] hover:border-white/20 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer'
+                  }`}
+                >
+                  <div className="text-[10px] font-mono opacity-75">0{st.id + 1}</div>
+                  <div className="text-xs font-medium truncate mt-0.5">{st.role}</div>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
-        <div className="p-5 rounded-xl bg-black border border-white/[0.1] space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+        {/* Active Stage Card */}
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-stretch">
+          <div className="min-w-0 md:col-span-7 p-4 sm:p-5 rounded-xl bg-[#08090c] border border-white/[0.08] flex flex-col justify-between gap-4">
             <div>
-              <span className="text-xs font-mono text-neutral-400 uppercase">{current.role}</span>
-              <h3 className="text-lg font-bold text-white">{current.title}</h3>
+              <div className="text-[11px] font-mono uppercase tracking-wider text-indigo-400">{current.role}</div>
+              <h3 className="text-lg font-semibold text-white mt-0.5">{current.title}</h3>
+              <p className="text-sm text-zinc-300 mt-1.5 leading-relaxed">{current.detail}</p>
             </div>
-            <span className="px-2.5 py-1 rounded-full text-xs font-mono border border-white/[0.12] bg-[#0d0d0d] text-neutral-300">
-              Stage {step + 1} / {DEMO_STAGES.length}
-            </span>
-          </div>
-          <p className="text-sm text-neutral-300">{current.detail}</p>
-          <div className="p-3.5 rounded-lg bg-[#0a0a0a] border border-white/[0.08] font-mono text-xs text-emerald-400">
-            &gt; {current.output}
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              {current.needsApproval && !approved ? (
+                <button
+                  type="button"
+                  onClick={handleApprove}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold bg-white text-black hover:bg-zinc-200 transition cursor-pointer"
+                >
+                  <ShieldCheck className="w-4 h-4" />
+                  Approve Proposal v1 (Manual Export)
+                </button>
+              ) : step < DEMO_STAGES.length - 1 ? (
+                <button
+                  type="button"
+                  onClick={handleNext}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold bg-white text-black hover:bg-zinc-200 transition cursor-pointer"
+                >
+                  {step === 0 ? <Play className="w-4 h-4" /> : <ArrowRight className="w-4 h-4" />}
+                  {step === 0 ? 'Start simulation' : 'Next step'}
+                </button>
+              ) : (
+                <span className="inline-flex items-center gap-2 text-sm font-medium text-emerald-400">
+                  <CheckCircle2 className="w-4 h-4" />
+                  Complete — Zero Unapproved Actions
+                </span>
+              )}
+
+              <button
+                type="button"
+                onClick={handleReset}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-mono border border-white/[0.12] bg-[#101116] text-zinc-300 hover:text-white hover:bg-white/[0.08] transition cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Reset
+              </button>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 pt-2">
-            {current.needsApproval && !approved ? (
-              <button
-                type="button"
-                onClick={handleApprove}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold bg-white text-black hover:bg-neutral-200 transition cursor-pointer"
-              >
-                <ShieldCheck className="w-4 h-4" />
-                Approve Proposal v1 (Manual Export Only)
-              </button>
-            ) : step < DEMO_STAGES.length - 1 ? (
-              <button
-                type="button"
-                onClick={handleNext}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold bg-white text-black hover:bg-neutral-200 transition cursor-pointer"
-              >
-                {step === 0 ? <Play className="w-4 h-4" /> : <ArrowRight className="w-4 h-4" />}
-                {step === 0 ? 'Start Simulation' : 'Next Stage'}
-              </button>
-            ) : (
-              <span className="inline-flex items-center gap-2 text-sm font-semibold text-emerald-400">
-                <CheckCircle2 className="w-4 h-4" />
-                Workflow Complete — Zero Unapproved Actions
-              </span>
-            )}
-            <button
-              type="button"
-              onClick={handleReset}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-mono border border-white/[0.14] bg-[#0d0d0d] text-neutral-300 hover:text-white hover:bg-white/[0.08] transition cursor-pointer"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              Reset
-            </button>
+          <div className="md:col-span-5 p-4 sm:p-5 rounded-xl bg-[#08090c] border border-white/[0.08] flex flex-col justify-between gap-3">
+            <div className="text-[11px] font-mono uppercase tracking-wider text-zinc-500">
+              Simulated Local Audit Output
+            </div>
+            <div className="p-3.5 rounded-lg bg-[#0d0e13] border border-white/[0.07] font-mono text-xs text-emerald-300 leading-relaxed">
+              &gt; {current.output}
+            </div>
+            <div className="text-[11px] text-zinc-500">
+              Runs strictly in your browser with sample data. No network requests or external actions occur.
+            </div>
           </div>
         </div>
       </div>

@@ -160,6 +160,98 @@ export const FALLBACK_MANIFEST: ReleasesManifest = {
   ],
 };
 
+export interface ProductPillar {
+  id: 'workflows' | 'agents' | 'approvals' | 'local' | 'tokens' | 'devtools';
+  title: string;
+  summary: string;
+  badge: string;
+  badgeTone: 'ready' | 'local' | 'scoped';
+  details: string[];
+  docLinkId: string;
+  actionLabel?: string;
+  actionHref?: string;
+}
+
+export const PRODUCT_PILLARS: ProductPillar[] = [
+  {
+    id: 'workflows',
+    title: 'Visual Workflows',
+    summary: 'Chain roles, checks, and approval gates into repeatable local runs.',
+    badge: 'Available',
+    badgeTone: 'ready',
+    details: [
+      'Validates graphs for cycles, duplicate IDs, depth limits, and role tool permissions before saving.',
+      'Pause, cancel, resume, and inspect every step timeline manually (no unattended background scheduler in this preview).',
+    ],
+    docLinkId: 'building-workflows',
+    actionLabel: 'Try browser simulation',
+    actionHref: '#demo',
+  },
+  {
+    id: 'agents',
+    title: 'AI Agents',
+    summary: 'Start from 13 role templates that stay inactive until you turn them on.',
+    badge: 'Available',
+    badgeTone: 'ready',
+    details: [
+      'Create or customize agents with scoped tool permissions — display labels never grant extra access.',
+      'Every edit stores an immutable snapshot with one-click rollback and mid-run revocation.',
+    ],
+    docLinkId: 'creating-ai-employees',
+  },
+  {
+    id: 'approvals',
+    title: 'Human Approvals',
+    summary: 'Nothing leaves your machine without your explicit sign-off.',
+    badge: 'Zero Auto-Send',
+    badgeTone: 'ready',
+    details: [
+      'Approvals bind to the exact proposal version hash and invalidate automatically on any edit.',
+      'Approving unlocks manual copy/export only — zero automatic emails, bids, or spending.',
+    ],
+    docLinkId: 'introduction',
+  },
+  {
+    id: 'local',
+    title: 'Local Workspace',
+    summary: 'Projects, memory, and SQLite data stay on your computer by default.',
+    badge: 'Local-First',
+    badgeTone: 'local',
+    details: [
+      'Strict Electron sandboxing, CSP (connect-src none), Windows DPAPI, and Linux Secret Service (refusing insecure basic_text disk storage).',
+      'Automated Ubuntu 22.04 Xvfb + GNOME Keyring checks passed; physical Linux desktops, Wayland, and KDE KWallet remain unverified.',
+    ],
+    docLinkId: 'desktop-installation',
+  },
+  {
+    id: 'tokens',
+    title: 'Token & Cost Tracking',
+    summary: 'Compare model usage, budgets, and Colab minutes without mixing totals.',
+    badge: 'Available',
+    badgeTone: 'ready',
+    details: [
+      'Separates local Nexora runs, UTC provider totals, and Colab hardware minutes with unmetered coverage labels.',
+      'Includes integer-cents multi-currency finance tracking, transactional budgets, and CSV export.',
+    ],
+    docLinkId: 'managing-token-usage',
+  },
+  {
+    id: 'devtools',
+    title: 'CLI & Scoped Tools',
+    summary: 'Terminal CLI, data-only Colab JSON exchange, and optional loopback Ollama.',
+    badge: 'Scoped Preview',
+    badgeTone: 'scoped',
+    details: [
+      'External hosted AI APIs, subscription CLIs, T3 MCP, and live colab-mcp are disabled fail-closed (HOLD) in Community Preview.',
+      'Google Colab exchanges plain allowlisted JSON files only (zero .ipynb); optional loopback Ollama is uncertified (set OLLAMA_NO_CLOUD=1).',
+      'Optional Phone tasks (?mobile) stores notes locally in your browser with no Desktop sync.',
+    ],
+    docLinkId: 'connecting-ai-tools',
+    actionLabel: 'View CLI downloads',
+    actionHref: '#cli',
+  },
+];
+
 export interface FeatureItem {
   title: string;
   description: string;
