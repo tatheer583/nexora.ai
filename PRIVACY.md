@@ -5,7 +5,7 @@
 
 ---
 
-## 1. Public Website & Release Portal (`tatheer583.github.io/nexora-downloads`)
+## 1. Public Website & Release Portal (`tatheer583.github.io/nexora.ai`)
 
 - The static documentation and download website is hosted on GitHub Pages.
 - It uses **no third-party analytics trackers, advertising pixels, or tracking cookies**.
@@ -39,4 +39,4 @@
 
 ## 3. Privacy & Security Inquiries
 
-For security or privacy reports regarding this repository, use **GitHub Private Vulnerability Reporting** (`Security` → `Advisories` → `Report a vulnerability` on `tatheer583/nexora-downloads`) — see [SECURITY.md](./SECURITY.md). Do not post API keys, credentials, or confidential personal/client data in public GitHub issues.
+For security or privacy reports regarding this repository, use **GitHub Private Vulnerability Reporting** (`Security` → `Advisories` → `Report a vulnerability` on `tatheer583/nexora.ai`) — see [SECURITY.md](./SECURITY.md). Do not post API keys, credentials, or confidential personal/client data in public GitHub issues.

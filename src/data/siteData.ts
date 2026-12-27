@@ -60,9 +60,9 @@ export const FALLBACK_MANIFEST: ReleasesManifest = {
   tag: 'v1.0.0-preview.1',
   releaseStatus: 'Preview (Unsigned Build)',
   releaseDate: '2026-12-25',
-  releasesUrl: 'https://github.com/tatheer583/nexora-downloads/releases',
-  releaseTagUrl: 'https://github.com/tatheer583/nexora-downloads/releases/tag/v1.0.0-preview.1',
-  checksumsUrl: 'https://github.com/tatheer583/nexora-downloads/releases/download/v1.0.0-preview.1/SHA256SUMS.txt',
+  releasesUrl: 'https://github.com/tatheer583/nexora.ai/releases',
+  releaseTagUrl: 'https://github.com/tatheer583/nexora.ai/releases/tag/v1.0.0-preview.1',
+  checksumsUrl: 'https://github.com/tatheer583/nexora.ai/releases/download/v1.0.0-preview.1/SHA256SUMS.txt',
   desktop: {
     'windows-x64': {
       label: 'Windows (x64)',
@@ -70,7 +70,7 @@ export const FALLBACK_MANIFEST: ReleasesManifest = {
       preview: true,
       signed: false,
       fileName: 'NexoraAIDesktop-Setup-1.0.0-x64.exe',
-      downloadUrl: 'https://github.com/tatheer583/nexora-downloads/releases/download/v1.0.0-preview.1/NexoraAIDesktop-Setup-1.0.0-x64.exe',
+      downloadUrl: 'https://github.com/tatheer583/nexora.ai/releases/download/v1.0.0-preview.1/NexoraAIDesktop-Setup-1.0.0-x64.exe',
       sizeBytes: 117865472,
       sizeLabel: '112.4 MB',
       sha256: '3D94D845335F8382FDE7F55A085F97E64ED6FB7BA24511A086B3F427E4E6D2BD',
@@ -127,21 +127,21 @@ export const FALLBACK_MANIFEST: ReleasesManifest = {
     nodeRequirement: 'Node.js >= 22.14 (built-in node:sqlite)',
     windowsZip: {
       fileName: 'nexora-cli-1.0.0-preview.1.zip',
-      downloadUrl: 'https://github.com/tatheer583/nexora-downloads/releases/download/v1.0.0-preview.1/nexora-cli-1.0.0-preview.1.zip',
+      downloadUrl: 'https://github.com/tatheer583/nexora.ai/releases/download/v1.0.0-preview.1/nexora-cli-1.0.0-preview.1.zip',
       sizeBytes: 44609,
       sizeLabel: '43.6 KB',
       sha256: '687ED083AE33DA8230BB6114D3DF3529D18DC7C199789CF0C4067997FABD1DC8',
     },
     unixTarball: {
       fileName: 'nexora-cli-1.0.0-preview.1.tar.gz',
-      downloadUrl: 'https://github.com/tatheer583/nexora-downloads/releases/download/v1.0.0-preview.1/nexora-cli-1.0.0-preview.1.tar.gz',
+      downloadUrl: 'https://github.com/tatheer583/nexora.ai/releases/download/v1.0.0-preview.1/nexora-cli-1.0.0-preview.1.tar.gz',
       sizeBytes: 44365,
       sizeLabel: '43.3 KB',
       sha256: 'BFC7F7EB4A0C0EA9BBB7A4292329F8A119916E9215BD2EB207F3E0A6ECA6CAA3',
     },
     installScripts: {
-      powershell: 'irm https://tatheer583.github.io/nexora-downloads/install.ps1 | iex',
-      bash: 'curl -fsSL https://tatheer583.github.io/nexora-downloads/install.sh | bash',
+      powershell: 'irm https://tatheer583.github.io/nexora.ai/install.ps1 | iex',
+      bash: 'curl -fsSL https://tatheer583.github.io/nexora.ai/install.sh | bash',
     },
   },
   changelog: [
@@ -259,7 +259,7 @@ export const DOC_ARTICLES: DocArticle[] = [
       'The PowerShell and Bash scripts in the CLI section download the pinned v1.0.1-preview.9 GitHub Release archive, verify its SHA-256 checksum, and install into your user directory. The standalone CLI bundles zero FFmpeg or npm runtime dependencies.',
       'To run the Apache-2.0 Community Preview CLI source directly, keep Desktop/ and CLI/ as sibling directories and run node scripts/build.mjs inside CLI/. Nexora CLI is not published to the npm registry.',
     ],
-    code: 'irm https://tatheer583.github.io/nexora-downloads/install.ps1 | iex\nnexora --version && nexora doctor',
+    code: 'irm https://tatheer583.github.io/nexora.ai/install.ps1 | iex\nnexora --version && nexora doctor',
   },
   {
     id: 'first-time-setup',
@@ -382,6 +382,6 @@ export const FAQ_ITEMS = [
   },
   {
     q: 'Is my private data uploaded to GitHub, and how do I report security issues?',
-    a: 'Never. Your workspaces, SQLite database, OS-protected secrets (Windows DPAPI or Linux Secret Service), and approvals stay strictly local. For security or privacy reports, use GitHub Private Vulnerability Reporting on tatheer583/nexora-downloads (see SECURITY.md and PRIVACY.md).',
+    a: 'Never. Your workspaces, SQLite database, OS-protected secrets (Windows DPAPI or Linux Secret Service), and approvals stay strictly local. For security or privacy reports, use GitHub Private Vulnerability Reporting on tatheer583/nexora.ai (see SECURITY.md and PRIVACY.md).',
   },
 ];

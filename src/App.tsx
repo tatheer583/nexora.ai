@@ -76,7 +76,7 @@ export const App: React.FC = () => {
 
           <div className="hidden lg:flex items-center gap-2.5">
             <a
-              href="https://github.com/tatheer583/nexora-downloads"
+              href="https://github.com/tatheer583/nexora.ai"
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] text-neutral-300 border border-white/[0.12] bg-white/[0.03] hover:bg-white/[0.08] hover:text-white transition"
@@ -117,7 +117,7 @@ export const App: React.FC = () => {
               </a>
             ))}
             <a
-              href="https://github.com/tatheer583/nexora-downloads"
+              href="https://github.com/tatheer583/nexora.ai"
               target="_blank"
               rel="noopener noreferrer"
               className="px-3 py-2 rounded-lg text-white font-medium inline-flex items-center gap-2"

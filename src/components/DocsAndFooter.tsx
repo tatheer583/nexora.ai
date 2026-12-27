@@ -223,7 +223,7 @@ export const Footer: React.FC<{ manifest: ReleasesManifest }> = ({ manifest }) =
           <a href={`${import.meta.env.BASE_URL}community-manifest.json`} className="hover:text-white">community-manifest.json</a>
           <a href={`${import.meta.env.BASE_URL}update-manifest.json`} className="hover:text-white">update-manifest.json (legacy)</a>
           <a
-            href="https://github.com/tatheer583/nexora-downloads/blob/main/COMMUNITY_LICENSE_SCOPE.md"
+            href="https://github.com/tatheer583/nexora.ai/blob/main/COMMUNITY_LICENSE_SCOPE.md"
             target="_blank"
             rel="noopener noreferrer"
             className="hover:text-white"
@@ -231,7 +231,7 @@ export const Footer: React.FC<{ manifest: ReleasesManifest }> = ({ manifest }) =
             License Scope
           </a>
           <a
-            href="https://github.com/tatheer583/nexora-downloads/blob/main/TRADEMARKS.md"
+            href="https://github.com/tatheer583/nexora.ai/blob/main/TRADEMARKS.md"
             target="_blank"
             rel="noopener noreferrer"
             className="hover:text-white"
@@ -239,7 +239,7 @@ export const Footer: React.FC<{ manifest: ReleasesManifest }> = ({ manifest }) =
             Trademarks
           </a>
           <a
-            href="https://github.com/tatheer583/nexora-downloads/blob/main/SECURITY.md"
+            href="https://github.com/tatheer583/nexora.ai/blob/main/SECURITY.md"
             target="_blank"
             rel="noopener noreferrer"
             className="hover:text-white inline-flex items-center gap-1"
@@ -247,7 +247,7 @@ export const Footer: React.FC<{ manifest: ReleasesManifest }> = ({ manifest }) =
             <Shield className="w-3.5 h-3.5" /> Security
           </a>
           <a
-            href="https://github.com/tatheer583/nexora-downloads/blob/main/PRIVACY.md"
+            href="https://github.com/tatheer583/nexora.ai/blob/main/PRIVACY.md"
             target="_blank"
             rel="noopener noreferrer"
             className="hover:text-white"
