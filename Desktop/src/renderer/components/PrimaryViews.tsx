@@ -5,7 +5,6 @@ import {
   type ChatConversation,
   type ChatMessage,
   type ColabEnvironmentStatus,
-  type ConnectionChecks,
   type ConnectorId,
   type EmployeeProfile,
   type OpportunityRecord,
@@ -17,6 +16,7 @@ import {
   type WorkflowStepNode,
   type WorkspaceRecord,
 } from '../../shared/types';
+import { defaultLocalProfile } from '../../shared/communityStatus';
 
 export function statusPillClass(status: StepStatus | string): string {
   if (status === 'completed' || status === 'ready' || status === 'approved_manual_only' || status === 'ok') return 'pill-ok';
@@ -114,41 +114,24 @@ const FormattedMessage: React.FC<{ content: string }> = React.memo(({ content })
   return <div className="msg-rich">{blocks}</div>;
 });
 
-const CONNECTOR_LABELS: Record<ConnectorId, string> = {
-  offline_fixture: 'Offline',
-  t3: 'T3 Code',
-  antigravity: 'Antigravity',
-  claude_code: 'Claude Code',
-  codex_cli: 'Codex CLI',
-  local_ollama: 'Ollama',
-  gemini_api: 'Gemini',
-  openai_api: 'OpenAI',
-  anthropic_api: 'Claude API',
-  openai_compatible: 'Custom AI',
-  colab: 'Google Colab',
-  codex_probe: 'Codex (Disabled)',
-};
-
 // ==================== 1. HOME & CHAT VIEW ====================
 export const ChatView: React.FC<{
   workspace: WorkspaceRecord;
   conversations: ChatConversation[];
   activeConvId: string | null;
+  temporaryMode: boolean;
   messages: ChatMessage[];
   employees: EmployeeProfile[];
-  connections: Record<ConnectorId, ConnectionChecks>;
   userModels: UserModelProfile[];
   colabEnv: ColabEnvironmentStatus | null;
   onSelectConv: (id: string) => void;
   onCreateConv: (temporary: boolean) => Promise<void>;
   onPinConv: (id: string) => Promise<void>;
   onDeleteConv: (id: string) => Promise<void>;
-  onSearchConv: (q: string) => Promise<void>;
   onSend: (
     text: string,
     connector: ConnectorId,
     model: string,
-    temporary: boolean,
     userModelId?: string | null,
     attachments?: Array<{ name: string; path?: string; excerpt?: string }>,
   ) => Promise<void>;
@@ -162,15 +145,14 @@ export const ChatView: React.FC<{
   workspace,
   conversations,
   activeConvId,
+  temporaryMode,
   messages,
-  connections,
   userModels,
   colabEnv,
   onSelectConv,
   onCreateConv,
   onPinConv,
   onDeleteConv,
-  onSearchConv,
   onSend,
   onPickAttachment,
   onExportChat,
@@ -182,8 +164,6 @@ export const ChatView: React.FC<{
   const [search, setSearch] = useState('');
   const [input, setInput] = useState('');
   const [selectedChoice, setSelectedChoice] = useState<string>('');
-  const [pinnedOffline, setPinnedOffline] = useState(false);
-  const [temporaryMode, setTemporaryMode] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
@@ -201,75 +181,56 @@ export const ChatView: React.FC<{
     return () => window.removeEventListener('keydown', onShortcut);
   }, []);
 
-  // Dynamic model options: ONLY models the user added & enabled + ready detected tools + Offline fallback
-  const modelOptions = useMemo(() => {
-    const opts: Array<{ value: string; label: string; connector: ConnectorId; model: string; userModelId: string | null; live: boolean }> = [];
-    for (const um of userModels) {
-      if (!um.enabled) continue;
-      const isLocalOllama = um.connector === 'local_ollama';
-      opts.push({
-        value: `um:${um.id}`,
-        label: `${um.label} · ${um.modelId}${isLocalOllama ? '' : ' (HOLD)'}`,
-        connector: um.connector,
-        model: um.modelId,
-        userModelId: um.id,
-        live: isLocalOllama,
-      });
-    }
-    const autoDetected: ConnectorId[] = ['local_ollama', 't3', 'antigravity'];
-    for (const cid of autoDetected) {
-      const c = connections[cid];
-      if (!c?.ready) continue;
-      if (userModels.some((o) => o.connector === cid)) continue;
-      const firstModel = c.models?.[0]?.id || 'default';
-      opts.push({
-        value: `conn:${cid}`,
-        label: `${CONNECTOR_LABELS[cid]} · ${firstModel}`,
-        connector: cid,
-        model: firstModel,
-        userModelId: null,
-        live: true,
-      });
-    }
-    opts.push({
-      value: 'offline_fixture',
-      label: 'Offline Mode',
-      connector: 'offline_fixture',
-      model: 'offline-template',
-      userModelId: null,
-      live: false,
-    });
-    return opts;
-  }, [userModels, connections]);
+  // An empty selection follows an explicitly configured local default. A
+  // pinned offline choice must survive navigation, even when models are added.
+  const modelOptions = useMemo(() => userModels.filter(m => m.enabled), [userModels]);
+  const selectedModel = selectedChoice
+    ? modelOptions.find(m => m.connector === 'local_ollama' && 'um:' + m.id === selectedChoice)
+    : defaultLocalProfile(modelOptions);
+  const selectedLabel = selectedModel ? selectedModel.label + ' · ' + selectedModel.modelId : 'Offline Mode';
+  const activeConv = conversations.find((c) => c.id === activeConvId);
+  const query = search.trim().toLocaleLowerCase();
+  const filtered = query ? conversations.filter(c => c.title.toLocaleLowerCase().includes(query)) : conversations;
+  const previousThread = useRef(activeConvId);
 
   useEffect(() => {
-    const exists = Boolean(selectedChoice) && modelOptions.some((o) => o.value === selectedChoice);
-    if (!exists || (!pinnedOffline && selectedChoice === 'offline_fixture' && modelOptions[0]?.live)) {
-      const preferred =
-        modelOptions.find((o) => o.userModelId && userModels.find((u) => u.id === o.userModelId)?.isDefault) ||
-        modelOptions.find((o) => o.live) ||
-        modelOptions[0];
-      if (preferred) setSelectedChoice(preferred.value);
+    if (previousThread.current && previousThread.current !== activeConvId) {
+      // No draft text or attachments may cross a conversation boundary.
+      setInput('');
+      setAttachments([]);
+      setError('');
     }
-  }, [modelOptions, selectedChoice, userModels, pinnedOffline]);
+    previousThread.current = activeConvId;
+  }, [activeConvId]);
 
-  const activeOpt =
-    modelOptions.find((o) => o.value === selectedChoice) ||
-    modelOptions.find((o) => o.userModelId && userModels.find((u) => u.id === o.userModelId)?.isDefault) ||
-    modelOptions.find((o) => o.live) ||
-    modelOptions[modelOptions.length - 1];
-  const activeConv = conversations.find((c) => c.id === activeConvId);
-  const isLiveReady = Boolean(activeOpt?.live);
+  async function startChat(temporary: boolean) {
+    if (sending) return;
+    try {
+      await onCreateConv(temporary);
+      setError('');
+      setSearch('');
+      setInput('');
+      setAttachments([]);
+    } catch (err) {
+      setError(String((err as Error).message || err));
+    }
+  }
 
-  const sendMessageText = async (text: string) => {
+  const sendMessageText = async (text: string, fromComposer = false) => {
     const clean = text.trim();
     if (!clean || sending) return;
     setSending(true);
     setError('');
     try {
-      const attached = attachments;
-      setAttachments([]);
-      await onSend(clean, activeOpt.connector, activeOpt.model, temporaryMode, activeOpt.userModelId, attached);
+      // A failed dispatch (for example, emergency pause) must leave the draft intact.
+      await onSend(
+        clean, selectedModel?.connector ?? 'offline_fixture', selectedModel?.modelId ?? 'offline-template',
+        selectedModel?.id ?? null, fromComposer ? attachments : [],
+      );
+      if (fromComposer) {
+        setInput((draft) => draft === text ? '' : draft);
+        setAttachments((items) => items.filter((item) => !attachments.includes(item)));
+      }
     } catch (err) {
       setError(String((err as Error).message || err));
     } finally {
@@ -277,18 +238,15 @@ export const ChatView: React.FC<{
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!input.trim() || sending) return;
-    const text = input.trim();
-    setInput('');
-    await sendMessageText(text);
+    void sendMessageText(input, true);
   };
 
   return (
     <div className="chat-layout">
       <div className="chat-threads">
-        <button className="btn btn-primary btn-sm" style={{ width: '100%' }} onClick={() => void onCreateConv(false)}>
+        <button className="btn btn-primary btn-sm" style={{ width: '100%' }} disabled={sending} onClick={() => void startChat(false)}>
           + New Chat
         </button>
         <input
@@ -296,14 +254,11 @@ export const ChatView: React.FC<{
           style={{ padding: '7px 10px', fontSize: 12.5 }}
           placeholder="Search chats..."
           value={search}
-          onChange={(e) => {
-            setSearch(e.target.value);
-            void onSearchConv(e.target.value);
-          }}
+          onChange={e => setSearch(e.target.value)}
         />
         <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-          {conversations.length === 0 && <div className="muted" style={{ padding: '8px 6px' }}>No chats yet</div>}
-          {conversations.map((c) => (
+          {filtered.length === 0 && <div className="muted" style={{ padding: '8px 6px' }}>{query ? 'No matching chats' : 'No chats yet'}</div>}
+          {filtered.map((c) => (
             <div
               key={c.id}
               style={{
@@ -316,7 +271,13 @@ export const ChatView: React.FC<{
                 background: c.id === activeConvId ? 'var(--surface-3)' : 'transparent',
                 border: c.id === activeConvId ? '1px solid var(--border-strong)' : '1px solid transparent',
               }}
-              onClick={() => onSelectConv(c.id)}
+              onClick={() => {
+                if (sending || c.id === activeConvId) return;
+                setInput('');
+                setAttachments([]);
+                setError('');
+                onSelectConv(c.id);
+              }}
             >
               <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 12.5 }}>
                 {c.pinned ? '📌 ' : ''}{c.title}
@@ -356,8 +317,8 @@ export const ChatView: React.FC<{
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <span className="status-chip-row" style={{ padding: '3px 10px' }}>
-              <span className={`status-dot ${isLiveReady ? '' : 'offline'}`} />
-              <span>{activeOpt?.label || 'Offline Mode'}</span>
+              <span className="status-dot offline" />
+              <span>{selectedLabel}</span>
             </span>
             <button className="btn btn-sm" onClick={() => onNavigate('connections')}>
               + Models
@@ -365,7 +326,7 @@ export const ChatView: React.FC<{
             <button className="btn btn-sm" onClick={() => onNavigate('colab')}>
               {colabEnv?.mcpConnected ? '☁ Colab MCP ●' : '☁ Colab'}
             </button>
-            {messages.length > 0 && onExportChat && (
+            {!temporaryMode && messages.length > 0 && onExportChat && (
               <button className="btn btn-sm" onClick={() => void onExportChat()} title="Export conversation to Markdown">
                 Export .md
               </button>
@@ -379,12 +340,12 @@ export const ChatView: React.FC<{
               <span className="brand-badge" style={{ width: 38, height: 38, fontSize: 18 }}>N</span>
               <h2 className="empty-chat-title">How can I help {workspace.companyName}?</h2>
               <div className="status-chip-row">
-                <span className={`status-dot ${isLiveReady ? '' : 'offline'}`} />
-                {isLiveReady ? (
-                  <span>Active model: <strong>{activeOpt.label}</strong></span>
+                <span className="status-dot offline" />
+                {selectedModel ? (
+                  <span>Selected local model · <strong>{selectedLabel}</strong></span>
                 ) : (
                   <>
-                    <span>{activeOpt.userModelId ? 'Check sign-in for '+activeOpt.label : 'Choose a model to start a live chat'}</span>
+                    <span>Offline templates selected</span>
                     <button
                       type="button"
                       className="btn btn-primary btn-sm"
@@ -443,7 +404,7 @@ export const ChatView: React.FC<{
                       {copiedMsgId === m.id ? 'Copied' : 'Copy'}
                     </button>
                   )}
-                  {m.runId && m.role === 'assistant' && (
+                  {!temporaryMode && m.runId && m.role === 'assistant' && (
                     <button className="btn btn-sm" style={{ padding: '2px 7px', fontSize: 11 }} onClick={() => onOpenWorkflowRun(m.runId!)}>
                       Workflow →
                     </button>
@@ -505,13 +466,9 @@ export const ChatView: React.FC<{
                   setInput('');
                   return;
                 }
-                if (e.key === 'Enter' && !e.shiftKey) {
+                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                   e.preventDefault();
-                  if (input.trim() && !sending) {
-                    const text = input.trim();
-                    setInput('');
-                    void sendMessageText(text);
-                  }
+                  void sendMessageText(input, true);
                 }
               }}
             />
@@ -519,18 +476,21 @@ export const ChatView: React.FC<{
               <div className="composer-controls">
                 <select
                   className="select-compact"
-                  value={activeOpt?.value || 'offline_fixture'}
+                  aria-label="Chat model"
+                  value={selectedModel ? 'um:' + selectedModel.id : 'offline_fixture'}
                   onChange={(e) => {
                     if (e.target.value === '__manage__') {
                       onNavigate('connections');
                       return;
                     }
-                    setPinnedOffline(e.target.value === 'offline_fixture');
                     setSelectedChoice(e.target.value);
                   }}
                 >
-                  {modelOptions.map((o) => (
-                    <option key={o.value} value={o.value}>{o.label}</option>
+                  <option value="offline_fixture">Offline Mode</option>
+                  {modelOptions.map(m => (
+                    <option key={m.id} value={'um:' + m.id} disabled={m.connector !== 'local_ollama'}>
+                      {m.label} · {m.modelId}{m.connector !== 'local_ollama' ? ' (HOLD)' : ''}
+                    </option>
                   ))}
                   <option value="__manage__">+ Add or Remove Models...</option>
                 </select>
@@ -539,7 +499,9 @@ export const ChatView: React.FC<{
                   className={`btn btn-sm ${temporaryMode ? 'btn-primary' : ''}`}
                   style={{ padding: '4px 9px' }}
                   title="Temporary chat is not saved to SQLite"
-                  onClick={() => setTemporaryMode((v) => !v)}
+                  disabled={sending}
+                  aria-pressed={temporaryMode}
+                  onClick={() => void startChat(!temporaryMode)}
                 >
                   {temporaryMode ? 'Temp ON' : 'Temp'}
                 </button>
@@ -652,7 +614,7 @@ export const WorkflowView: React.FC<{
   const [builderMode, setBuilderMode] = useState(runs.length === 0);
   const [runWfId, setRunWfId] = useState<string>(workflows[0]?.id || '');
   const [runObjective, setRunObjective] = useState('');
-  const [runModelId, setRunModelId] = useState<string>(userModels.find((m) => m.enabled && m.isDefault)?.id || '');
+  const [runModelId, setRunModelId] = useState<string>(defaultLocalProfile(userModels)?.id ?? '');
   const [runningWf, setRunningWf] = useState(false);
   const [approvalNote, setApprovalNote] = useState('');
 
@@ -791,7 +753,9 @@ export const WorkflowView: React.FC<{
             >
               <option value="">Offline Structured Mode</option>
               {userModels.filter((m) => m.enabled).map((m) => (
-                <option key={m.id} value={m.id}>{m.label} · {m.modelId}</option>
+                <option key={m.id} value={m.id} disabled={m.connector !== 'local_ollama'}>
+                  {m.label} · {m.modelId}{m.connector !== 'local_ollama' ? ' (HOLD)' : ''}
+                </option>
               ))}
             </select>
             <input

@@ -153,7 +153,18 @@ export function toUtcDate(isoTimestamp: string): string {
   return new Date(isoTimestamp).toISOString().slice(0, 10);
 }
 
+export function isValidTimeZone(zone: string): boolean {
+  if (typeof zone !== 'string' || !zone) return false;
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: zone });
+    return true;
+  } catch { return false; }
+}
+
 export function toLocalDate(isoTimestamp: string, timeZone = 'Asia/Karachi'): string {
+  // Older profiles could store arbitrary text. Leave the preference intact
+  // for correction in Settings while keeping the workspace accessible.
+  if (!isValidTimeZone(timeZone)) return toUtcDate(isoTimestamp);
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone,
     year: 'numeric',

@@ -106,6 +106,7 @@ export const OnboardingWizard: React.FC<Props> = ({
   const [colabRuntime, setColabRuntime] = useState<'cpu' | 't4' | 'l4'>(workspace.colabDefaultRuntime || 'cpu');
   const [connMsg, setConnMsg] = useState('');
   const [busy, setBusy] = useState(false);
+  const [saveError, setSaveError] = useState('');
 
   const applyPreset = (preset: (typeof QUICK_PRESETS)[number]) => {
     setActivePreset(preset.id);
@@ -160,11 +161,25 @@ export const OnboardingWizard: React.FC<Props> = ({
     };
   };
 
-  const goNext = async () => {
+  const saveStep = async (finish: boolean) => {
     setBusy(true);
+    setSaveError('');
     try {
-      await onSaveWorkspace({ ...buildPatch(), onboardingStep: 1 });
-      setStep(1);
+      await onSaveWorkspace({
+        ...buildPatch(),
+        onboardingCompleted: finish,
+        onboardingStep: finish ? 2 : 1,
+      });
+      if (finish) await onFinish();
+      else setStep(1);
+    } catch (err) {
+      if (/time zone/i.test(String(err))) {
+        setStep(0);
+        setShowMore(true);
+        setSaveError('Enter a valid time zone such as Asia/Karachi or UTC.');
+      } else {
+        setSaveError('Could not save your workspace. Check the data folder and try again.');
+      }
     } finally {
       setBusy(false);
     }
@@ -192,20 +207,6 @@ export const OnboardingWizard: React.FC<Props> = ({
     }
   };
 
-  const finishSetup = async () => {
-    setBusy(true);
-    try {
-      await onSaveWorkspace({
-        ...buildPatch(),
-        onboardingCompleted: true,
-        onboardingStep: 2,
-      });
-      await onFinish();
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const extractedTags = [
     companyIndustry,
     ...services.split(',').map((s) => s.trim()).filter(Boolean).slice(0, 3),
@@ -219,16 +220,10 @@ export const OnboardingWizard: React.FC<Props> = ({
           type="button"
           className="btn btn-sm"
           disabled={busy}
-          title={step > 0 ? 'Back to Step 1' : 'Back to Workspace'}
-          onClick={() => {
-            if (step > 0) {
-              setStep(0);
-            } else {
-              void finishSetup();
-            }
-          }}
+          title={step > 0 ? 'Back to Step 1' : 'Open workspace with current settings'}
+          onClick={() => step > 0 ? setStep(0) : void saveStep(true)}
         >
-          ← Back
+          {step > 0 ? '← Back' : 'Skip setup'}
         </button>
         <span className="muted" style={{ fontSize: 12 }}>
           Step {step + 1} of 2
@@ -250,6 +245,7 @@ export const OnboardingWizard: React.FC<Props> = ({
           <span className="pill pill-ok">Local-First</span>
         </div>
 
+        {saveError && <div className="banner banner-danger" role="alert">{saveError}</div>}
         {step === 0 && (
           <div>
             <div className="preset-row">
@@ -340,7 +336,7 @@ export const OnboardingWizard: React.FC<Props> = ({
                   </div>
                   <div className="field">
                     <label>Timezone</label>
-                    <input className="input" value={timezone} onChange={(e) => setTimezone(e.target.value)} />
+                    <input className="input" aria-label="Timezone" value={timezone} onChange={(e) => setTimezone(e.target.value)} />
                   </div>
                   <div className="field">
                     <label>Contact</label>
@@ -367,10 +363,10 @@ export const OnboardingWizard: React.FC<Props> = ({
             )}
 
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-              <button className="btn" disabled={busy} onClick={() => void finishSetup()}>
+              <button className="btn" disabled={busy} onClick={() => void saveStep(true)}>
                 Skip & Open App
               </button>
-              <button className="btn btn-primary" disabled={busy} onClick={() => void goNext()}>
+              <button className="btn btn-primary" disabled={busy} onClick={() => void saveStep(false)}>
                 Next: Choose AI & Colab →
               </button>
             </div>
@@ -485,7 +481,7 @@ export const OnboardingWizard: React.FC<Props> = ({
               <button className="btn" disabled={busy} onClick={() => setStep(0)}>
                 ← Back
               </button>
-              <button className="btn btn-primary" disabled={busy} onClick={() => void finishSetup()}>
+              <button className="btn btn-primary" disabled={busy} onClick={() => void saveStep(true)}>
                 Launch Nexora AI →
               </button>
             </div>

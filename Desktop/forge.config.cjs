@@ -125,7 +125,7 @@ module.exports = {
       config: {
         name: 'NexoraAIDesktop',
         authors: pkg.author,
-        iconUrl: 'https://raw.githubusercontent.com/tatheer583/nexora-downloads/main/Desktop/assets/icon.png',
+        iconUrl: 'https://raw.githubusercontent.com/tatheer583/nexora.ai/main/Desktop/assets/icon.png',
         // The default Squirrel template copies LICENSE but drops Chromium's HTML.
         additionalFiles: [{ src: 'LICENSES.chromium.html', target: 'lib\\net45' }],
         description: 'Nexora AI Desktop — Community AI Workforce & Workflow Studio',
@@ -146,7 +146,7 @@ module.exports = {
           description: 'Nexora AI Desktop — Community AI Workforce, Workflow Automation & Token Accounting',
           // Debian Policy 5.6.2 monitored public project contact authorized by Founder.
           maintainer: process.env.NEXORA_DEB_MAINTAINER || 'Muhammad Tatheer <nexora.community.com@gmail.com>',
-          homepage: 'https://tatheer583.github.io/nexora-downloads/',
+          homepage: 'https://tatheer583.github.io/nexora.ai/',
           bin: 'NexoraAIDesktop',
           icon: path.resolve(__dirname, 'assets', 'icon.png'),
           categories: ['Utility', 'Development'],

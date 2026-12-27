@@ -102,17 +102,19 @@ export function handleModelsAdd(
     enabled: true,
     isDefault: Boolean(opts.isDefault),
   });
-  if (saved.isDefault) {
-    db.updateWorkspace(workspaceId, {
-      defaultConnector: saved.connector,
-      defaultModel: saved.modelId,
-    });
-  }
   const out = { ...saved, hasSecret: Boolean(saved.secretKeyName && secrets.hasSecret(workspaceId, saved.secretKeyName)) };
   if (asJson) {
     return { code: 0, stdout: JSON.stringify(out, null, 2) + '\n', stderr: '' };
   }
   return { code: 0, stdout: `Added model ${out.id}: ${out.label} (${out.connector} / ${out.modelId})\n`, stderr: '' };
+}
+
+function resolveModel(db: DesktopDatabase, workspaceId: string, target: string) {
+  const exact = db.getUserModel(workspaceId, target);
+  if (exact) return exact;
+  const matches = db.listUserModels(workspaceId).filter(m => m.label.toLowerCase() === target.toLowerCase());
+  if (matches.length > 1) throw new Error('Ambiguous model label. Specify the ID from nexora models list.');
+  return matches[0];
 }
 
 export function handleModelsToggle(
@@ -122,9 +124,7 @@ export function handleModelsToggle(
   enabled: boolean,
   asJson: boolean,
 ): CliResult {
-  const match = db.listUserModels(workspaceId).find(
-    (m) => m.id === target || m.label.toLowerCase() === target.toLowerCase(),
-  );
+  const match = resolveModel(db, workspaceId, target);
   if (!match) {
     return { code: 1, stdout: '', stderr: `Model not found: ${target}\n` };
   }
@@ -142,9 +142,7 @@ export function handleModelsRemove(
   target: string,
   asJson: boolean,
 ): CliResult {
-  const match = db.listUserModels(workspaceId).find(
-    (m) => m.id === target || m.label.toLowerCase() === target.toLowerCase(),
-  );
+  const match = resolveModel(db, workspaceId, target);
   if (!match) {
     return { code: 1, stdout: '', stderr: `Model not found: ${target}\n` };
   }

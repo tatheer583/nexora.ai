@@ -21,10 +21,10 @@ import { DirectProviderAdapter, validateLocalEndpoint } from './adapters/provide
 import { parseT3UsageReportJson, T3Adapter, validateT3Endpoint } from './adapters/t3';
 import { DesktopDatabase } from './db';
 import type { SecretStore } from './secrets';
-import { upsertCompanyProfileKnowledge, type BusinessService } from './services/business';
+import { updateWorkspaceAndProfile, type BusinessService } from './services/business';
 import type { OrchestratorService } from './services/orchestrator';
 import type { AutoUpdaterService } from './services/updater';
-import type { UsageService } from './services/usage';
+import { UsageService, type UsageQueryFilters } from './services/usage';
 import { TRUSTED_UPDATE_MANIFEST_URL } from '../shared/updates';
 import { communityStatus } from '../shared/communityStatus';
 
@@ -102,19 +102,9 @@ export function registerIpcHandlers(ctx: AppRuntimeContext): void {
   });
 
   handle('nexora:workspace:update', (workspaceId: unknown, patch: unknown) => {
-    const ws = ctx.db.updateWorkspace(String(workspaceId), patch as Partial<WorkspaceRecord>);
     const p = (patch || {}) as Partial<WorkspaceRecord>;
-    if (
-      p.companyName !== undefined ||
-      p.companyDescription !== undefined ||
-      p.companyIndustry !== undefined ||
-      p.companyWebsite !== undefined ||
-      p.companyContact !== undefined ||
-      p.serviceAreas !== undefined ||
-      p.preferredMarkets !== undefined
-    ) {
-      upsertCompanyProfileKnowledge(ctx.db, ws);
-    }
+    if (typeof p !== 'object' || Array.isArray(p) || 'role' in p) throw new Error('Invalid workspace preferences.');
+    const ws = updateWorkspaceAndProfile(ctx.db, String(workspaceId), p);
     if (typeof p.autostartEnabled === 'boolean') {
       try {
         app.setLoginItemSettings({ openAtLogin: ws.autostartEnabled });
@@ -136,8 +126,9 @@ export function registerIpcHandlers(ctx: AppRuntimeContext): void {
 
   handle('nexora:workspace:deleteData', (workspaceId: unknown) => {
     const wsId = String(workspaceId);
-    ctx.secrets.clearWorkspaceMemory(wsId);
+    if (ctx.db.getWorkspace(wsId)?.role !== 'owner') throw new Error('Only the owner may reset the workspace.');
     ctx.db.deleteWorkspaceData(wsId);
+    ctx.secrets.clearWorkspaceMemory(wsId);
     return ctx.db.ensureDefaultWorkspace();
   });
 
@@ -391,7 +382,7 @@ export function registerIpcHandlers(ctx: AppRuntimeContext): void {
       String(id),
       Number(expectedVer),
       decision as 'approved' | 'rejected' | 'snoozed',
-      ws?.role ?? 'owner',
+      ws?.role ?? 'read_only',
       'Owner',
       String(note || ''),
     );
@@ -409,7 +400,7 @@ export function registerIpcHandlers(ctx: AppRuntimeContext): void {
   handle('nexora:projects:list', (workspaceId: unknown) => ctx.business.listProjects(String(workspaceId)));
   handle('nexora:projects:confirmWin', (workspaceId: unknown, oppId: unknown) => {
     const ws = ctx.db.getWorkspace(String(workspaceId));
-    return ctx.business.confirmWinAndCreateProject(String(workspaceId), String(oppId), ws?.role ?? 'owner');
+    return ctx.business.confirmWinAndCreateProject(String(workspaceId), String(oppId), ws?.role ?? 'read_only');
   });
 
   handle('nexora:finance:summary', (workspaceId: unknown) => ctx.business.getFinanceSummaryByCurrency(String(workspaceId)));
@@ -418,7 +409,7 @@ export function registerIpcHandlers(ctx: AppRuntimeContext): void {
     return ctx.business.addFinanceEntry(
       String(workspaceId),
       entry as Parameters<BusinessService['addFinanceEntry']>[1],
-      ws?.role ?? 'owner',
+      ws?.role ?? 'read_only',
     );
   });
 
@@ -441,20 +432,34 @@ export function registerIpcHandlers(ctx: AppRuntimeContext): void {
   handle('nexora:usage:summary', (filters: unknown) =>
     ctx.usage.getSummary(filters as Parameters<UsageService['getSummary']>[0]),
   );
-  handle('nexora:usage:exportCsv', (filters: unknown) =>
-    ctx.usage.exportCsv(filters as Parameters<UsageService['exportCsv']>[0]),
-  );
-  handle('nexora:usage:loadFixture', (workspaceId: unknown) => {
-    const wsId = String(workspaceId);
-    for (const rule of Object.values(ACCOUNTING_ACCEPTANCE_FIXTURE.prices)) {
-      ctx.usage.upsertPriceRule(rule);
+  handle('nexora:usage:exportCsv', async (filters: unknown) => {
+    const csv = ctx.usage.exportCsv(filters as UsageQueryFilters);
+    const win = ctx.getMainWindow();
+    if (!win) throw new Error('Open the main window to export usage.');
+    const save = await dialog.showSaveDialog(win, {
+      defaultPath: path.join(app.getPath('documents'), `nexora-usage-${new Date().toISOString().slice(0, 10)}.csv`),
+      filters: [{ name: 'Usage report', extensions: ['csv'] }],
+    });
+    if (save.canceled || !save.filePath) return { savedPath: null };
+    await fs.promises.writeFile(save.filePath, csv, { encoding: 'utf8', flag: 'wx', mode: 0o600 });
+    return { savedPath: save.filePath };
+  });
+  handle('nexora:usage:loadFixture', () => {
+    // The sample must never change usage totals, price rules or budgets.
+    const sample = new DesktopDatabase(':memory:');
+    try {
+      const usage = new UsageService(sample);
+      const workspaceId = sample.ensureDefaultWorkspace().id;
+      for (const rule of Object.values(ACCOUNTING_ACCEPTANCE_FIXTURE.prices)) usage.upsertPriceRule(rule);
+      usage.recordBatch(ACCOUNTING_ACCEPTANCE_FIXTURE.events.map(e => ({ ...e, workspaceId })));
+      return usage.getSummary({ workspaceId, range: 'all' });
+    } finally {
+      sample.close();
     }
-    const batch = ACCOUNTING_ACCEPTANCE_FIXTURE.events.map((e) => ({ ...e, workspaceId: wsId }));
-    return ctx.usage.recordBatch(batch);
   });
   handle('nexora:usage:importT3Json', (workspaceId: unknown, rawJson: unknown, alias: unknown) => {
     const events = parseT3UsageReportJson(String(workspaceId), String(rawJson), String(alias || 'T3 Host'));
-    return ctx.usage.recordBatch(events);
+    return ctx.usage.recordBatch(events, ctx.db.getWorkspace(String(workspaceId))?.timezone);
   });
 
   // --- Dynamic User-Managed AI Models (Add / Sign In / Toggle / Remove Freely like T3) ---
@@ -521,13 +526,6 @@ export function registerIpcHandlers(ctx: AppRuntimeContext): void {
       });
     }
 
-    if (finalProfile.isDefault) {
-      ctx.db.updateWorkspace(wsId, {
-        defaultConnector: finalProfile.connector,
-        defaultModel: finalProfile.modelId,
-      });
-    }
-
     ctx.db.logActivity(wsId, 'connector', 'info', `Saved AI model: ${finalProfile.label}`, `${finalProfile.connector} / ${finalProfile.modelId}`);
     return {
       ...finalProfile,
@@ -557,10 +555,12 @@ export function registerIpcHandlers(ctx: AppRuntimeContext): void {
     const wsId = String(workspaceId);
     const model = ctx.db.getUserModel(wsId, String(id));
     if (!model) throw new Error('Model profile not found.');
+    if (!model.enabled) throw new Error('Enable this model before testing it.');
     const cfg = {
       workspaceId: wsId,
       endpoint: model.baseUrl,
       baseUrl: model.baseUrl,
+      selectedModel: model.modelId,
       profileId: model.id,
       secretKeyName: model.secretKeyName,
     };

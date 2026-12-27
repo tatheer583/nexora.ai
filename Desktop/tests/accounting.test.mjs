@@ -9,9 +9,55 @@ import {
   UsageService,
   normalizeProviderUsage,
   reconcileUsageEvents,
+  parseT3UsageReportJson,
   toLocalDate,
   toUtcDate,
 } from '../dist/main/core-exports.mjs';
+
+test('usage calendar windows honor workspace time for runs and UTC dates for provider totals', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-27T01:00:00Z') });
+  const db = new DesktopDatabase(':memory:');
+  t.after(() => db.close());
+  const ws = db.createWorkspace({ name: 'Test', companyName: 'West', timezone: 'America/Vancouver' });
+  const usage = new UsageService(db);
+  const record = (timestamp, scope) => {
+    const event = ACCOUNTING_ACCEPTANCE_FIXTURE.events.find(e => e.scope === scope);
+    const id = timestamp + scope;
+    usage.recordReading({ ...event, id, requestId: id, workspaceId: ws.id, utcDate: undefined, localDate: undefined, timestamp });
+  };
+  for (const day of ['19', '20', '26', '27']) {
+    record('2026-12-' + day + 'T18:00:00Z', 'nexora_run');
+    record('2026-12-' + day + 'T18:00:00Z', 'provider_total');
+  }
+  const days = (range, filter) => usage.listRawReadings({ workspaceId: ws.id, range, ...filter })
+    .map(e => e.scope + '/' + e.utcDate.slice(-2));
+  assert.deepEqual(days('today'), ['nexora_run/26', 'provider_total/27']);
+  assert.deepEqual(days('7d'), ['nexora_run/20', 'nexora_run/26', 'provider_total/26', 'provider_total/27']);
+  assert.deepEqual(days('custom', { fromDate: '2026-12-26', toDate: '2026-12-26' }), ['nexora_run/26', 'provider_total/26']);
+  assert.throws(() => db.updateWorkspace(ws.id, { timezone: 'Not/AZone' }), /time zone/i);
+  assert.equal(db.getWorkspace(ws.id).timezone, 'America/Vancouver');
+});
+
+test('malformed usage totals fail as a whole and CSV treats spreadsheet expressions as text', (t) => {
+  const db = new DesktopDatabase(':memory:');
+  t.after(() => db.close());
+  const { id } = db.ensureDefaultWorkspace();
+  const usage = new UsageService(db);
+  const parse = report => parseT3UsageReportJson(id, JSON.stringify(report));
+  const entry = { model: '=1+1', totalTokens: 5 };
+  for (const report of [
+    {}, { models: [] }, { utcDate: '2026-02-30', models: [entry] },
+    { models: [entry, { totalTokens: -1 }] }, { entries: [{ totalTokens: 1.5 }] },
+    { models: [{ totalTokens: '5' }] },
+  ]) assert.throws(() => parse(report));
+  const events = parse({ utcDate: '2026-12-24', models: [entry, { model: 'Item, "B"', total: 0 }] });
+  assert.equal(usage.recordBatch(events).inserted, 2);
+  assert.equal(usage.recordBatch(events).duplicates, 2);
+  const csv = usage.exportCsv({ workspaceId: id });
+  assert.ok(csv.includes(`"'=1+1"`));
+  assert.ok(csv.includes('"Item, ""B"""'));
+  assert.equal(usage.getSummary({ workspaceId: id }).providerTotals.bySourceAndModel[0].model, '=1+1');
+});
 
 test('Exact 8-event accounting acceptance fixture + replay after restart + late/reordered/duplicate events', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nx-acct-'));

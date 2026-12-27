@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { ArrowLeft, Check, Circle, Plus, ArrowUpRight, Copy, FileUp, Download, ChevronRight, ListChecks } from 'lucide-react'
 
 const apps = {ChatGPT:'https://chatgpt.com/', Claude:'https://claude.ai/new', Gemini:'https://gemini.google.com/app'}
@@ -10,7 +10,7 @@ const primary = button+' bg-white! text-black disabled:opacity-40'
 const input = 'block w-full bg-neutral-950 border border-white/15 rounded-xl mt-2 p-3 text-base text-white focus:border-indigo-400'
 function read(): Task[] {
   const items = JSON.parse(localStorage.getItem(key) || '[]')
-  if (!Array.isArray(items) || !items.every(t=>t && typeof t.title==='string' && typeof t.notes==='string' && typeof t.done==='boolean' && Object.hasOwn(apps,t.app))) throw Error()
+  if (!Array.isArray(items) || !items.every(t=>t && typeof t.title==='string' && typeof t.notes==='string' && typeof t.done==='boolean' && typeof t.app==='string' && Object.hasOwn(apps,t.app))) throw Error()
   return items
 }
 
@@ -21,14 +21,41 @@ export default function Mobile(){
   const [status,notify] = useState('')
   const [filter,setFilter] = useState('All')
   const [dirty,setDirty] = useState(false)
+  const [importing,setImporting] = useState(false)
+  const session = useRef(0)
   if (!tasks) return <p className="p-8">Cannot read storage. Open this page with site storage enabled. Existing data was left untouched.</p>
   const count = tasks.filter(t=>t.done).length
-  function edit(i:number,t:Task){setDraft(t);setIndex(i);setDirty(false);notify('');window.scrollTo(0,0)}
-  function change(p:Partial<Task>){setDraft({...draft,...p});setDirty(true);notify('')}
+  function edit(i:number,t:Task){session.current++;setDraft(t);setIndex(i);setDirty(false);notify('');window.scrollTo(0,0)}
+  function closeEditor(){
+    session.current++
+    setImporting(false)
+    setIndex(null)
+    setDraft(blank)
+    setDirty(false)
+  }
+  function change(p:Partial<Task>){setDraft(old=>({...old,...p}));setDirty(true);notify('')}
+  async function importNotes(file: File){
+    if(file.size>65536 || !/\.(md|txt)$/i.test(file.name))return notify('Choose a Markdown or text file up to 64 KB.')
+    const editor = session.current
+    setImporting(true)
+    notify('Reading file…')
+    try{
+      const notes = await file.text()
+      // A new draft can reuse the same array index after Back or Delete.
+      if(editor!==session.current)return
+      setDraft(old=>({...old,notes:[old.notes,notes].filter(Boolean).join('\n\n'),title:old.title||file.name.slice(0,140)}))
+      setDirty(true)
+      notify('Imported. Review before saving.')
+    }catch{
+      if(editor===session.current)notify('Could not read file.')
+    }finally{
+      if(editor===session.current)setImporting(false)
+    }
+  }
   function save(next:Task[]){
     try {
       if(JSON.stringify(read())!==JSON.stringify(tasks)){notify('Tasks changed in another tab. Copy your edits before refreshing.');return}
-      localStorage.setItem(key,JSON.stringify(next)); setTasks(next); setIndex(null);setDirty(false);notify('Saved on this device')
+      localStorage.setItem(key,JSON.stringify(next)); setTasks(next); closeEditor();notify('Saved on this device')
     } catch {notify('Could not save. Check storage space or export your notes.')}
   }
   const text = '# '+draft.title.trim()+'\n\n'+draft.notes
@@ -59,19 +86,17 @@ export default function Mobile(){
       <a href="./" className="inline-flex gap-2 items-center min-h-12 text-indigo-300"><ArrowLeft size={16}/>Downloads</a>
     </> : <>
       <div className="flex justify-between mb-4">
-        <button className={button} onClick={()=>{if(!dirty||confirm('Discard unsaved edits?')){setIndex(null);notify('')}}}><ArrowLeft size={16}/>Back</button>
-        <button className={primary} disabled={!draft.title.trim()} onClick={()=>{const next=tasks.slice();next[index]={...draft,title:draft.title.trim()};setFilter('All');save(next)}}>Save task</button>
+        <button className={button} onClick={()=>{if(!dirty||confirm('Discard unsaved edits?')){closeEditor();notify('')}}}><ArrowLeft size={16}/>Back</button>
+        <button className={primary} disabled={importing||!draft.title.trim()} onClick={()=>{const next=tasks.slice();next[index]={...draft,title:draft.title.trim()};setFilter('All');save(next)}}>Save task</button>
       </div>
       <label>Task<input className={input} maxLength={140} value={draft.title} onChange={e=>change({title:e.target.value})}/></label>
       <label className="block my-4">Notes and evidence<textarea rows={6} className={input} value={draft.notes} onChange={e=>change({notes:e.target.value})}/></label>
       <div className="flex gap-2 mb-5">
-        <label className={button+' relative'}><FileUp size={16}/>Import<input className="absolute inset-0 w-full opacity-0" type="file" accept=".md,.txt" onChange={async e=>{
+        <label className={button+' relative'}><FileUp size={16}/>Import<input className="absolute inset-0 w-full opacity-0" type="file" accept=".md,.txt" disabled={importing} onChange={e=>{
           const file=e.target.files?.[0];e.target.value=''
-          if(!file)return
-          if(file.size>65536 || !/\.(md|txt)$/i.test(file.name))return notify('Choose a Markdown or text file up to 64 KB.')
-          try{const notes=await file.text();setDraft(old=>({...old,notes:[old.notes,notes].filter(Boolean).join('\n\n'),title:old.title||file.name}));setDirty(true);notify('Imported. Review before saving.')}catch{notify('Could not read file.')}
+          if(file)void importNotes(file)
         }}/></label>
-        <a className={button} href={'data:text/markdown;charset=utf-8,'+encodeURIComponent(text)} download="nexora-task.md"><Download size={16}/>Export</a>
+        <a className={button} href={'data:text/markdown;charset=utf-8,'+encodeURIComponent(text.replace(/[\uD800-\uDFFF]/gu,'\uFFFD'))} download="nexora-task.md"><Download size={16}/>Export</a>
       </div>
       <label>AI app<select className={input} value={draft.app} onChange={e=>change({app:e.target.value as Task['app']})}>{Object.keys(apps).map(a=><option key={a}>{a}</option>)}</select></label>
       <p className="my-4 text-neutral-400">Copy the brief, paste it into your AI app, then check the reply against your sources. Nothing is sent automatically.</p>

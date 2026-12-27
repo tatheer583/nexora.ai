@@ -53,113 +53,6 @@ export interface ReleasesManifest {
   changelog: Array<{ version: string; date: string; status: string; highlights: string[] }>;
 }
 
-export const FALLBACK_MANIFEST: ReleasesManifest = {
-  product: 'Nexora AI',
-  company: 'Nexora Digital Labs',
-  latestVersion: '1.0.0-preview.1',
-  tag: 'v1.0.0-preview.1',
-  releaseStatus: 'Preview (Unsigned Build)',
-  releaseDate: '2026-12-25',
-  releasesUrl: 'https://github.com/tatheer583/nexora.ai/releases',
-  releaseTagUrl: 'https://github.com/tatheer583/nexora.ai/releases/tag/v1.0.0-preview.1',
-  checksumsUrl: 'https://github.com/tatheer583/nexora.ai/releases/download/v1.0.0-preview.1/SHA256SUMS.txt',
-  desktop: {
-    'windows-x64': {
-      label: 'Windows (x64)',
-      available: true,
-      preview: true,
-      signed: false,
-      fileName: 'NexoraAIDesktop-Setup-1.0.0-x64.exe',
-      downloadUrl: 'https://github.com/tatheer583/nexora.ai/releases/download/v1.0.0-preview.1/NexoraAIDesktop-Setup-1.0.0-x64.exe',
-      sizeBytes: 117865472,
-      sizeLabel: '112.4 MB',
-      sha256: '3D94D845335F8382FDE7F55A085F97E64ED6FB7BA24511A086B3F427E4E6D2BD',
-      requirements: 'Windows 10 or Windows 11 (64-bit x64), 4 GB RAM, 400 MB disk space. No Node, Python, Git, or Docker needed.',
-      installSteps: [
-        'Download NexoraAIDesktop-Setup-1.0.0-x64.exe and optionally verify its SHA-256 checksum.',
-        'Run the installer (unsigned preview build — confirm Windows SmartScreen after verifying SHA-256).',
-        'Complete the 4-step setup wizard (defaults to Asia/Karachi; skip optional connectors to start offline).',
-      ],
-    },
-    'windows-arm64': {
-      label: 'Windows (ARM64)',
-      available: false,
-      preview: true,
-      signed: false,
-      fileName: null,
-      downloadUrl: null,
-      sizeBytes: null,
-      sizeLabel: 'Planned',
-      sha256: null,
-      requirements: 'Native Windows ARM64 installer is planned. Windows x64 preview installer runs under Windows 11 emulation.',
-      installSteps: ['Native ARM64 build is not yet published. Check GitHub Releases for upcoming assets.'],
-    },
-    macos: {
-      label: 'macOS (Apple Silicon & Intel)',
-      available: false,
-      preview: true,
-      signed: false,
-      fileName: null,
-      downloadUrl: null,
-      sizeBytes: null,
-      sizeLabel: 'Planned',
-      sha256: null,
-      requirements: 'macOS 13+ signed DMG is planned. Nexora CLI (.tar.gz) runs on macOS today with Node.js >= 22.14.',
-      installSteps: ['macOS Desktop DMG is not yet published. Use the macOS Terminal CLI tab below.'],
-    },
-    linux: {
-      label: 'Linux (AppImage / .deb)',
-      available: false,
-      preview: true,
-      signed: false,
-      fileName: null,
-      downloadUrl: null,
-      sizeBytes: null,
-      sizeLabel: 'Planned',
-      sha256: null,
-      requirements: 'Linux AppImage/.deb desktop packages are planned. Nexora CLI (.tar.gz) runs natively today with Node.js >= 22.14.',
-      installSteps: ['Linux desktop packages are not yet published. Use the Linux Terminal CLI tab below.'],
-    },
-  },
-  cli: {
-    version: '1.0.0-preview.1',
-    npmPublished: false,
-    nodeRequirement: 'Node.js >= 22.14 (built-in node:sqlite)',
-    windowsZip: {
-      fileName: 'nexora-cli-1.0.0-preview.1.zip',
-      downloadUrl: 'https://github.com/tatheer583/nexora.ai/releases/download/v1.0.0-preview.1/nexora-cli-1.0.0-preview.1.zip',
-      sizeBytes: 44609,
-      sizeLabel: '43.6 KB',
-      sha256: '687ED083AE33DA8230BB6114D3DF3529D18DC7C199789CF0C4067997FABD1DC8',
-    },
-    unixTarball: {
-      fileName: 'nexora-cli-1.0.0-preview.1.tar.gz',
-      downloadUrl: 'https://github.com/tatheer583/nexora.ai/releases/download/v1.0.0-preview.1/nexora-cli-1.0.0-preview.1.tar.gz',
-      sizeBytes: 44365,
-      sizeLabel: '43.3 KB',
-      sha256: 'BFC7F7EB4A0C0EA9BBB7A4292329F8A119916E9215BD2EB207F3E0A6ECA6CAA3',
-    },
-    installScripts: {
-      powershell: 'irm https://tatheer583.github.io/nexora.ai/install.ps1 | iex',
-      bash: 'curl -fsSL https://tatheer583.github.io/nexora.ai/install.sh | bash',
-    },
-  },
-  changelog: [
-    {
-      version: '1.0.0-preview.1',
-      date: '2026-12-25',
-      status: 'Preview (Unsigned)',
-      highlights: [
-        'First public Windows x64 Desktop preview installer (Electron 35 + local WAL SQLite + 4-step resumable onboarding wizard).',
-        'Real Nexora CLI package (nexora --version, init, doctor, agents, run, status, usage, help) with verified SHA-256 install scripts.',
-        'Authoritative token accounting engine separating Nexora runs, Provider totals (UTC), and Colab hardware minutes.',
-        'T3 Code outside-agent MCP connector, Antigravity ACP connector, and zero-bridge Google Colab .ipynb job exchange.',
-        '13 inactive-by-default AI employee templates, no-code workflow builder with cycle/permission checks, and immutable version-bound owner approvals.',
-      ],
-    },
-  ],
-};
-
 export interface ProductPillar {
   id: 'workflows' | 'agents' | 'approvals' | 'local' | 'tokens' | 'devtools';
   title: string;
@@ -292,11 +185,11 @@ export const CLI_COMMANDS: CliCommandDoc[] = [
   { cmd: 'nexora agents', summary: 'List AI employees with system role, active/inactive/revoked state, tool count, and version.', sampleOutput: 'AI Employees in "My Company" (13 total):\n  - Company Manager          role=manager   status=inactive tools=1  v1\n  - Opportunity Researcher   role=member    status=inactive tools=1  v1\n  - Eligibility Checker      role=reviewer  status=inactive tools=1  v1\n  - Proposal Writer          role=member    status=inactive tools=1  v1' },
   { cmd: 'nexora run --demo', summary: 'Run the labeled offline Dubai restaurant workflow (zero external messages sent).', sampleOutput: 'Run run_a49c21 (waiting_for_owner) — [OFFLINE FIXTURE DEMO]\n  Posted eligible projects: 1\n  Speculative prospects:    1 (kept separate)\n  Closed notices rejected:  1\n  Duplicates skipped:       1\n  Pending proposal drafts:  1 (waiting for owner approval)\n  External messages sent:   0' },
   { cmd: 'nexora status', summary: 'Inspect active employees, posted projects vs prospects, pending approvals, runs, and manual-only schedule.', sampleOutput: 'Nexora Workspace Status — My Company (Asia/Karachi)\n  Emergency Pause:  Active\n  AI Employees:     3 active / 13 total\n  Opportunities:    1 posted open · 1 separate prospects · 1 closed rejected\n  Proposals:        1 pending approval · 0 approved (manual only)\n  Scheduler:        Manual execution only (no background daemon)' },
-  { cmd: 'nexora usage', summary: 'Display reconciled token totals (Nexora runs vs Provider totals vs Colab minutes). Pass --fixture to verify accounting.', sampleOutput: 'Nexora Usage Summary (My Company)\n  Top Model Answer: B leads with 2,500 known tokens across 1 request(s).\n  Nexora Runs:      4,250 known tokens (1/4 unmetered)\n  Provider Totals:  T3/A=9,000 (2026-12-24 UTC)\n  Colab Runtime:    12 minutes (tracked separately from tokens)' },
+  { cmd: 'nexora usage', summary: 'Review local runs, provider totals and Colab minutes separately. Keep sample data in a disposable workspace.', sampleOutput: 'Nexora Usage Summary (My Company)\n  Top Model Answer: B leads with 2,500 known tokens across 1 request(s).\n  Nexora Runs:      4,250 known tokens (1/4 unmetered)\n  Provider Totals:  T3/A=9,000 (2026-12-24 UTC)\n  Colab Runtime:    12 minutes (tracked separately from tokens)' },
   { cmd: 'nexora models list', summary: 'Manage local model profiles (loopback local_ollama; hosted/custom presets fail closed on HOLD in Community Preview).', sampleOutput: 'User AI Models (1):\n  [enabled ] um_local_qwen  Local Qwen (local_ollama / qwen2.5:7b) [default]' },
-  { cmd: 'nexora colab status', summary: 'Report Colab HOLD status (live colab-mcp disabled) and export/import strictly allowlisted data-only JSON jobs (zero .ipynb).', sampleOutput: 'Google Colab Exchange (Community Preview):\n  Live MCP Bridge:  On HOLD (fail-closed)\n  Job Exchange:     Data-only JSON ready (zero .ipynb notebooks)' },
+  { cmd: 'nexora colab status', summary: 'Check the local JSON exchange status. Use colab export to create a job and Desktop to import results. Live MCP is on hold.', sampleOutput: 'Google Colab Exchange (Community Preview):\n  Live MCP Bridge:  On HOLD (fail-closed)\n  Job Exchange:     Data-only JSON ready (zero .ipynb notebooks)' },
   { cmd: 'nexora license --json', summary: 'Inspect local community_preview capabilities and provider HOLD flags (zero network calls).', sampleOutput: '{"tier":"community_preview","externalProviders":"HOLD"}' },
-  { cmd: 'nexora update --check --manifest FILE.json', summary: 'Inspect a local update manifest offline (<= 1 MiB). Live update download/apply is on HOLD in Community Preview.', sampleOutput: 'Offline manifest inspection complete (live --apply on HOLD).' },
+  { cmd: 'nexora update --check --manifest ./community-manifest.json', summary: 'Download the manifest below and run this command in its folder. This only inspects the file. No update is installed.', sampleOutput: 'Offline manifest inspection complete (live --apply on HOLD).' },
   { cmd: 'nexora help', summary: 'Show full command reference, global flags (--db, --json), and safety guarantees.', sampleOutput: 'Nexora AI CLI — Community Preview Source\nUSAGE: nexora <command> [options]\nGLOBAL OPTIONS: --db <path> | --json' },
 ];
 
@@ -340,7 +233,7 @@ export const DOC_ARTICLES: DocArticle[] = [
       'Back up your closed workspace before upgrading, download the v1.0.1-preview.9 package from GitHub Releases, and verify the SHA-256 checksum against SHA256SUMS.txt (confirming file integrity only, not publisher identity). Unsigned Windows builds may trigger SmartScreen; keep Defender and SmartScreen protections enabled.',
       'To build and test the Apache-2.0 Community Preview source locally, run npm ci --ignore-scripts inside Desktop/ followed by build and offline tests (for packaging, supply the matching official Electron 45.8.2 non-proprietary Chromium FFmpeg binary via NEXORA_CHROMIUM_FFMPEG_FILE). Local SQLite data stays outside the install directory in %APPDATA%\\Nexora AI Desktop\\nexora-desktop.db (Windows) or ~/.config/Nexora AI Desktop/nexora-desktop.db (Linux).',
     ],
-    code: 'cd Desktop && npm ci --ignore-scripts && npm run typecheck && node scripts/build.mjs && node --test tests/*.test.mjs',
+    code: 'cd Desktop\nnpm ci --ignore-scripts\nnpm run typecheck\nnode scripts/build.mjs\nnode --test tests/*.test.mjs',
   },
   {
     id: 'cli-installation',
@@ -349,9 +242,9 @@ export const DOC_ARTICLES: DocArticle[] = [
     summary: 'Install v1.0.1-preview.9 CLI with SHA-256 verification or build CLI/ from the Apache-2.0 source.',
     body: [
       'The PowerShell and Bash scripts in the CLI section download the pinned v1.0.1-preview.9 GitHub Release archive, verify its SHA-256 checksum, and install into your user directory. The standalone CLI bundles zero FFmpeg or npm runtime dependencies.',
-      'To run the Apache-2.0 Community Preview CLI source directly, keep Desktop/ and CLI/ as sibling directories and run node scripts/build.mjs inside CLI/. Nexora CLI is not published to the npm registry.',
+      'For a source build, keep Desktop/ and CLI/ as siblings. Run npm ci --ignore-scripts in Desktop/ first, then run node scripts/build.mjs inside CLI/. Nexora CLI is not published to the npm registry.',
     ],
-    code: 'irm https://tatheer583.github.io/nexora.ai/install.ps1 | iex\nnexora --version && nexora doctor',
+    code: 'irm https://tatheer583.github.io/nexora.ai/install.ps1 | iex\nnexora --version\nnexora doctor',
   },
   {
     id: 'first-time-setup',
@@ -415,7 +308,7 @@ export const DOC_ARTICLES: DocArticle[] = [
       'Open Usage & Quotas to see which model consumed the most known tokens and how many requests were unmetered or unpriced. Nexora runs (local timezone) and Provider totals (UTC account aggregates) are never summed together.',
       'Colab hardware minutes are tracked separately from tokens, and concurrent budget reservations run under atomic SQLite BEGIN IMMEDIATE transactions.',
     ],
-    code: 'nexora usage --fixture\nnexora usage --json',
+    code: 'nexora usage --json\n# Use a fresh disposable file for sample data\nnexora usage --fixture --db ./disposable-example.db',
   },
   {
     id: 'troubleshooting',

@@ -9,6 +9,14 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = path.join(ROOT, 'dist');
 const PUBLIC = path.join(ROOT, 'public');
 
+// A fresh clone has no generated site. Pages builds first, in which case
+// inspect that exact output and never repair a partial build during a test.
+if (!fs.existsSync(DIST)) {
+  const { build } = await import('vite');
+  await build({ root: ROOT });
+  await import('../scripts/postbuild.mjs');
+}
+
 const FORBIDDEN_PATTERNS = [
   /sk-[a-zA-Z0-9]{20,}/,
   /ghp_[a-zA-Z0-9]{20,}/,
@@ -173,6 +181,41 @@ test('releases.json schema, checksums, and platform honesty rules pass', () => {
       `update-manifest ${key} must use trusted HTTPS GitHub Releases origin`,
     );
   }
+});
+
+test('install instructions point to the released filenames and a real manual manifest', () => {
+  const read = name => fs.readFileSync(path.join(ROOT, name), 'utf8');
+  const data = JSON.parse(read('public/releases.json'));
+  const files = [data.desktop['windows-x64'], data.desktop.linux, data.desktop.linux.secondaryPackage,
+    data.cli.windowsZip, data.cli.unixTarball];
+  const docs = ['README.md', 'docs/WINDOWS_SMARTSCREEN.md', 'docs/LINUX_INSTALL.md',
+    'docs/CHECKSUM_VERIFICATION.md', 'docs/cli-command-reference.md'].map(read);
+  for (const doc of docs) {
+    assert.doesNotMatch(doc, /NexoraAIDesktop-\S*<version>|github\.com\/tatheer583\/nexora-downloads\//);
+  }
+  for (const entry of files) assert.ok(docs[3].includes(entry.fileName), entry.fileName);
+  assert.ok(docs[0].includes(files[0].fileName) && docs[1].includes(files[0].fileName));
+  for (const entry of files.slice(1, 3)) assert.ok(docs[0].includes(entry.fileName) && docs[2].includes(entry.fileName));
+  for (const doc of [docs[0], docs[2], docs[4]]) assert.ok(doc.includes('--manifest ./public/community-manifest.json'));
+  for (const name of ['releases.json', 'community-manifest.json', 'update-manifest.json']) {
+    assert.equal(read('public/' + name), read('dist/' + name));
+  }
+});
+
+test('both CLI installers pin released hashes and launch from a separate install directory', () => {
+  const { cli } = JSON.parse(fs.readFileSync(path.join(DIST, 'releases.json'), 'utf8'));
+  const shell = fs.readFileSync(path.join(DIST, 'install.sh'), 'utf8');
+  const ps = fs.readFileSync(path.join(DIST, 'install.ps1'), 'utf8');
+  for (const [script, bundle] of [[shell, cli.unixTarball], [ps, cli.windowsZip]]) {
+    assert.ok(script.includes(bundle.downloadUrl));
+    assert.ok(script.includes(bundle.sha256));
+    assert.ok(script.includes('22.14'));
+  }
+  assert.ok(shell.includes('ln -sf "${INSTALL_DIR}/nexora.mjs" "${BIN_DIR}/nexora"'));
+  assert.ok(shell.includes('cd -- "$INSTALL_DIR" && pwd -P'));
+  assert.ok(ps.includes("Join-Path $InstallDir 'nexora.cmd'"));
+  assert.ok(ps.indexOf('SHA-256 mismatch') < ps.indexOf('Expand-Archive'));
+  assert.ok(ps.indexOf('failed to start') < ps.indexOf('SetEnvironmentVariable'));
 });
 
 test('no private data, secrets, or sensitive references exist in public/ or dist/', () => {

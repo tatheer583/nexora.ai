@@ -3,6 +3,7 @@
  * Never exposes ipcRenderer, Node APIs, shell, or raw filesystem access.
  */
 import { contextBridge, ipcRenderer } from 'electron';
+import type { ChatConversation, ChatMessage } from '../shared/types';
 
 const nexoraApi = {
   bootstrap: () => ipcRenderer.invoke('nexora:bootstrap'),
@@ -32,11 +33,11 @@ const nexoraApi = {
     signOut: (connector: string) => ipcRenderer.invoke('nexora:models:signOut', connector),
   },
   chat: {
-    list: (workspaceId: string, search?: string) => ipcRenderer.invoke('nexora:chat:list', workspaceId, search ?? ''),
-    create: (workspaceId: string, input: unknown) => ipcRenderer.invoke('nexora:chat:create', workspaceId, input),
+    list: (workspaceId: string, search?: string): Promise<ChatConversation[]> => ipcRenderer.invoke('nexora:chat:list', workspaceId, search ?? ''),
+    create: (workspaceId: string, input: unknown): Promise<ChatConversation> => ipcRenderer.invoke('nexora:chat:create', workspaceId, input),
     pin: (workspaceId: string, convId: string) => ipcRenderer.invoke('nexora:chat:pin', workspaceId, convId),
     delete: (workspaceId: string, convId: string) => ipcRenderer.invoke('nexora:chat:delete', workspaceId, convId),
-    messages: (workspaceId: string, convId: string) => ipcRenderer.invoke('nexora:chat:messages', workspaceId, convId),
+    messages: (workspaceId: string, convId: string): Promise<ChatMessage[]> => ipcRenderer.invoke('nexora:chat:messages', workspaceId, convId),
     send: (payload: unknown) => ipcRenderer.invoke('nexora:chat:send', payload),
     pickAttachment: () => ipcRenderer.invoke('nexora:chat:pickAttachment'),
     exportMd: (workspaceId: string, convId: string) => ipcRenderer.invoke('nexora:chat:exportMd', workspaceId, convId),
@@ -103,8 +104,8 @@ const nexoraApi = {
   },
   usage: {
     summary: (filters: unknown) => ipcRenderer.invoke('nexora:usage:summary', filters),
-    exportCsv: (filters: unknown) => ipcRenderer.invoke('nexora:usage:exportCsv', filters),
-    loadFixture: (workspaceId: string) => ipcRenderer.invoke('nexora:usage:loadFixture', workspaceId),
+    exportCsv: (filters: unknown): Promise<{ savedPath: string | null }> => ipcRenderer.invoke('nexora:usage:exportCsv', filters),
+    loadFixture: () => ipcRenderer.invoke('nexora:usage:loadFixture'),
     importT3Json: (workspaceId: string, rawJson: string, alias?: string) =>
       ipcRenderer.invoke('nexora:usage:importT3Json', workspaceId, rawJson, alias ?? 'T3 Host'),
   },

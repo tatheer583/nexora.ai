@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import * as sqliteMod from 'node:sqlite';
+import { isValidTimeZone } from '../shared/accounting';
 import type { ActivityLogEntry, ConnectorId, UserModelAuthMode, UserModelProfile, WorkspaceRecord } from '../shared/types';
 
 export interface SqliteStatement {
@@ -17,6 +18,11 @@ export interface SqliteDatabase {
 }
 
 export const LATEST_SCHEMA_VERSION = 4;
+
+function checkedTimeZone(value: string): string {
+  if (typeof value === 'string' && isValidTimeZone(value.trim())) return value.trim();
+  throw new Error('Use a valid time zone, for example Asia/Karachi or UTC.');
+}
 
 export interface MigrationStep {
   version: number;
@@ -715,7 +721,7 @@ export class DesktopDatabase {
           strict_cost_mode, max_delegation_depth, max_retries, global_paused,
           schedule_time, schedule_timezone, schedule_enabled, catch_up_policy,
           autostart_enabled, minimize_to_tray, notifications_enabled, created_at, updated_at
-        ) VALUES(?,?,?,?,?,?,?, ?,?,?,?, ?, 'dark', ?, 0, 0, 'offline_fixture', 'offline-template', 25, 250000, 25, 1, 4, 2, 0, '08:17', 'Asia/Karachi', 0, 'single_catchup', 0, 1, 0, ?, ?)`,
+        ) VALUES(?,?,?,?,?,?,?, ?,?,?,?, ?, 'dark', ?, 0, 0, 'offline_fixture', 'offline-template', 25, 250000, 25, 1, 4, 2, 0, '08:17', ?, 0, 'single_catchup', 0, 1, 0, ?, ?)`,
       )
       .run(
         id,
@@ -726,11 +732,12 @@ export class DesktopDatabase {
         (input.companyWebsite ?? '').trim(),
         (input.companyContact ?? '').trim(),
         input.language ?? 'en',
-        input.timezone ?? 'Asia/Karachi',
+        checkedTimeZone(input.timezone ?? 'Asia/Karachi'),
         JSON.stringify(serviceAreas),
         JSON.stringify(preferredMarkets),
         input.approvedProjectDir ?? '',
         input.role ?? 'owner',
+        input.timezone?.trim() ?? 'Asia/Karachi',
         now,
         now,
       );
@@ -751,6 +758,17 @@ export class DesktopDatabase {
     const current = this.getWorkspace(id);
     if (!current) throw new Error(`Workspace not found: ${id}`);
     const next: WorkspaceRecord = { ...current, ...patch, id, updatedAt: new Date().toISOString() };
+    if ('timezone' in patch) next.timezone = checkedTimeZone(next.timezone);
+    if ('scheduleTimezone' in patch) next.scheduleTimezone = checkedTimeZone(next.scheduleTimezone);
+    else if ('timezone' in patch && (current.scheduleTimezone === current.timezone || !isValidTimeZone(current.scheduleTimezone))) {
+      next.scheduleTimezone = next.timezone;
+    }
+    if ('scheduleTime' in patch && !/^([01]\d|2[0-3]):[0-5]\d$/.test(next.scheduleTime)) {
+      throw new Error('Enter the time in 24-hour HH:MM format.');
+    }
+    if ('hourlyRateUsd' in patch && (!Number.isFinite(next.hourlyRateUsd) || next.hourlyRateUsd < 0)) {
+      throw new Error('Use a non-negative hourly rate.');
+    }
     this.conn
       .prepare(
         `UPDATE workspaces SET
@@ -848,12 +866,18 @@ export class DesktopDatabase {
     }
     const secretKeyName = (input.secretKeyName ?? existing?.secretKeyName ?? '').trim();
     const enabled = input.enabled !== undefined ? input.enabled : (existing?.enabled ?? true);
-    const isDefault = input.isDefault !== undefined ? input.isDefault : (existing?.isDefault ?? false);
+    const isDefault = enabled && (input.isDefault ?? existing?.isDefault ?? false);
     const notes = (input.notes ?? existing?.notes ?? '').trim();
 
     this.transaction(() => {
       if (isDefault) {
         this.conn.prepare('UPDATE user_ai_models SET is_default = 0 WHERE workspace_id = ?').run(workspaceId);
+        this.conn.prepare('UPDATE workspaces SET default_connector=?, default_model=?, updated_at=? WHERE id=?')
+          .run(input.connector, modelId, now, workspaceId);
+      } else if (existing?.isDefault) {
+        this.conn.prepare(
+          "UPDATE workspaces SET default_connector='offline_fixture', default_model='offline-template', updated_at=? WHERE id=? AND default_connector=? AND default_model=?",
+        ).run(now, workspaceId, existing.connector, existing.modelId);
       }
       if (existing) {
         this.conn

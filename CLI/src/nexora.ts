@@ -6,6 +6,7 @@
  * Zero fabricated token counts, zero auto-sending, zero Codex invocations.
  */
 import fs from 'node:fs';
+import { parseArgs } from 'node:util';
 import os from 'node:os';
 import path from 'node:path';
 import {
@@ -16,6 +17,7 @@ import {
   SecretStore,
   DirectProviderAdapter,
   UsageService,
+  updateWorkspaceAndProfile,
   detectAllConnectors,
   evaluateUpdateManifest,
   formatUsdExact,
@@ -47,18 +49,65 @@ export function resolveDbPath(overridePath?: string): string {
   return path.join(xdg, 'Nexora AI Desktop', 'nexora-desktop.db');
 }
 
-function getFlag(args: string[], name: string): string | undefined {
-  const idx = args.indexOf(name);
-  if (idx >= 0 && idx + 1 < args.length && !args[idx + 1].startsWith('--')) {
-    return args[idx + 1];
+// Parse before opening SQLite. A missing or duplicate --db must never
+// silently select the user's normal workspace.
+const commands: Record<string, string[]> = {
+  init: ['company', 'timezone'], doctor: [], agents: [],
+  models: ['connector', 'model', 'label', 'base-url', 'default'],
+  colab: ['title', 'objective', 'runtime', 'out'],
+  workflows: ['input', 'model-id'], approvals: [],
+  company: ['name', 'description', 'industry', 'website', 'auto-fill'],
+  activity: ['limit'], run: ['demo', 'model-id'], status: [],
+  usage: ['fixture'], license: [], update: ['check', 'manifest'],
+};
+
+function parseCommand(argv: string[]) {
+  const booleans = new Set(['json', 'default', 'auto-fill', 'demo', 'fixture', 'check']);
+  const options = Object.fromEntries(['json', 'db', ...Object.values(commands).flat()].map(name => [
+    name, { type: booleans.has(name) ? 'boolean' as const : 'string' as const },
+  ]));
+  const { positionals: [cmd, ...rest], tokens } = parseArgs({
+    args: argv, options, allowPositionals: true, tokens: true,
+  });
+  if (!Object.hasOwn(commands, cmd)) throw new Error('Unknown command. Run "nexora help".');
+  const flags = new Map<string, string>();
+  for (const token of tokens) {
+    if (token.kind !== 'option') continue;
+    const { name, value } = token;
+    if (!['json', 'db', ...commands[cmd]].includes(name)) throw new Error('Unexpected --' + name + ' for ' + cmd + '.');
+    if (flags.has(name)) throw new Error('Specify --' + name + ' only once.');
+    if (value !== undefined && !value.trim()) throw new Error('Missing value for --' + name + '.');
+    flags.set(name, value ?? 'true');
   }
-  const eq = args.find((a) => a.startsWith(`${name}=`));
-  return eq ? eq.slice(name.length + 1) : undefined;
+  const [sub] = rest;
+  if (cmd === 'models') {
+    const edits = ['enable', 'disable', 'remove', 'delete'];
+    if (edits.includes(sub)) {
+      if (rest.length !== 2 || !rest[1].trim()) throw new Error('Specify one model ID or label.');
+    } else if (rest.length > 1 || (sub && !['list', 'add'].includes(sub))) {
+      throw new Error('Use models list, add, enable, disable or remove.');
+    }
+    if (sub !== 'add' && commands.models.some(f => flags.has(f))) throw new Error('Use models add to set options.');
+  } else if (cmd === 'agents') {
+    if (rest.length && !(sub === 'list' && rest.length === 1) &&
+        !(sub === 'activate' && rest.slice(1).join(' ').trim())) throw new Error('Use agents or agents activate NAME.');
+  } else if (cmd === 'colab') {
+    if (rest.length > 1 || (sub && !['status', 'export'].includes(sub)) ||
+        (sub !== 'export' && commands.colab.some(f => flags.has(f)))) throw new Error('Use colab status or colab export.');
+    const runtime = flags.get('runtime');
+    if (runtime && !['cpu', 't4', 'l4'].includes(runtime)) throw new Error('Choose --runtime cpu, t4 or l4.');
+  } else if (cmd === 'workflows') {
+    if (sub !== 'run' ? (rest.length > 1 || (sub && sub !== 'list') || flags.has('input') || flags.has('model-id')) : rest.length > 2)
+      throw new Error('Use workflows list or workflows run [ID] --input TASK.');
+  } else if (cmd === 'run') {
+    if (flags.has('demo') && (rest.length || flags.has('model-id'))) throw new Error('Run --demo separately from an instruction or model.');
+    if (!flags.has('demo') && !rest.join(' ').trim()) throw new Error('Provide an instruction or pass --demo.');
+  } else if (rest.length) {
+    throw new Error('Unexpected argument. Run "nexora help".');
+  }
+  return { cmd, rest, flags };
 }
 
-function hasFlag(args: string[], ...names: string[]): boolean {
-  return names.some((n) => args.includes(n));
-}
 
 export function printHelp(): string {
   return [
@@ -80,14 +129,14 @@ export function printHelp(): string {
     '  nexora colab status [--json]     Show JSON exchange status (live Colab MCP on HOLD)',
     '  nexora colab export [--out FILE] Export job JSON for a separate runner',
     '  nexora workflows [--json]        List configured multi-agent workflows',
-    '  nexora workflows run [ID] --input "TASK"  Execute a saved multi-step workflow end-to-end',
+    '  nexora workflows run [ID] --input "TASK"  Offline workflow or --model-id ID for local Ollama',
     '  nexora approvals [--json]        List drafts waiting for manual owner approval',
     '  nexora company [--name N] [--description D] [--auto-fill]  View or update company profile',
     '  nexora activity [--limit N]      Show recent local workspace audit log entries',
     '  nexora run --demo                Run the labeled offline Dubai restaurant fixture workflow',
-    '  nexora run "<instruction>"       Execute a single-route instruction in the active workspace',
+    '  nexora run "<instruction>"       Run offline, or use --model-id ID for local Ollama',
     '  nexora status [--json]           Show workspace status, leads, drafts, runs, and schedule',
-    '  nexora usage [--fixture] [--json] Show token usage (Nexora runs vs Provider totals vs Colab)',
+    '  nexora usage [--fixture] [--json] Show token usage. --fixture uses an isolated sample ledger',
     '  nexora license [--json]          Inspect local community capabilities',
     '  nexora update --check --manifest FILE.json [--json]  Inspect local metadata only',
     '  nexora help                      Display this help reference',
@@ -102,26 +151,30 @@ export function printHelp(): string {
 }
 
 export async function runCli(argv: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
-  const asJson = hasFlag(argv, '--json');
-  const dbFlag = getFlag(argv, '--db');
-
-  if (argv.length === 0 || hasFlag(argv, '--help', '-h') || argv[0] === 'help') {
+  if (argv.length === 0 || argv.includes('--help') || argv.includes('-h') || argv[0] === 'help') {
     return { code: 0, stdout: printHelp() + '\n', stderr: '' };
   }
-
-  if (hasFlag(argv, '--version', '-v') || argv[0] === 'version') {
+  if (argv.includes('--version') || argv.includes('-v') || argv[0] === 'version') {
     return { code: 0, stdout: `nexora ${CLI_VERSION}\n`, stderr: '' };
   }
 
   if (argv.some(arg => /^--api-key(?:=|$)/i.test(arg))) {
     return { code: 1, stdout: '', stderr: 'Do not pass keys in arguments. Configure credentials in Desktop.\n' };
   }
-  const cmd = argv[0];
-  const rest = argv.slice(1);
+  let parsed: ReturnType<typeof parseCommand>;
+  try {
+    parsed = parseCommand(argv);
+  } catch (err) {
+    // Native parse errors may include user-supplied data. Only return our own validation messages.
+    const reason = err instanceof Error && !('code' in err) ? err.message : 'Invalid option or missing value. Run "nexora help".';
+    return { code: 1, stdout: '', stderr: reason + '\n' };
+  }
+  const { cmd, rest, flags } = parsed;
+  const asJson = flags.has('json');
   // Local metadata inspection must not open a profile, contact a feed or install files.
   if (cmd === 'update') {
-    const source = getFlag(rest, '--manifest');
-    if (!hasFlag(rest, '--check') || rest.some(arg => /^--apply(?:=|$)/.test(arg)) ||
+    const source = flags.get('manifest');
+    if (!flags.has('check') ||
         !source || !source.endsWith('.json') || /^[\\/]{2}/.test(source) ||
         /^[a-z][a-z\d+.-]+:/i.test(source)) {
       return { code: 1, stdout: '', stderr: 'Updates are on hold. Use update --check --manifest FILE.json for local inspection only.\n' };
@@ -145,7 +198,8 @@ export async function runCli(argv: string[]): Promise<{ code: number; stdout: st
       return { code: 1, stdout: '', stderr: 'Could not read a local JSON manifest of at most 1 MiB.\n' };
     }
   }
-  const dbPath = resolveDbPath(dbFlag);
+  const fixture = cmd === 'usage' && flags.has('fixture');
+  const dbPath = fixture ? ':memory:' : resolveDbPath(flags.get('db'));
   const db = new DesktopDatabase(dbPath, true);
   const secrets = new SecretStore(db, null);
   const usage = new UsageService(db);
@@ -155,12 +209,10 @@ export async function runCli(argv: string[]): Promise<{ code: number; stdout: st
 
   try {
     if (cmd === 'init') {
-      const company = getFlag(rest, '--company') || 'My Company';
-      const timezone = getFlag(rest, '--timezone') || 'Asia/Karachi';
       const ws = db.ensureDefaultWorkspace();
-      const updated = db.updateWorkspace(ws.id, {
-        companyName: company,
-        timezone,
+      const updated = updateWorkspaceAndProfile(db, ws.id, {
+        companyName: flags.get('company')?.trim() ?? ws.companyName,
+        timezone: flags.get('timezone') ?? ws.timezone,
         onboardingCompleted: true,
         onboardingStep: 4,
       });
@@ -236,12 +288,12 @@ export async function runCli(argv: string[]): Promise<{ code: number; stdout: st
 
     if (cmd === 'agents') {
       if (rest[0] === 'activate' && rest[1]) {
-        const query = rest
-          .slice(1)
-          .filter((x, i, arr) => !x.startsWith('--') && (i === 0 || arr[i - 1] !== '--db'))
-          .join(' ')
-          .toLowerCase();
-        const match = business.listEmployees(ws.id).find((e) => e.name.toLowerCase().includes(query));
+        const query = rest.slice(1).join(' ').trim().toLowerCase();
+        const employees = business.listEmployees(ws.id);
+        const exact = employees.filter(e => e.name.toLowerCase() === query);
+        const matches = exact.length ? exact : employees.filter(e => e.name.toLowerCase().includes(query));
+        if (matches.length > 1) return { code: 1, stdout: '', stderr: 'Ambiguous employee. Use a unique full name.\n' };
+        const [match] = matches;
         if (!match) {
           return { code: 1, stdout: '', stderr: `No employee matching "${query}". Run "nexora agents" to list all.\n` };
         }
@@ -266,7 +318,7 @@ export async function runCli(argv: string[]): Promise<{ code: number; stdout: st
     }
 
     if (cmd === 'run') {
-      if (hasFlag(rest, '--demo')) {
+      if (flags.has('demo')) {
         const res = orchestrator.runOwnerDubaiDemo(ws.id);
         if (asJson) {
           return { code: 0, stdout: JSON.stringify(res, null, 2) + '\n', stderr: '' };
@@ -283,29 +335,27 @@ export async function runCli(argv: string[]): Promise<{ code: number; stdout: st
         return { code: 0, stdout: lines.join('\n') + '\n', stderr: '' };
       }
 
-      const instruction = rest
-        .filter((a, i) => !a.startsWith('--') && (i === 0 || rest[i - 1] !== '--db'))
-        .join(' ')
-        .trim();
-      if (!instruction) {
-        return {
-          code: 1,
-          stdout: '',
-          stderr: 'Provide an instruction (nexora run "Find active booking leads") or pass --demo.\n',
-        };
+      const instruction = rest.join(' ').trim();
+      const userModelId = flags.get('model-id');
+      const profile = userModelId ? db.getUserModel(ws.id, userModelId) : null;
+      if (userModelId && !profile?.enabled) {
+        return { code: 1, stdout: '', stderr: 'Select an enabled model ID from nexora models list.\n' };
       }
-      const conv = orchestrator.createConversation(ws.id, { title: instruction.slice(0, 48) });
+      if (profile && profile.connector !== 'local_ollama') {
+        return { code: 1, stdout: '', stderr: 'This provider is on HOLD. Choose local Ollama or omit --model-id.\n' };
+      }
+      if (ws.globalPaused) return { code: 1, stdout: '', stderr: 'Emergency pause is active.\n' };
+      const conv = orchestrator.createConversation(ws.id, {
+        title: instruction.slice(0, 48), connector: profile?.connector ?? 'offline_fixture', model: profile?.modelId ?? 'offline-template',
+      });
       const res = await orchestrator.sendChatInstruction({
-        workspaceId: ws.id,
-        conversationId: conv.id,
-        content: instruction,
-        connector: 'offline_fixture',
-        model: 'offline-template',
+        workspaceId: ws.id, conversationId: conv.id, content: instruction, userModelId,
+        connector: 'offline_fixture', model: 'offline-template',
       });
       const out = asJson
         ? JSON.stringify({ runId: res.run.id, status: res.run.status, reply: res.assistantMessage.content }, null, 2)
         : `Run ${res.run.id} (${res.run.status} · ${res.run.executionHost})\n\n${res.assistantMessage.content}`;
-      return { code: 0, stdout: out + '\n', stderr: '' };
+      return { code: res.run.status === 'completed' ? 0 : 1, stdout: out + '\n', stderr: '' };
     }
 
     if (cmd === 'status') {
@@ -347,7 +397,7 @@ export async function runCli(argv: string[]): Promise<{ code: number; stdout: st
     }
 
     if (cmd === 'usage') {
-      if (hasFlag(rest, '--fixture')) {
+      if (flags.has('fixture')) {
         for (const rule of Object.values(ACCOUNTING_ACCEPTANCE_FIXTURE.prices)) {
           usage.upsertPriceRule(rule);
         }
@@ -355,9 +405,10 @@ export async function runCli(argv: string[]): Promise<{ code: number; stdout: st
       }
       const summary = usage.getSummary({ workspaceId: ws.id, range: 'all', timezone: ws.timezone });
       if (asJson) {
-        return { code: 0, stdout: JSON.stringify(summary, null, 2) + '\n', stderr: '' };
+        return { code: 0, stdout: JSON.stringify(fixture ? { ...summary, fixture: true } : summary, null, 2) + '\n', stderr: '' };
       }
       const lines = [
+        ...(fixture ? ['[Offline usage fixture · sample data only]'] : []),
         `Nexora Usage Summary (${ws.companyName})`,
         `  Top Model Answer: ${summary.nexoraRuns.topModelAnswer}`,
         `  Nexora Runs:      ${summary.nexoraRuns.knownTokens.toLocaleString('en-US')} known tokens (${summary.nexoraRuns.unmeteredRequests}/${summary.nexoraRuns.totalRequests} unmetered)`,
@@ -376,7 +427,7 @@ export async function runCli(argv: string[]): Promise<{ code: number; stdout: st
 
     if (cmd === 'models') {
       const sub = rest[0] || 'list';
-      if (sub === 'list' || sub.startsWith('--')) {
+      if (sub === 'list') {
         return handleModelsList(db, secrets, ws.id, asJson);
       }
       if (sub === 'add') {
@@ -385,11 +436,11 @@ export async function runCli(argv: string[]): Promise<{ code: number; stdout: st
           secrets,
           ws.id,
           {
-            label: getFlag(rest, '--label'),
-            connector: getFlag(rest, '--connector'),
-            modelId: getFlag(rest, '--model'),
-            baseUrl: getFlag(rest, '--base-url'),
-            isDefault: hasFlag(rest, '--default'),
+            label: flags.get('label'),
+            connector: flags.get('connector'),
+            modelId: flags.get('model'),
+            baseUrl: flags.get('base-url'),
+            isDefault: flags.has('default'),
           },
           asJson,
         );
@@ -409,7 +460,7 @@ export async function runCli(argv: string[]): Promise<{ code: number; stdout: st
 
     if (cmd === 'colab') {
       const sub = rest[0] || 'status';
-      if (sub === 'status' || sub.startsWith('--')) {
+      if (sub === 'status') {
         return await handleColabStatus(db, usage, ws.id, asJson);
       }
       if (sub === 'export') {
@@ -418,10 +469,10 @@ export async function runCli(argv: string[]): Promise<{ code: number; stdout: st
           usage,
           ws.id,
           {
-            title: getFlag(rest, '--title'),
-            objective: getFlag(rest, '--objective'),
-            runtime: getFlag(rest, '--runtime'),
-            outPath: getFlag(rest, '--out'),
+            title: flags.get('title'),
+            objective: flags.get('objective'),
+            runtime: flags.get('runtime'),
+            outPath: flags.get('out'),
           },
           asJson,
         );
@@ -432,12 +483,12 @@ export async function runCli(argv: string[]): Promise<{ code: number; stdout: st
     if (cmd === 'workflows') {
       const sub = rest[0];
       if (sub === 'run') {
-        const wfRef = rest[1] && !rest[1].startsWith('--') ? rest[1] : '';
+        const wfRef = rest[1] ?? '';
         return await handleWorkflowRun(
           orchestrator,
           ws.id,
           wfRef,
-          { inputPrompt: getFlag(rest, '--input'), userModelId: getFlag(rest, '--model-id') },
+          { inputPrompt: flags.get('input'), userModelId: flags.get('model-id') },
           asJson,
         );
       }
@@ -453,18 +504,18 @@ export async function runCli(argv: string[]): Promise<{ code: number; stdout: st
         db,
         ws.id,
         {
-          name: getFlag(rest, '--name'),
-          description: getFlag(rest, '--description'),
-          industry: getFlag(rest, '--industry'),
-          website: getFlag(rest, '--website'),
-          autoFill: hasFlag(rest, '--auto-fill'),
+          name: flags.get('name'),
+          description: flags.get('description'),
+          industry: flags.get('industry'),
+          website: flags.get('website'),
+          autoFill: flags.has('auto-fill'),
         },
         asJson,
       );
     }
 
     if (cmd === 'activity') {
-      return handleActivityCommand(db, ws.id, getFlag(rest, '--limit'), asJson);
+      return handleActivityCommand(db, ws.id, flags.get('limit'), asJson);
     }
 
     if (cmd === 'license') {

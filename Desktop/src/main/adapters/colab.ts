@@ -38,6 +38,46 @@ export function resolveSafeColabMcpCommand(customCommand?: string): { command: s
   throw new Error('Choose the pinned Colab preset or use job JSON.');
 }
 
+const hasText = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
+const stringList = (value: unknown) => Array.isArray(value) && value.every(item => typeof item === 'string');
+const validTimestamp = (value: unknown) =>
+  hasText(value) && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i.test(value) &&
+  Number.isFinite(Date.parse(value));
+
+// Validate untrusted JSON before binding any IDs to SQLite, recording usage
+// or marking an exported job as consumed.
+function validateResult(data: ColabResultPackage): string | null {
+  if (!data || data.schemaVersion !== 1 ||
+      ![data.workspaceId, data.jobId, data.stepId, data.attemptId].every(hasText)) {
+    return 'Expected schemaVersion 1 and the workspace, job, step and attempt IDs from the export.';
+  }
+  if (!data.result || typeof data.result !== 'object' || Array.isArray(data.result) ||
+      !stringList(data.sourceReferences) || !stringList(data.errors) ||
+      (data.model !== null && !hasText(data.model)) ||
+      (data.tokenizerVersion != null && !hasText(data.tokenizerVersion))) {
+    return 'Provide a result object, sourceReferences and errors arrays, and a model name or null.';
+  }
+  if (!hasText(data.runtime) || (data.accelerator != null && !hasText(data.accelerator)) ||
+      !Number.isFinite(data.runtimeMinutes) || data.runtimeMinutes < 0 ||
+      !validTimestamp(data.startedAt) || !validTimestamp(data.finishedAt) ||
+      Date.parse(data.finishedAt) < Date.parse(data.startedAt)) {
+    return 'Check runtime, non-negative minutes and start/end timestamps including their time zone.';
+  }
+  const { promptTokens, generatedTokens, tokenBasis } = data;
+  if (tokenBasis !== undefined && tokenBasis !== 'locally_measured' && tokenBasis !== 'unavailable') {
+    return 'Unknown token basis. Use locally_measured or unavailable.';
+  }
+  if (promptTokens != null || generatedTokens != null || tokenBasis === 'locally_measured') {
+    if (!data.model || promptTokens == null || generatedTokens == null ||
+        !Number.isSafeInteger(promptTokens) || promptTokens < 0 ||
+        !Number.isSafeInteger(generatedTokens) || generatedTokens < 0 ||
+        !Number.isSafeInteger(promptTokens + generatedTokens)) {
+      return 'Provide the model and two non-negative whole token counts or omit unmeasured counts.';
+    }
+  }
+  return null;
+}
+
 export class ColabIntegrationService {
   private readonly db: DesktopDatabase;
   private readonly usage: UsageService;
@@ -199,8 +239,8 @@ export class ColabIntegrationService {
     runtimePreference?: 'cpu' | 't4' | 'l4';
     approvedFields: Record<string, unknown>;
   }): { job: ColabJobPackage; jobJson: string } {
-    if (typeof input.title !== 'string' || typeof input.objective !== 'string' ||
-        (input.stepId !== undefined && typeof input.stepId !== 'string') ||
+    if (!hasText(input.title) || !hasText(input.objective) || !hasText(input.workspaceId) ||
+        (input.stepId !== undefined && !hasText(input.stepId)) ||
         (input.runtimePreference !== undefined && !['cpu','t4','l4'].includes(input.runtimePreference))) {
       throw new Error('Invalid job description or runtime.');
     }
@@ -267,9 +307,8 @@ export class ColabIntegrationService {
       return { accepted: false, reason: 'Invalid JSON file.' };
     }
 
-    if (!parsed || parsed.schemaVersion !== 1 || !parsed.jobId || !parsed.workspaceId || !parsed.stepId || !parsed.attemptId) {
-      return { accepted: false, reason: 'Invalid Colab result schema (missing schemaVersion=1, workspaceId, jobId, stepId, or attemptId).' };
-    }
+    const error = validateResult(parsed);
+    if (error) return { accepted: false, reason: error };
 
     if (parsed.workspaceId !== expectedWorkspaceId) {
       this.db.logActivity(expectedWorkspaceId, 'security', 'warn', 'Rejected wrong-workspace Colab import', `Expected ${expectedWorkspaceId}, got ${parsed.workspaceId}`);
@@ -298,7 +337,11 @@ export class ColabIntegrationService {
     delete sanitizedResult.approved;
 
     const now = new Date().toISOString();
-    const runtimeMinutes = Number.isFinite(parsed.runtimeMinutes) ? Math.max(0, parsed.runtimeMinutes) : 0;
+    const runtimeMinutes = parsed.runtimeMinutes;
+    const measuredTokens =
+      parsed.tokenBasis === 'locally_measured' && parsed.promptTokens != null && parsed.generatedTokens != null
+        ? parsed.promptTokens + parsed.generatedTokens
+        : null;
 
     this.db.transaction(() => {
       this.db.conn
@@ -325,7 +368,7 @@ export class ColabIntegrationService {
       this.usage.recordReading(runtimeEvent);
 
       // 2. If an open-weight model ran inside the Colab VM and locally measured token IDs, record tokens separately!
-      if (parsed.model && typeof parsed.promptTokens === 'number' && typeof parsed.generatedTokens === 'number') {
+      if (measuredTokens !== null && parsed.model) {
         const tokenEvent: MeterReadingInput = {
           id: `colab-tok-${parsed.jobId}-${parsed.attemptId}`,
           workspaceId: expectedWorkspaceId,
@@ -340,21 +383,16 @@ export class ColabIntegrationService {
           actualModel: parsed.model,
           executionHost: `Google Colab VM (${parsed.accelerator || 'GPU'})`,
           kind: 'final',
-          usageBasis: parsed.tokenBasis === 'locally_measured' ? 'locally_measured' : 'unavailable',
+          usageBasis: 'locally_measured',
           inputTokens: parsed.promptTokens,
           outputTokens: parsed.generatedTokens,
-          totalTokens: parsed.promptTokens + parsed.generatedTokens,
+          totalTokens: measuredTokens,
           chargeType: 'unknown',
           timestamp: parsed.finishedAt || now,
         };
         this.usage.recordReading(tokenEvent);
       }
     });
-
-    const measuredTokens =
-      parsed.model && typeof parsed.promptTokens === 'number' && typeof parsed.generatedTokens === 'number'
-        ? parsed.promptTokens + parsed.generatedTokens
-        : null;
 
     this.db.logActivity(
       expectedWorkspaceId,

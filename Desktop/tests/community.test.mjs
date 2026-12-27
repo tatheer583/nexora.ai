@@ -16,6 +16,15 @@ function fixture(t) {
   return { db, ws, keys, backend, request };
 }
 
+test('only an enabled, explicit local default may preselect a chat or workflow model', () => {
+  const held = { id: 'held', connector: 'openai_api', enabled: true, isDefault: true };
+  const local = { id: 'local', connector: 'local_ollama', enabled: true, isDefault: true };
+  assert.equal(core.defaultLocalProfile([held]), undefined);
+  assert.equal(core.defaultLocalProfile([held, { ...local, enabled: false }]), undefined);
+  assert.equal(core.defaultLocalProfile([{ ...local, isDefault: false }]), undefined);
+  assert.equal(core.defaultLocalProfile([local]), local);
+});
+
 test('community capabilities do not expose lease verification or grant hosted features', () => {
   assert.equal('verifyOfflineLicenseLease' in core, false);
   const next = core.communityStatus();

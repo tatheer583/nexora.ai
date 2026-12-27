@@ -1,20 +1,22 @@
 # Linux Installation & Data Storage (`.deb` & Portable `.tar.gz`)
 
-Nexora AI Desktop supports 64-bit Linux via Debian/Ubuntu packages (`.deb`) and portable bundles (`.tar.gz`). Always verify the SHA-256 checksum against `SHA256SUMS.txt` on GitHub Releases before installing.
+Download one x64 package from [Preview 9](https://github.com/tatheer583/nexora.ai/releases/tag/v1.0.1-preview.9), [check its SHA-256](CHECKSUM_VERIFICATION.md), and open a terminal in the download directory. Close Nexora and back up your workspace before upgrading.
 
-## Debian / Ubuntu / Mint / Pop!_OS (`.deb`)
+## Debian or Ubuntu x64
 ```bash
-sudo apt install ./NexoraAIDesktop-<version>-linux-amd64.deb
+sudo apt install ./NexoraAIDesktop-1.0.1-preview.9-linux-amd64.deb
 ```
 
-## Fedora / Arch / openSUSE / Any Linux x64 (`.tar.gz`)
+## Portable Linux x64
 ```bash
-tar -xzf NexoraAIDesktop-<version>-linux-x64.tar.gz
+tar -xzf NexoraAIDesktop-1.0.1-preview.9-linux-x64.tar.gz
 cd nexora-ai-desktop
-./install-desktop-entry.sh
+./NexoraAIDesktop
 ```
+
+Run as your normal desktop user with the sandbox enabled. The optional `./install-desktop-entry.sh` adds a launcher for the extracted copy. Keep that directory in place if you use it. Physical Wayland and KDE KWallet behavior remains unverified.
 
 ## Local Data, Keyring & Offline Update Posture
 - **SQLite Workspace:** Stored safely outside the install directory at `~/.config/Nexora AI Desktop/nexora-desktop.db` across upgrades and package removals.
 - **Credential Protection:** Uses OS Secret Service (`gnome_libsecret` / KWallet) when available. When only insecure `basic_text` is available, Desktop refuses insecure disk persistence and falls back to session-only memory while preserving previously OS-encrypted secrets.
-- **Updates in Community Preview:** Live automatic update checks and downloads are currently disabled (`HOLD`) in the Community Preview source build. Inspect local update manifests offline via `nexora update --check --manifest ./update-manifest.json`.
+- **Manual updates only.** From the repository root, inspect the local Preview 9 manifest with `nexora update --check --manifest ./public/community-manifest.json`. The older `update-manifest.json` is a separate legacy feed.

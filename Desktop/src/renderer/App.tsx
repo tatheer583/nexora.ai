@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import type { UsageSummaryReport } from '../shared/accounting';
+import { isValidTimeZone, type UsageSummaryReport } from '../shared/accounting';
 import { getStrings } from '../shared/i18n';
 import type { UpdaterState } from '../main/services/updater';
 import type {
@@ -50,6 +50,7 @@ type NavKey =
 
 export const App: React.FC = () => {
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [nav, setNav] = useState<NavKey>('chat');
   const [navHistory, setNavHistory] = useState<NavKey[]>([]);
@@ -65,7 +66,8 @@ export const App: React.FC = () => {
   const [connectionsInitialTab, setConnectionsInitialTab] = useState<'models' | 'colab'>('models');
   const [colabDraftPrompt, setColabDraftPrompt] = useState('');
   const [conversations, setConversations] = useState<ChatConversation[]>([]);
-  const [activeConvId, setActiveConvId] = useState<string | null>(null);
+  const [activeChat, setActiveChat] = useState<{ id: string | null; temporary: boolean }>({ id: null, temporary: false });
+  const activeConvId = activeChat.id;
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [employees, setEmployees] = useState<EmployeeProfile[]>([]);
   const [workflows, setWorkflows] = useState<WorkflowDefinition[]>([]);
@@ -176,9 +178,17 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [goBack, goForward, navigateTo]);
 
-  useEffect(() => {
-    activeConvIdRef.current = activeConvId;
-  }, [activeConvId]);
+  // Keep the thread ID and mode together, including navigation and deletion.
+  const selectChat = useCallback((id: string | null, temporary = false) => {
+    activeConvIdRef.current = id;
+    setActiveChat({ id, temporary });
+    setMessages([]);
+  }, []);
+
+  const reloadChat = useCallback(async (workspaceId: string, id: string) => {
+    const history = await window.nexora.chat.messages(workspaceId, id);
+    if (activeConvIdRef.current === id) setMessages(history);
+  }, []);
 
   useEffect(() => {
     usageRangeRef.current = usageRange;
@@ -224,17 +234,16 @@ export const App: React.FC = () => {
 
       const nextConv = convs[0]?.id ?? null;
       if (nextConv && !activeConvIdRef.current) {
-        activeConvIdRef.current = nextConv;
-        setActiveConvId(nextConv);
-        const msgs = await window.nexora.chat.messages(wsId, nextConv);
-        setMessages(msgs);
+        selectChat(nextConv);
+        await reloadChat(wsId, nextConv);
       }
     },
-    [],
+    [selectChat, reloadChat],
   );
 
   const bootstrap = useCallback(async () => {
     setLoading(true);
+    setLoadError(false);
     try {
       const [data, sec] = await Promise.all([
         window.nexora.bootstrap(),
@@ -250,6 +259,8 @@ export const App: React.FC = () => {
       if (data.updaterState) setUpdaterState(data.updaterState as UpdaterState);
       setSecurityStatus(sec);
       await loadWorkspaceData(data.activeWorkspace.id, 'all');
+    } catch {
+      setLoadError(true);
     } finally {
       setLoading(false);
     }
@@ -270,6 +281,16 @@ export const App: React.FC = () => {
     document.documentElement.setAttribute('data-theme', workspace.theme);
     document.documentElement.setAttribute('dir', workspace.language === 'ur' ? 'rtl' : 'ltr');
   }, [workspace?.theme, workspace?.language]);
+
+  if (loadError) {
+    return (
+      <main className="wizard-wrap" role="alert">
+        <h1 className="card-title">Could not load the local workspace</h1>
+        <p>Check that the data folder is available and writable, then try again. Keep your database and backups.</p>
+        <button className="btn btn-primary" onClick={() => void bootstrap()}>Retry</button>
+      </main>
+    );
+  }
 
   if (loading || !workspace) {
     return (
@@ -293,16 +314,15 @@ export const App: React.FC = () => {
   };
 
   const handleRunDubaiDemo = async () => {
-    let convId = activeConvId;
+    let convId = activeChat.temporary ? null : activeConvId;
     if (!convId) {
       const created = await window.nexora.chat.create(workspace.id, { title: 'Dubai Restaurant Demo (Offline Fixtures)' });
       convId = created.id;
-      setActiveConvId(convId);
+      selectChat(convId);
     }
     const res = await window.nexora.demo.runDubai(workspace.id, convId);
     await loadWorkspaceData(workspace.id);
-    const msgs = await window.nexora.chat.messages(workspace.id, convId!);
-    setMessages(msgs);
+    await reloadChat(workspace.id, convId);
     setSelectedRunId(res.run.id);
     setToast(`Offline Demo finished: ${res.postedCount} posted project, ${res.prospectCount} separate prospect, ${res.pendingDraftsCount} pending draft, 0 external messages.`);
   };
@@ -450,6 +470,11 @@ export const App: React.FC = () => {
         </header>
 
         <main className="content-scroll">
+          {(!isValidTimeZone(workspace.timezone) || !isValidTimeZone(workspace.scheduleTimezone)) && (
+            <p className="banner" role="alert">
+              A saved time zone is invalid. Nexora will use UTC for that setting until you save a valid time zone in Settings.
+            </p>
+          )}
           {updaterState && (updaterState.status === 'available' || updaterState.status === 'downloading' || updaterState.status === 'ready_to_install') && (
             <div className="banner banner-update">
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
@@ -503,24 +528,24 @@ export const App: React.FC = () => {
             </div>
           )}
 
-          {nav === 'chat' && (
+          <React.Activity mode={nav === 'chat' ? 'visible' : 'hidden'}>
             <ChatView
+              key={workspace.id}
               workspace={workspace}
               conversations={conversations}
               activeConvId={activeConvId}
+              temporaryMode={activeChat.temporary}
               messages={messages}
               employees={employees}
-              connections={connections}
               userModels={userModels}
               colabEnv={colabEnv}
               onSelectConv={async (id) => {
-                setActiveConvId(id);
-                setMessages(await window.nexora.chat.messages(workspace.id, id));
+                selectChat(id);
+                await reloadChat(workspace.id, id);
               }}
               onCreateConv={async (temporary) => {
                 const conv = await window.nexora.chat.create(workspace.id, { title: temporary ? 'Temporary Chat' : 'New Chat', temporary });
-                setActiveConvId(conv.id);
-                setMessages([]);
+                selectChat(conv.id, conv.temporary);
                 if (!temporary) setConversations(await window.nexora.chat.list(workspace.id));
               }}
               onPinConv={async (id) => {
@@ -531,19 +556,20 @@ export const App: React.FC = () => {
                 await window.nexora.chat.delete(workspace.id, id);
                 const nextConvs = await window.nexora.chat.list(workspace.id);
                 setConversations(nextConvs);
-                if (activeConvId === id) {
+                if (activeConvIdRef.current === id) {
                   const fallback = nextConvs[0]?.id ?? null;
-                  setActiveConvId(fallback);
-                  setMessages(fallback ? await window.nexora.chat.messages(workspace.id, fallback) : []);
+                  selectChat(fallback);
+                  if (fallback) await reloadChat(workspace.id, fallback);
                 }
               }}
-              onSearchConv={async (q) => setConversations(await window.nexora.chat.list(workspace.id, q))}
-              onSend={async (content, connector, model, temporary, userModelId, attachments) => {
+              onSend={async (content, connector, model, userModelId, attachments) => {
+                if (workspace.globalPaused) throw new Error('Emergency pause is active. Resume work to send this draft.');
+                const temporary = activeChat.temporary;
                 let convId = activeConvId;
                 if (!convId) {
                   const created = await window.nexora.chat.create(workspace.id, { title: content.slice(0, 42), temporary, connector, model });
                   convId = created.id;
-                  setActiveConvId(convId);
+                  if (activeConvIdRef.current === null) selectChat(convId, temporary);
                 }
                 const res = await window.nexora.chat.send({
                   workspaceId: workspace.id,
@@ -556,15 +582,17 @@ export const App: React.FC = () => {
                   attachments: attachments ?? [],
                 });
                 if (temporary) {
-                  setMessages((prev) => [...prev, res.ownerMessage, res.assistantMessage]);
+                  if (activeConvIdRef.current === convId) {
+                    setMessages((prev) => [...prev, res.ownerMessage, res.assistantMessage]);
+                  }
                 } else {
-                  setMessages(await window.nexora.chat.messages(workspace.id, convId!));
+                  await reloadChat(workspace.id, convId);
                   await loadWorkspaceData(workspace.id);
                 }
               }}
               onPickAttachment={() => window.nexora.chat.pickAttachment()}
               onExportChat={async () => {
-                if (!activeConvId) return;
+                if (!activeConvId || activeChat.temporary) return;
                 const res = (await window.nexora.chat.exportMd(workspace.id, activeConvId)) as { savedPath: string | null };
                 if (res.savedPath) setToast(`Exported chat to ${res.savedPath}`);
               }}
@@ -590,7 +618,7 @@ export const App: React.FC = () => {
               }}
               onOpenExternal={(url) => void window.nexora.openExternal(url)}
             />
-          )}
+          </React.Activity>
 
           {nav === 'workflow' && (
             <WorkflowView
@@ -694,13 +722,11 @@ export const App: React.FC = () => {
                 setUsageRange(r);
                 setUsageSummary(await window.nexora.usage.summary({ workspaceId: workspace.id, range: r }));
               }}
-              onLoadFixture={async () => {
-                await window.nexora.usage.loadFixture(workspace.id);
-                await loadWorkspaceData(workspace.id, usageRange);
-              }}
+              onLoadFixture={() => window.nexora.usage.loadFixture()}
               onImportT3Json={async (raw) => {
-                await window.nexora.usage.importT3Json(workspace.id, raw);
+                const result = await window.nexora.usage.importT3Json(workspace.id, raw);
                 await loadWorkspaceData(workspace.id, usageRange);
+                return result;
               }}
               onExportCsv={() => window.nexora.usage.exportCsv({ workspaceId: workspace.id, range: usageRange })}
             />
@@ -805,7 +831,7 @@ export const App: React.FC = () => {
               onConfirmWin={async (oppId) => {
                 await window.nexora.projects.confirmWin(workspace.id, oppId);
                 await loadWorkspaceData(workspace.id);
-                setToast('Confirmed Win and created linked Project Workspace.');
+                setToast(opportunities.find(o => o.id === oppId)?.isDemoFixture ? 'Created a demo project.' : 'Created the linked project.');
               }}
               onExportCrm={() => window.nexora.sales.exportCrm(workspace.id)}
               onOpenExternal={(url) => void window.nexora.openExternal(url)}
@@ -874,11 +900,15 @@ export const App: React.FC = () => {
                 if (res) setToast(`Created verified backup at ${res.path} (${res.sizeBytes} bytes).`);
               }}
               onDeleteWorkspaceData={async () => {
-                const fresh = await window.nexora.workspace.deleteData(workspace.id);
-                setWorkspace(fresh);
-                setActiveConvId(null);
-                setMessages([]);
-                await loadWorkspaceData(fresh.id);
+                await window.nexora.workspace.deleteData(workspace.id);
+                selectChat(null);
+                setSelectedRunId(null);
+                setColabDraftPrompt('');
+                setUsageRange('all');
+                setNav('chat');
+                setNavHistory([]);
+                setNavForward([]);
+                await bootstrap();
                 setToast('Local workspace data wiped cleanly.');
               }}
             />

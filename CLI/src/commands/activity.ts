@@ -7,7 +7,10 @@ export function handleActivityCommand(
   limitRaw: string | undefined,
   asJson: boolean,
 ): CliResult {
-  const limit = Math.max(1, Math.min(200, Number(limitRaw) || 20));
+  const limit = Number(limitRaw ?? 20);
+  if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
+    return { code: 1, stdout: '', stderr: 'Use --limit with a whole number between 1 and 200.\n' };
+  }
   const rows = db.listActivity(workspaceId, limit);
   if (asJson) {
     return { code: 0, stdout: JSON.stringify(rows, null, 2) + '\n', stderr: '' };

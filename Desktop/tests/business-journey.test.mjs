@@ -157,8 +157,12 @@ test('Employee Studio: inactive defaults, custom roleLabel grants zero privilege
 
   // Win workspace + Multi-currency finance keeps proposals out of revenue
   const postedOpp = business.listOpportunities(ws.id).find((o) => o.kind === 'posted' && o.status === 'open');
-  const proj = business.confirmWinAndCreateProject(ws.id, postedOpp.id, 'owner');
-  assert.equal(proj.opportunityId, postedOpp.id);
+  // Use a separate, synthetic non-demo project to exercise actual ledger semantics.
+  const regular = business.upsertOpportunity(ws.id, {
+    ...postedOpp, sourceUrl: 'https://example.invalid/regular', isDemoFixture: false,
+  }).record;
+  const proj = business.confirmWinAndCreateProject(ws.id, regular.id, 'owner');
+  assert.equal(proj.opportunityId, regular.id);
   business.addFinanceEntry(ws.id, { projectId: proj.id, kind: 'invoice_draft', amountCents: 200000, currency: 'USD', reference: 'INV-DRAFT-1' }, 'owner');
   business.addFinanceEntry(ws.id, { projectId: proj.id, kind: 'receipt', amountCents: 50000, currency: 'USD', reference: 'REC-1' }, 'owner');
   business.addFinanceEntry(ws.id, { projectId: proj.id, kind: 'expense', amountCents: 12000, currency: 'AED', reference: 'EXP-AED-1' }, 'owner');
@@ -168,6 +172,57 @@ test('Employee Studio: inactive defaults, custom roleLabel grants zero privilege
   assert.equal(fin.byCurrency.AED.expensesCents, 12000);
 
   db.close();
+});
+
+test('ledger excludes demo-linked receipts even for older unmarked entries and rejects invalid writes', t => {
+  const db = new DesktopDatabase(':memory:');
+  t.after(() => db.close());
+  const ws = db.ensureDefaultWorkspace();
+  const business = new BusinessService(db);
+  const orch = new OrchestratorService(db, business, new UsageService(db), new SecretStore(db, null));
+  orch.runOwnerDubaiDemo(ws.id);
+  const posted = business.listOpportunities(ws.id).find(o => o.kind === 'posted' && o.status === 'open');
+  const project = business.confirmWinAndCreateProject(ws.id, posted.id, 'owner');
+  assert.equal(project.isDemoFixture, true);
+  const receipt = { kind: 'receipt', amountCents: 22500, currency: 'USD', reference: 'Example' };
+  const entry = business.addFinanceEntry(ws.id, { ...receipt, projectId: project.id }, 'owner');
+  assert.equal(entry.isDemoFixture, true);
+  db.conn.prepare('UPDATE finance_entries SET is_demo_fixture=0 WHERE id=?').run(entry.id);
+  const summary = business.getFinanceSummaryByCurrency(ws.id);
+  assert.equal(summary.entries[0].isDemoFixture, true);
+  assert.deepEqual(summary.byCurrency, {});
+  for (const patch of [
+    { projectId: 'missing' }, { currency: '   ' }, { currency: 'USDx' },
+    { amountCents: 2 ** 54 }, { kind: 'unsupported' }, { reference: '  ' },
+  ]) assert.throws(() => business.addFinanceEntry(ws.id, { ...receipt, reference: 'Other', ...patch }, 'owner'));
+  assert.equal(business.getFinanceSummaryByCurrency(ws.id).entries.length, 1);
+});
+
+test('legacy invalid zones leave usage and scheduling available until the owner repairs preferences', t => {
+  const db = new DesktopDatabase(':memory:');
+  t.after(() => db.close());
+  const ws = db.ensureDefaultWorkspace();
+  db.conn.prepare("UPDATE workspaces SET timezone='Unknown/Legacy', schedule_timezone='Legacy/Invalid' WHERE id=?").run(ws.id);
+  const usage = new UsageService(db);
+  const business = new BusinessService(db);
+  assert.doesNotThrow(() => usage.getSummary({ workspaceId: ws.id, range: 'today' }));
+  assert.equal(business.getScheduleStatus(ws.id).timezone, 'UTC');
+  assert.equal(db.getWorkspace(ws.id).timezone, 'Unknown/Legacy');
+  assert.throws(() => db.updateWorkspace(ws.id, { timezone: 'Invalid/Zone' }));
+  db.updateWorkspace(ws.id, { timezone: 'Asia/Karachi' });
+  assert.equal(business.getScheduleStatus(ws.id).timezone, 'Asia/Karachi');
+});
+
+test('schedule labels reflect the selected time zone, never the host or a fixed offset', t => {
+  const db = new DesktopDatabase(':memory:');
+  t.after(() => db.close());
+  const ws = db.ensureDefaultWorkspace();
+  const business = new BusinessService(db);
+  db.updateWorkspace(ws.id, { scheduleEnabled: true, scheduleTime: '08:17', scheduleTimezone: 'America/Vancouver' });
+  const schedule = business.getScheduleStatus(ws.id, new Date('2026-12-27T08:30:00Z'));
+  assert.match(schedule.nextRunLabel, /2026-12-27 08:17 \(America\/Vancouver\)/);
+  assert.match(schedule.activeScheduler, /manual/i);
+  assert.throws(() => db.updateWorkspace(ws.id, { scheduleTime: '25:15' }));
 });
 
 test('Offline chat stays concise and non-hallucinating for new users (greeting, setup guide, and task workflow)', async () => {
@@ -544,4 +599,49 @@ test('Orchestrator security & defect guards: missing adapter fails closed, appro
   } finally {
     db.close();
   }
+});
+
+test('Temporary and saved threads stay separate and invalid sends do not leave orphan messages', async t => {
+  const db = new DesktopDatabase(':memory:');
+  t.after(() => db.close());
+  const ws = db.ensureDefaultWorkspace();
+  const service = new OrchestratorService(db, new BusinessService(db), new UsageService(db), new SecretStore(db, null));
+  const saved = service.createConversation(ws.id, { title: 'Saved' });
+  const temp = service.createConversation(ws.id, { temporary: true });
+  const msg = { workspaceId: ws.id, content: 'A fictional plan', connector: 'offline_fixture' };
+  await service.sendChatInstruction({ ...msg, conversationId: temp.id, temporary: true });
+  assert.equal(service.listConversations(ws.id).length, 1);
+  assert.equal(service.listMessages(ws.id, temp.id).length, 0);
+  assert.equal(service.listRuns(ws.id).length, 0);
+  await assert.rejects(service.sendChatInstruction({ ...msg, conversationId: saved.id, temporary: true }), /temporary/i);
+  await assert.rejects(service.sendChatInstruction({ ...msg, conversationId: temp.id }), /conversation/i);
+  await assert.rejects(service.sendChatInstruction({ ...msg, conversationId: saved.id, userModelId: 'removed' }), /disabled or removed/);
+  await assert.rejects(service.sendChatInstruction({ ...msg, conversationId: saved.id, content: '   ' }), /empty/i);
+  assert.equal(service.listMessages(ws.id, saved.id).length, 0);
+  await service.sendChatInstruction({ ...msg, conversationId: saved.id });
+  assert.deepEqual(service.listMessages(ws.id, saved.id).map(m => m.role), ['owner', 'assistant']);
+  assert.equal(service.listRuns(ws.id).length, 1);
+  service.deleteConversation(ws.id, saved.id);
+  await assert.rejects(service.sendChatInstruction({ ...msg, conversationId: saved.id }), /conversation/i);
+  assert.equal(db.conn.prepare('SELECT COUNT(*) AS n FROM messages').get().n, 0);
+});
+
+test('Chat title, attachments, history and run details apply the same secret redaction', async t => {
+  const db = new DesktopDatabase(':memory:');
+  t.after(() => db.close());
+  const ws = db.ensureDefaultWorkspace();
+  const service = new OrchestratorService(db, new BusinessService(db), new UsageService(db), new SecretStore(db, null));
+  const marker = ['sk', 'fictionalOnlyForTest'].join('-');
+  const conv = service.createConversation(ws.id, { title: 'Review ' + marker });
+  const reply = await service.sendChatInstruction({
+    workspaceId: ws.id, conversationId: conv.id, content: 'Summarize ' + marker,
+    attachments: [{ name:'example.txt', excerpt:'Synthetic text ' + marker }],
+  });
+  const syntheticRun = { ...reply.run, error:marker, steps:reply.run.steps.map(s=>({...s,output:marker})) };
+  service.saveRun(syntheticRun);
+  for (const data of [service.listConversations(ws.id), service.listMessages(ws.id,conv.id),
+    service.listRuns(ws.id), service.exportConversationMarkdown(ws.id,conv.id)]) {
+    assert.equal(JSON.stringify(data).includes(marker), false);
+  }
+  assert.match(service.listMessages(ws.id,conv.id)[0].attachments[0].excerpt, /Synthetic text .*REDACTED/);
 });

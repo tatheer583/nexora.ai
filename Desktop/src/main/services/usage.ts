@@ -86,9 +86,9 @@ export class UsageService {
    * Idempotently record a meter reading (deduped strictly by workspaceId + source + event_id).
    * Preserves UTC date boundary and Asia/Karachi local date separately.
    */
-  public recordReading(input: MeterReadingInput, timezone = 'Asia/Karachi'): { inserted: boolean } {
+  public recordReading(input: MeterReadingInput, timezone?: string): { inserted: boolean } {
     const utcDate = input.utcDate || toUtcDate(input.timestamp);
-    const localDate = input.localDate || toLocalDate(input.timestamp, timezone);
+    const localDate = input.localDate || toLocalDate(input.timestamp, timezone ?? this.db.getWorkspace(input.workspaceId)?.timezone);
     const res = this.db.conn
       .prepare(
         `INSERT OR IGNORE INTO meter_readings(
@@ -143,7 +143,7 @@ export class UsageService {
     return { inserted: Number(res.changes) > 0 };
   }
 
-  public recordBatch(events: MeterReadingInput[], timezone = 'Asia/Karachi'): { inserted: number; duplicates: number } {
+  public recordBatch(events: MeterReadingInput[], timezone?: string): { inserted: number; duplicates: number } {
     let inserted = 0;
     let duplicates = 0;
     this.db.transaction(() => {
@@ -184,18 +184,18 @@ export class UsageService {
       params.push(filters.executionHost);
     }
 
-    const tz = filters.timezone || 'Asia/Karachi';
-    const todayLocal = toLocalDate(new Date().toISOString(), tz);
-    if (filters.range === 'today') {
-      clauses.push("(scope = 'provider_total' OR local_date = ?)");
-      params.push(todayLocal);
-    } else if (filters.range === '7d' || filters.range === '30d') {
-      const days = filters.range === '7d' ? 7 : 30;
-      const since = new Date(Date.now() - days * 86400_000).toISOString();
-      clauses.push('timestamp >= ?');
-      params.push(since);
+    if (filters.range === 'today' || filters.range === '7d' || filters.range === '30d') {
+      // These are calendar days, including today. Provider reports represent
+      // an entire UTC day, while individual runs use the workspace's local day.
+      const now = new Date().toISOString();
+      const local = toLocalDate(now, filters.timezone ?? this.db.getWorkspace(filters.workspaceId)?.timezone);
+      const utc = toUtcDate(now);
+      const days = filters.range === 'today' ? 1 : filters.range === '7d' ? 7 : 30;
+      const start = (day: string) => new Date(Date.parse(day) - (days - 1) * 86400_000).toISOString().slice(0, 10);
+      clauses.push("((scope = 'provider_total' AND utc_date BETWEEN ? AND ?) OR (scope <> 'provider_total' AND local_date BETWEEN ? AND ?))");
+      params.push(start(utc), utc, start(local), local);
     } else if (filters.range === 'custom' && filters.fromDate && filters.toDate) {
-      clauses.push('local_date >= ? AND local_date <= ?');
+      clauses.push("(CASE WHEN scope = 'provider_total' THEN utc_date ELSE local_date END) BETWEEN ? AND ?");
       params.push(filters.fromDate, filters.toDate);
     }
 
@@ -252,7 +252,7 @@ export class UsageService {
     const prices = this.getPriceMap();
     const summary = reconcileUsageEvents(events, prices);
 
-    // Build daily trend strictly from Nexora runs (Asia/Karachi local date)
+    // Build daily trend strictly from Nexora runs using their recorded local dates.
     const byDate = new Map<string, number>();
     const seenReq = new Set<string>();
     for (const ev of events.filter((e) => e.scope === 'nexora_run' && (e.kind === 'final' || e.kind === 'billed_retry'))) {
@@ -444,7 +444,13 @@ export class UsageService {
       'actual_charge_usd',
       'timestamp',
     ];
-    const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const esc = (value: unknown) => {
+      // Quoting alone does not prevent spreadsheets interpreting imported
+      // model names, aliases or employee names as formulas.
+      const text = String(value ?? '');
+      const prefix = typeof value === 'string' && /^(?:[\t\r\n]|\s*[=+@-])/.test(text) ? "'" : '';
+      return `"${prefix}${text.replace(/"/g, '""')}"`;
+    };
     const lines = [header.join(',')];
     for (const r of rows) {
       lines.push(

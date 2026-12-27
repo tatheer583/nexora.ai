@@ -1,30 +1,9 @@
-import React, { Suspense, lazy, useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, Download, Menu, X } from 'lucide-react';
 import { FeaturesSection } from './components/CliAndFeatures';
 import { DownloadsSection, HeroSection } from './components/HeroAndDownloads';
-import { FALLBACK_MANIFEST, type ReleasesManifest } from './data/siteData';
-
-const WorkflowBundle = lazy(() =>
-  import('./components/InteractiveDemo').then((m) => ({
-    default: () => (
-      <>
-        <m.HowItWorksSection />
-        <m.InteractiveDemoSection />
-      </>
-    ),
-  })),
-);
-
-const DocsBundle = lazy(() =>
-  import('./components/DocsAndFooter').then((m) => ({
-    default: ({ manifest }: { manifest: ReleasesManifest }) => (
-      <>
-        <m.ResourcesHubSection manifest={manifest} />
-        <m.Footer manifest={manifest} />
-      </>
-    ),
-  })),
-);
+import { HowItWorksSection, InteractiveDemoSection } from './components/InteractiveDemo';
+import { ResourcesHubSection, Footer } from './components/DocsAndFooter';
 
 const PRIMARY_NAV = [
   { label: 'Product', href: '#features' },
@@ -34,24 +13,31 @@ const PRIMARY_NAV = [
 ];
 
 export const App: React.FC = () => {
-  const [manifest, setManifest] = useState<ReleasesManifest>(
-    typeof __INITIAL_RELEASES_MANIFEST__ !== 'undefined' ? __INITIAL_RELEASES_MANIFEST__ : FALLBACK_MANIFEST,
-  );
+  // Vite embeds public/releases.json alongside the UI. A stale CDN response must
+  // never replace these checksums or point an installer at another release.
+  const manifest = __INITIAL_RELEASES_MANIFEST__;
   const [mobileOpen, setMobileOpen] = useState(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    const url = `${import.meta.env.BASE_URL}releases.json`;
-    fetch(url)
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: ReleasesManifest | null) => {
-        if (data && data.latestVersion && data.desktop) {
-          setManifest(data);
-        }
-      })
-      .catch(() => {
-        // Keep embedded build-time manifest when offline
-      });
+    // The browser can resolve a fragment before the React tree is mounted.
+    // All landing-page sections mount together, including the guides and demo.
+    const id = window.location.hash.slice(1);
+    if (!id) return;
+    const frame = requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView());
+    return () => cancelAnimationFrame(frame);
   }, []);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setMobileOpen(false);
+      menuButton.current?.focus();
+    };
+    window.addEventListener('keydown', dismiss);
+    return () => window.removeEventListener('keydown', dismiss);
+  }, [mobileOpen]);
 
   return (
     <div className="min-h-screen bg-[#09090b] text-zinc-100">
@@ -65,7 +51,7 @@ export const App: React.FC = () => {
       {/* Friendly, uncluttered sticky header */}
       <header className="fixed top-0 inset-x-0 z-50 bg-[#09090b]/85 backdrop-blur-xl border-b border-white/[0.08]">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-15 flex items-center justify-between gap-3">
-          <a href="#home" className="flex items-center gap-2.5 font-semibold text-white tracking-tight text-sm shrink-0">
+          <a onClick={() => setMobileOpen(false)} href="#home" className="flex items-center gap-2.5 font-semibold text-white tracking-tight text-sm shrink-0">
             <span className="w-7 h-7 rounded-lg bg-white text-black font-extrabold inline-flex items-center justify-center text-sm shadow-sm">
               N
             </span>
@@ -104,6 +90,7 @@ export const App: React.FC = () => {
 
           <div className="flex md:hidden items-center gap-2">
             <a
+              onClick={() => setMobileOpen(false)}
               href="#downloads"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-black"
             >
@@ -113,6 +100,7 @@ export const App: React.FC = () => {
             <button
               type="button"
               onClick={() => setMobileOpen((v) => !v)}
+              ref={menuButton}
               aria-label="Toggle navigation menu"
               aria-expanded={mobileOpen}
               aria-controls="mobile-nav-drawer"
@@ -176,14 +164,12 @@ export const App: React.FC = () => {
       <main id="main-content">
         <HeroSection manifest={manifest} />
         <FeaturesSection />
-        <Suspense fallback={<div className="py-12 text-center text-xs text-zinc-500">Loading walkthrough…</div>}>
-          <WorkflowBundle />
-        </Suspense>
+        <HowItWorksSection />
+        <InteractiveDemoSection />
         <DownloadsSection manifest={manifest} />
-        <Suspense fallback={<div className="py-12 text-center text-xs text-zinc-500">Loading help center…</div>}>
-          <DocsBundle manifest={manifest} />
-        </Suspense>
+        <ResourcesHubSection manifest={manifest} />
       </main>
+      <Footer manifest={manifest} />
     </div>
   );
 };
