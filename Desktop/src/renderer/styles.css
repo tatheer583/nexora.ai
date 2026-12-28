@@ -613,7 +613,7 @@ tr:hover td { background: rgba(255, 255, 255, 0.025); }
   gap: 8px;
   transition: border-color 120ms ease;
 }
-.composer-box:focus-within { border-color: var(--accent); }
+.composer-box:focus-within { border-color: var(--tint); }
 .composer-textarea {
   width: 100%;
   border: none;
@@ -626,6 +626,8 @@ tr:hover td { background: rgba(255, 255, 255, 0.025); }
   font-size: 14px;
   line-height: 1.5;
 }
+.send-message { padding: 7px 14px; align-self: flex-end; }
+.chat-main .btn:disabled { cursor: not-allowed; }
 .composer-textarea::placeholder { color: var(--subtle); }
 .composer-bar {
   display: flex;
@@ -634,7 +636,10 @@ tr:hover td { background: rgba(255, 255, 255, 0.025); }
   gap: 8px;
   flex-wrap: wrap;
 }
+.composer-bar .select-compact { max-width: min(220px, 32cqi); }
 .composer-controls {
+  min-width: 0;
+  flex: 1;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -724,7 +729,6 @@ tr:hover td { background: rgba(255, 255, 255, 0.025); }
 .sidebar-collapsed .brand-row { justify-content: center; padding-inline: 0; }
 .sidebar-collapsed .brand-mark { display: none; }
 .sidebar-collapsed .nav-btn { justify-content: center; padding-inline: 0; }
-
 .workspace-caption {
   border-top: 1px solid var(--border);
   margin-top: auto;

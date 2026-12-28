@@ -66,6 +66,10 @@ export const App: React.FC = () => {
   const [colabEnv, setColabEnv] = useState<ColabEnvironmentStatus | null>(null);
   const [connectionsInitialTab, setConnectionsInitialTab] = useState<'models' | 'colab'>('models');
   const [colabDraftPrompt, setColabDraftPrompt] = useState('');
+  // A deliberate chat-to-JSON handoff belongs to a single visit.
+  useEffect(() => {
+    if (nav !== 'connections') setColabDraftPrompt('');
+  }, [nav]);
   const [conversations, setConversations] = useState<ChatConversation[]>([]);
   const [activeChat, setActiveChat] = useState<{ id: string | null; temporary: boolean }>({ id: null, temporary: false });
   const activeConvId = activeChat.id;

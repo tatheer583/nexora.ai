@@ -448,7 +448,8 @@ export const ChatView: React.FC<{
             <textarea
               ref={composerRef}
               className="composer-textarea"
-              placeholder="Message Nexora... (Enter to send · Ctrl+K to focus)"
+              aria-label="Message Nexora"
+              placeholder={selectedModel ? "Message your local model…" : "Describe what you need to draft…"}
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => {
@@ -511,21 +512,22 @@ export const ChatView: React.FC<{
                       }
                     }}
                   >
-                    📎 Attach
+                    <WorkspaceIcon name="attach" size={14} /> Attach
                   </button>
                 )}
                 <button
                   type="button"
                   className="btn btn-sm"
                   style={{ padding: '4px 9px' }}
-                  title="Send heavy GPU/ML/data work to Google Colab"
+                  title={temporaryMode ? 'Temporary drafts stay in this chat' : 'Open your text in a local JSON job draft. Nothing is uploaded.'}
+                  disabled={temporaryMode || !input.trim()}
                   onClick={() => onSendToColab(input.trim())}
                 >
-                  ☁ Heavy Task → Colab
+                  <WorkspaceIcon name="colab" size={14} /> Draft JSON
                 </button>
               </div>
-              <button className="btn btn-primary btn-sm" type="submit" disabled={sending || !input.trim()} style={{ minWidth: 82 }}>
-                {sending ? 'Sending...' : 'Send ↑'}
+              <button className="btn btn-primary btn-sm send-message" type="submit" disabled={sending || !input.trim()}>
+                {sending ? 'Sending…' : <>Send <WorkspaceIcon name="send" size={15} /></>}
               </button>
             </div>
           </div>
