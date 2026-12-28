@@ -51,6 +51,28 @@ test('Owner Dubai Restaurant Demo: 1 eligible project, 1 separate prospect, 1 pe
   }
 });
 
+test('invalid proposal edits leave an approved version and its audit history intact', () => {
+  const db = new DesktopDatabase(':memory:');
+  try {
+    const ws = db.ensureDefaultWorkspace();
+    const business = new BusinessService(db);
+    const orch = new OrchestratorService(db, business, new UsageService(db), new SecretStore(db, null));
+    orch.runOwnerDubaiDemo(ws.id);
+    const prop = business.listProposals(ws.id)[0];
+    const approved = business.decideProposal(ws.id, prop.id, prop.version, 'approved', 'owner');
+    const history = business.listApprovalAudit(ws.id);
+    for (const patch of [null, {}, [], { body: '  ' }, { body: 40 }, { scopeSummary: null },
+      ...[-1, NaN, Infinity, '20', null].map(estimatedPriceUsd => ({ estimatedPriceUsd }))]) {
+      assert.throws(() => business.editProposal(ws.id, prop.id, patch));
+    }
+    assert.deepEqual(business.listProposals(ws.id)[0], approved);
+    assert.deepEqual(business.listApprovalAudit(ws.id), history);
+    assert.equal(business.editProposal(ws.id, prop.id, { estimatedPriceUsd: 0 }).estimatedPriceUsd, 0);
+  } finally {
+    db.close();
+  }
+});
+
 test('Proposal approval requires owner, binds to immutable version, and editing invalidates prior approval', () => {
   const db = new DesktopDatabase(':memory:');
   const ws = db.ensureDefaultWorkspace();

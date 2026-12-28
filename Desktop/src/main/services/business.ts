@@ -801,6 +801,19 @@ export class BusinessService {
       .prepare('SELECT * FROM proposals WHERE id = ? AND workspace_id = ?')
       .get(proposalId, workspaceId);
     if (!row) throw new Error(`Proposal not found: ${proposalId}`);
+    if (!patch || typeof patch !== 'object' || Array.isArray(patch)
+        || (patch.body === undefined && patch.estimatedPriceUsd === undefined && patch.scopeSummary === undefined)) {
+      throw new Error('A proposal edit needs text, scope or a price.');
+    }
+    if (patch.body !== undefined && (typeof patch.body !== 'string' || !patch.body.trim())) {
+      throw new Error('Enter proposal text before saving.');
+    }
+    if (patch.scopeSummary !== undefined && typeof patch.scopeSummary !== 'string') {
+      throw new Error('Proposal scope must be text.');
+    }
+    if (patch.estimatedPriceUsd !== undefined && (!Number.isFinite(patch.estimatedPriceUsd) || patch.estimatedPriceUsd < 0)) {
+      throw new Error('Enter a valid non-negative price.');
+    }
     const cur = this.mapProposal(row);
     const wasApproved = cur.status === 'approved_manual_only' || cur.approvedVersion !== null;
     const nextVersion = cur.version + 1;

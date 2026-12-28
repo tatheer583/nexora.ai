@@ -1037,7 +1037,9 @@ export const ApprovalsView: React.FC<{
     }
   }, [active?.id, active?.version]);
 
-  const dirty = Boolean(active && (editBody !== active.body || Number(editPrice) !== active.estimatedPriceUsd));
+  const invalidPrice = !editPrice.trim() || !Number.isFinite(Number(editPrice)) || Number(editPrice) < 0;
+  const invalidDraft = invalidPrice || !editBody.trim();
+  const dirty = Boolean(active && (invalidPrice || editBody !== active.body || Number(editPrice) !== active.estimatedPriceUsd));
   const isApprovedCurrent = Boolean(active && active.status === 'approved_manual_only' && active.approvedVersion === active.version);
 
   return (
@@ -1089,23 +1091,26 @@ export const ApprovalsView: React.FC<{
                 <span className={`pill ${statusPillClass(active.status)}`}>{active.status}</span>
               </div>
               <div className="field">
-                <label>Estimated Price (USD)</label>
-                <input className="input" type="number" value={editPrice} onChange={(e) => setEditPrice(e.target.value)} />
+                <label htmlFor="proposal-price">Estimated Price (USD)</label>
+                <input id="proposal-price" className="input" type="number" min={0} step="any" aria-invalid={invalidPrice} value={editPrice} onChange={(e) => setEditPrice(e.target.value)} />
               </div>
               <div className="field">
-                <label>Proposal Text</label>
-                <textarea className="textarea" style={{ minHeight: 220, fontFamily: 'var(--font-mono)', fontSize: 12 }} value={editBody} onChange={(e) => setEditBody(e.target.value)} />
+                <label htmlFor="proposal-text">Proposal Text</label>
+                <textarea id="proposal-text" aria-invalid={!editBody.trim()} className="textarea" style={{ minHeight: 220, fontFamily: 'var(--font-mono)', fontSize: 12 }} value={editBody} onChange={(e) => setEditBody(e.target.value)} />
               </div>
               <div className="field">
+                {invalidDraft && <div role="alert" className="banner banner-warn">
+                  {invalidPrice ? 'Enter a price of zero or more.' : 'Enter proposal text before saving.'}
+                </div>}
                 <label>Note (optional)</label>
                 <input className="input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Approval note..." />
               </div>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <button
                   className="btn"
-                  disabled={!dirty}
+                  disabled={!dirty || invalidDraft}
                   onClick={async () => {
-                    await onEditProposal(active.id, { body: editBody, estimatedPriceUsd: Number(editPrice) || 0 });
+                    await onEditProposal(active.id, { body: editBody, estimatedPriceUsd: Number(editPrice) });
                     setStatusMsg(`Saved v${active.version + 1}.`);
                   }}
                 >
@@ -1113,7 +1118,7 @@ export const ApprovalsView: React.FC<{
                 </button>
                 <button
                   className="btn btn-primary"
-                  disabled={dirty}
+                  disabled={dirty || invalidDraft}
                   onClick={async () => {
                     await onDecide(active.id, active.version, 'approved', note);
                     setStatusMsg(`Approved v${active.version} for manual copy.`);
