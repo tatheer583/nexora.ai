@@ -1,9 +1,7 @@
-import { COLAB_COMMAND, COLAB_SOURCE } from '../../shared/colabPin';
 import React, { useEffect, useState } from 'react';
 import { formatUsdExact, isValidTimeZone, type UsageSummaryReport } from '../../shared/accounting';
 import {
   ALL_TOOLS,
-  type ColabEnvironmentStatus,
   type ConnectionChecks,
   type ConnectorId,
   type EmployeeProfile,
@@ -429,7 +427,6 @@ export const UsageView: React.FC<{
 interface ProviderTemplate {
   id: string;
   title: string;
-  subtitle: string;
   connector: ConnectorId;
   authMode: UserModelAuthMode;
   defaultLabel: string;
@@ -437,8 +434,6 @@ interface ProviderTemplate {
   suggestedModels: string[];
   defaultBaseUrl: string;
   needsBaseUrl: boolean;
-  needsApiKey: boolean;
-  supportsCliLogin: boolean;
   docsUrl: string;
 }
 
@@ -446,7 +441,6 @@ const PROVIDER_TEMPLATES: ProviderTemplate[] = [
   {
     id: 'claude_code',
     title: 'Claude Code',
-    subtitle: 'Native Claude Code CLI',
     connector: 'claude_code',
     authMode: 'cli_login',
     defaultLabel: 'Claude Code',
@@ -454,14 +448,11 @@ const PROVIDER_TEMPLATES: ProviderTemplate[] = [
     suggestedModels: ['default', 'sonnet', 'opus', 'haiku'],
     defaultBaseUrl: '',
     needsBaseUrl: false,
-    needsApiKey: false,
-    supportsCliLogin: true,
     docsUrl: 'https://docs.anthropic.com/en/docs/claude-code',
   },
   {
     id: 'codex_cli',
     title: 'OpenAI Codex',
-    subtitle: 'Sign in with ChatGPT or API key',
     connector: 'codex_cli',
     authMode: 'cli_login',
     defaultLabel: 'OpenAI Codex',
@@ -469,14 +460,11 @@ const PROVIDER_TEMPLATES: ProviderTemplate[] = [
     suggestedModels: ['default'],
     defaultBaseUrl: '',
     needsBaseUrl: false,
-    needsApiKey: false,
-    supportsCliLogin: true,
     docsUrl: 'https://github.com/openai/codex',
   },
   {
     id: 'gemini_api',
     title: 'Google Gemini',
-    subtitle: 'Gemini API key',
     connector: 'gemini_api',
     authMode: 'api_key',
     defaultLabel: 'Gemini Flash',
@@ -484,14 +472,11 @@ const PROVIDER_TEMPLATES: ProviderTemplate[] = [
     suggestedModels: ['gemini-2.5-flash', 'gemini-2.5-pro'],
     defaultBaseUrl: '',
     needsBaseUrl: false,
-    needsApiKey: true,
-    supportsCliLogin: false,
     docsUrl: 'https://aistudio.google.com/apikey',
   },
   {
     id: 'openai_api',
     title: 'OpenAI API',
-    subtitle: 'GPT & o-series API key',
     connector: 'openai_api',
     authMode: 'api_key',
     defaultLabel: 'OpenAI GPT',
@@ -499,14 +484,11 @@ const PROVIDER_TEMPLATES: ProviderTemplate[] = [
     suggestedModels: ['gpt-4.1-mini', 'gpt-4.1', 'o4-mini'],
     defaultBaseUrl: '',
     needsBaseUrl: false,
-    needsApiKey: true,
-    supportsCliLogin: false,
     docsUrl: 'https://platform.openai.com/api-keys',
   },
   {
     id: 'anthropic_api',
     title: 'Anthropic API',
-    subtitle: 'Direct Claude API key',
     connector: 'anthropic_api',
     authMode: 'api_key',
     defaultLabel: 'Claude API',
@@ -514,14 +496,11 @@ const PROVIDER_TEMPLATES: ProviderTemplate[] = [
     suggestedModels: ['claude-3-5-haiku-latest', 'claude-sonnet-4-5'],
     defaultBaseUrl: '',
     needsBaseUrl: false,
-    needsApiKey: true,
-    supportsCliLogin: false,
     docsUrl: 'https://console.anthropic.com/',
   },
   {
     id: 'openrouter',
     title: 'OpenRouter',
-    subtitle: 'Access depends on provider and model',
     connector: 'openai_compatible',
     authMode: 'api_key',
     defaultLabel: 'OpenRouter',
@@ -529,14 +508,11 @@ const PROVIDER_TEMPLATES: ProviderTemplate[] = [
     suggestedModels: ['deepseek/deepseek-r1', 'anthropic/claude-sonnet-4', 'google/gemini-2.5-flash', 'meta-llama/llama-3.3-70b-instruct'],
     defaultBaseUrl: 'https://openrouter.ai/api/v1',
     needsBaseUrl: true,
-    needsApiKey: true,
-    supportsCliLogin: false,
     docsUrl: 'https://openrouter.ai/keys',
   },
   {
     id: 'groq',
     title: 'Groq',
-    subtitle: 'Ultra-fast Llama / Qwen',
     connector: 'openai_compatible',
     authMode: 'api_key',
     defaultLabel: 'Groq Fast',
@@ -544,14 +520,11 @@ const PROVIDER_TEMPLATES: ProviderTemplate[] = [
     suggestedModels: ['llama-3.3-70b-versatile', 'qwen-qwq-32b'],
     defaultBaseUrl: 'https://api.groq.com/openai/v1',
     needsBaseUrl: true,
-    needsApiKey: true,
-    supportsCliLogin: false,
     docsUrl: 'https://console.groq.com/keys',
   },
   {
     id: 'deepseek',
     title: 'DeepSeek',
-    subtitle: 'DeepSeek Chat & Reasoner',
     connector: 'openai_compatible',
     authMode: 'api_key',
     defaultLabel: 'DeepSeek',
@@ -559,14 +532,11 @@ const PROVIDER_TEMPLATES: ProviderTemplate[] = [
     suggestedModels: ['deepseek-chat', 'deepseek-reasoner'],
     defaultBaseUrl: 'https://api.deepseek.com/v1',
     needsBaseUrl: true,
-    needsApiKey: true,
-    supportsCliLogin: false,
     docsUrl: 'https://platform.deepseek.com/',
   },
   {
     id: 'local_ollama',
     title: 'Local Ollama',
-    subtitle: 'Free local models (no key)',
     connector: 'local_ollama',
     authMode: 'local',
     defaultLabel: 'Local Ollama',
@@ -574,14 +544,11 @@ const PROVIDER_TEMPLATES: ProviderTemplate[] = [
     suggestedModels: ['qwen2.5:7b', 'llama3.2:latest', 'deepseek-r1:8b'],
     defaultBaseUrl: 'http://127.0.0.1:11434',
     needsBaseUrl: true,
-    needsApiKey: false,
-    supportsCliLogin: false,
     docsUrl: 'https://ollama.com/download',
   },
   {
     id: 't3',
     title: 'T3 Code MCP',
-    subtitle: 'Outside-agent MCP host',
     connector: 't3',
     authMode: 'mcp',
     defaultLabel: 'T3 Code',
@@ -589,14 +556,11 @@ const PROVIDER_TEMPLATES: ProviderTemplate[] = [
     suggestedModels: ['gemini-4-neon', 'claude-sonnet-4-5'],
     defaultBaseUrl: 'http://127.0.0.1:3773/mcp',
     needsBaseUrl: true,
-    needsApiKey: true,
-    supportsCliLogin: false,
     docsUrl: 'https://t3.codes/',
   },
   {
     id: 'antigravity',
     title: 'Antigravity',
-    subtitle: 'Local agy ACP CLI',
     connector: 'antigravity',
     authMode: 'cli_login',
     defaultLabel: 'Antigravity',
@@ -604,14 +568,11 @@ const PROVIDER_TEMPLATES: ProviderTemplate[] = [
     suggestedModels: ['gemini-4-neon'],
     defaultBaseUrl: '',
     needsBaseUrl: false,
-    needsApiKey: false,
-    supportsCliLogin: false,
     docsUrl: 'https://antigravity.google/docs/cli/acp/',
   },
   {
     id: 'custom_openai',
     title: 'Custom Endpoint',
-    subtitle: 'Any OpenAI-compatible URL',
     connector: 'openai_compatible',
     authMode: 'api_key',
     defaultLabel: 'Custom AI',
@@ -619,17 +580,13 @@ const PROVIDER_TEMPLATES: ProviderTemplate[] = [
     suggestedModels: [],
     defaultBaseUrl: 'https://',
     needsBaseUrl: true,
-    needsApiKey: true,
-    supportsCliLogin: false,
     docsUrl: 'https://openrouter.ai/docs',
   },
 ];
 
 export const ConnectionsView: React.FC<{
   workspace: WorkspaceRecord;
-  connections: Record<ConnectorId, ConnectionChecks>;
   userModels: UserModelProfile[];
-  colabEnv: ColabEnvironmentStatus | null;
   colabJobs: Array<{ jobId: string; title: string; status: string; runtimePreference: string; createdAt: string; importedAt: string | null }>;
   osEncryptionAvailable: boolean;
   initialTab?: 'models' | 'colab';
@@ -642,7 +599,6 @@ export const ConnectionsView: React.FC<{
     modelId: string;
     baseUrl?: string;
     authMode?: UserModelAuthMode;
-    apiKey?: string;
     enabled?: boolean;
     isDefault?: boolean;
     notes?: string;
@@ -650,24 +606,13 @@ export const ConnectionsView: React.FC<{
   onToggleModel: (id: string, enabled: boolean) => Promise<void>;
   onRemoveModel: (id: string) => Promise<void>;
   onTestModel: (id: string) => Promise<ConnectionChecks>;
-  onSignInCli: (connector: ConnectorId) => Promise<{ launched: boolean; commandLine: string; message: string }>;
-  onSignOutCli: (connector: ConnectorId) => Promise<{ ok: boolean; message: string }>;
   onUpdateWorkspace: (patch: Partial<WorkspaceRecord>) => Promise<void>;
-  onConnectColabMcp: (customCmd?: string) => Promise<ColabEnvironmentStatus>;
-  onDisconnectColabMcp: () => Promise<ColabEnvironmentStatus>;
-  onCopyColabMcpConfig: () => Promise<void>;
-  onCallColabTool?: (toolName: string, args: Record<string, unknown>) => Promise<unknown>;
-  onSaveConnection: (connector: ConnectorId, cfg: Record<string, string>) => Promise<void>;
-  onTestConnection: (connector: ConnectorId) => Promise<void>;
-  onDisconnect: (connector: ConnectorId) => Promise<void>;
   onExportColabJob: (title: string, objective: string, runtime: 'cpu' | 't4' | 'l4') => Promise<string>;
   onImportColabResult: (rawJson: string) => Promise<{ accepted: boolean; reason: string }>;
   onOpenExternal: (url: string) => void;
 }> = ({
   workspace,
-  connections,
   userModels,
-  colabEnv,
   colabJobs,
   osEncryptionAvailable,
   initialTab = 'models',
@@ -677,13 +622,7 @@ export const ConnectionsView: React.FC<{
   onToggleModel,
   onRemoveModel,
   onTestModel,
-  onSignInCli,
-  onSignOutCli,
   onUpdateWorkspace,
-  onConnectColabMcp,
-  onDisconnectColabMcp,
-  onCopyColabMcpConfig,
-  onCallColabTool,
   onExportColabJob,
   onImportColabResult,
   onOpenExternal,
@@ -693,52 +632,33 @@ export const ConnectionsView: React.FC<{
   const [selectedTplId, setSelectedTplId] = useState<string>('local_ollama');
   const tpl = PROVIDER_TEMPLATES.find((t) => t.id === selectedTplId) || PROVIDER_TEMPLATES[0];
   const isSelectedHeld = tpl.connector !== 'local_ollama';
-  const colabMcpHeld = Boolean(colabEnv?.lastError && /HOLD/i.test(colabEnv.lastError));
 
   const [label, setLabel] = useState(tpl.defaultLabel);
-  const [modelId, setModelId] = useState(tpl.defaultModel);
+  const [modelId, setModelId] = useState('');
   const [baseUrl, setBaseUrl] = useState(tpl.defaultBaseUrl);
-  const [apiKey, setApiKey] = useState('');
   const [makeDefault, setMakeDefault] = useState(true);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState('');
 
-  // OAuth completes in another window. Recheck on return without polling.
-  useEffect(() => {
-    const refresh = () => { void onRefresh().catch(() => setFeedback('Could not refresh sign-in. Try Refresh Status.')); };
-    window.addEventListener('focus', refresh);
-    return () => window.removeEventListener('focus', refresh);
-  }, [onRefresh]);
-
-  // Google Colab Heavy-Task Hub state
+  // Local file exchange only. A new visit must not reuse a previous chat's text.
   const [colabEmail, setColabEmail] = useState(workspace.colabAccountEmail || '');
   const [colabDefaultRuntime, setColabDefaultRuntime] = useState<'cpu' | 't4' | 'l4'>(workspace.colabDefaultRuntime || 'cpu');
-  const [colabMcpCmd, setColabMcpCmd] = useState(['', 'colab-mcp', 'uvx ' + COLAB_SOURCE].includes(workspace.colabMcpCommand || '') ? COLAB_COMMAND : workspace.colabMcpCommand!);
-  const [colabTitle, setColabTitle] = useState('Heavy GPU / Research Batch');
-  const [colabObj, setColabObj] = useState(
-    initialColabObjective || 'Run scoped heavy ML inference or data processing on Google Colab without private credentials.',
-  );
-  const [colabRuntime, setColabRuntime] = useState<'cpu' | 't4' | 'l4'>(workspace.colabDefaultRuntime || 't4');
+  const [colabTitle, setColabTitle] = useState('');
+  const [colabObj, setColabObj] = useState(initialColabObjective);
+  const [colabRuntime, setColabRuntime] = useState<'cpu' | 't4' | 'l4'>(workspace.colabDefaultRuntime || 'cpu');
+  const [exportingJob, setExportingJob] = useState(false);
   const [colabResultText, setColabResultText] = useState('');
   const [importingJob, setImportingJob] = useState(false);
-  const [selectedColabTool, setSelectedColabTool] = useState('');
-  const [colabToolArgs, setColabToolArgs] = useState('{}');
-  const [colabToolOutput, setColabToolOutput] = useState('');
 
   useEffect(() => {
     setActiveTab(initialTab);
   }, [initialTab]);
 
-  useEffect(() => {
-    if (initialColabObjective) setColabObj(initialColabObjective);
-  }, [initialColabObjective]);
-
   const pickTemplate = (next: ProviderTemplate) => {
     setSelectedTplId(next.id);
     setLabel(next.defaultLabel);
-    setModelId(next.defaultModel);
+    setModelId(next.connector === 'local_ollama' ? '' : next.defaultModel);
     setBaseUrl(next.defaultBaseUrl);
-    setApiKey('');
   };
 
   const handleAddModel = async () => {
@@ -752,11 +672,9 @@ export const ConnectionsView: React.FC<{
         modelId: modelId.trim(),
         baseUrl: tpl.needsBaseUrl ? baseUrl.trim() : '',
         authMode: tpl.authMode,
-        apiKey: apiKey.trim() || undefined,
         enabled: true,
         isDefault: makeDefault && !isSelectedHeld,
       });
-      setApiKey('');
       setFeedback(isSelectedHeld
         ? 'Saved the local profile. Provider sign-in and execution remain on HOLD.'
         : 'Saved the local profile. Use Test to check your loopback server.');
@@ -767,7 +685,6 @@ export const ConnectionsView: React.FC<{
     }
   };
 
-  const liveCliCheck = connections[tpl.connector];
 
   return (
     <div>
@@ -789,9 +706,9 @@ export const ConnectionsView: React.FC<{
             className={`btn btn-sm ${activeTab === 'colab' ? 'btn-primary' : ''}`}
             onClick={() => setActiveTab('colab')}
           >
-            ☁ Google Colab {colabEnv?.mcpConnected ? '● Live' : '(Heavy Tasks)'}
+            Colab JSON
           </button>
-          <button className="btn btn-sm" onClick={() => void onRefresh()}>
+          <button className="btn btn-sm" onClick={() => void onRefresh().catch(() => setFeedback('Could not refresh the saved profiles.'))}>
             ↻ Refresh
           </button>
         </div>
@@ -801,80 +718,53 @@ export const ConnectionsView: React.FC<{
 
       {activeTab === 'models' && (
         <>
-          {/* Section 1: Add Any AI Provider / Model Freely */}
           <div className="card">
             <div className="card-header">
               <div>
-                <h3 className="card-title">Add Provider or Model</h3>
-                <div className="muted">Testing contacts the provider. A task can send your prompt, workspace context and recent messages. Check access and billing first.</div>
+                <h3 className="card-title">{isSelectedHeld ? 'Save profile details' : 'Add a local model'}</h3>
+                <p className="muted" style={{ margin: '4px 0 0' }}>
+                  {isSelectedHeld ? 'Save a name and model ID for reference. No API key is needed.'
+                    : 'Enter an installed Ollama model, then use Test. A saved profile does not prove the model is running.'}
+                </p>
               </div>
               <button className="btn btn-sm" onClick={() => onOpenExternal(tpl.docsUrl)}>
                 Official Setup ↗
               </button>
             </div>
 
-            <div className="preset-row">
-              {PROVIDER_TEMPLATES.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  className={`preset-chip ${selectedTplId === t.id ? 'active' : ''}`}
-                  onClick={() => pickTemplate(t)}
-                >
-                  {t.title}{t.connector !== 'local_ollama' ? ' (HOLD)' : ''}
-                </button>
-              ))}
+            <div className="field">
+              <label htmlFor="provider-type">Provider</label>
+              <select className="select" id="provider-type" value={selectedTplId}
+                onChange={event => {
+                  const next = PROVIDER_TEMPLATES.find(item => item.id === event.target.value);
+                  if (next) {
+                    setFeedback('');
+                    pickTemplate(next);
+                  }
+                }}>
+                {PROVIDER_TEMPLATES.map(t => (
+                  <option key={t.id} value={t.id}>{t.title}{t.connector !== 'local_ollama' ? ' (HOLD)' : ''}</option>
+                ))}
+              </select>
             </div>
-
-            {isSelectedHeld && (
-              <div className="banner banner-warn" style={{ marginBottom: 14 }}>
-                <span><strong>On HOLD in Community Preview:</strong> {tpl.title} execution and sign-in are disabled fail-closed in this build pending provider compliance review. Choose <strong>Local Ollama</strong> for loopback inference or <strong>Offline Mode</strong>.</span>
+            {isSelectedHeld ? (
+              <div className="banner banner-warn">
+                <span><strong>On HOLD in Community Preview.</strong> {tpl.title} cannot sign in or run here. Choose Local Ollama or work offline.</span>
               </div>
-            )}
-
-            {tpl.supportsCliLogin && !isSelectedHeld && (
-              <div className="banner" style={{ marginBottom: 14 }}>
-                <div>
-                  <strong>{tpl.title} CLI Status:</strong>{' '}
-                  <span className={`pill ${statusPillClass(liveCliCheck?.status || 'missing')}`} style={{ marginInlineStart: 6 }}>
-                    {liveCliCheck?.ready ? 'Signed In & Ready' : liveCliCheck?.installed ? 'Installed · Sign-In Needed' : 'Not Installed'}
-                  </span>
-                  <div className="muted" style={{ marginTop: 4 }}>{liveCliCheck?.detail}</div>
-                </div>
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    onClick={async () => {
-                      const res = await onSignInCli(tpl.connector);
-                      setFeedback(res.message);
-                    }}
-                  >
-                    Open CLI sign-in
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    onClick={async () => {
-                      const res = await onSignOutCli(tpl.connector);
-                      setFeedback(res.message);
-                      await onRefresh();
-                    }}
-                  >
-                    Sign Out
-                  </button>
-                </div>
+            ) : (
+              <div className="banner">
+                <span>Only local addresses are supported. Run Ollama with <code>OLLAMA_NO_CLOUD=1</code>. Tasks may use recent messages and workspace context. Local runtime behavior is uncertified.</span>
               </div>
             )}
 
             <div className="grid-2">
               <div className="field">
-                <label>Display Name</label>
-                <input className="input" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="e.g. Claude Code (Work)" />
+                <label htmlFor="profile-name">Display name</label>
+                <input id="profile-name" className="input" value={label} onChange={(e) => setLabel(e.target.value)} placeholder={tpl.defaultLabel} />
               </div>
               <div className="field">
-                <label>Model ID (choose preset or type any model)</label>
-                <input className="input mono" value={modelId} onChange={(e) => setModelId(e.target.value)} placeholder="e.g. claude-sonnet-4-5" />
+                <label htmlFor="profile-model">Model ID</label>
+                <input id="profile-model" className="input mono" value={modelId} onChange={(e) => setModelId(e.target.value)} placeholder={tpl.defaultModel} />
               </div>
             </div>
 
@@ -894,20 +784,10 @@ export const ConnectionsView: React.FC<{
               </div>
             )}
 
-            {(tpl.needsBaseUrl || tpl.needsApiKey) && (
-              <div className="grid-2">
-                {tpl.needsBaseUrl && (
-                  <div className="field">
-                    <label>Base URL (HTTPS or localhost)</label>
-                    <input className="input mono" value={baseUrl} onChange={(e) => { setApiKey(''); setBaseUrl(e.target.value); }} placeholder="https://openrouter.ai/api/v1" />
-                  </div>
-                )}
-                {tpl.needsApiKey && (
-                  <div className="field">
-                    <label>API key ({osEncryptionAvailable ? 'OS protection available' : 'session only'})</label>
-                    <input className="input" type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="Key for this endpoint only" />
-                  </div>
-                )}
+            {tpl.needsBaseUrl && (
+              <div className="field">
+                <label htmlFor="profile-server">{isSelectedHeld ? 'Base URL (no credentials)' : 'Local server address'}</label>
+                <input id="profile-server" className="input mono" value={baseUrl} onChange={e => setBaseUrl(e.target.value)} placeholder={tpl.defaultBaseUrl} />
               </div>
             )}
 
@@ -917,26 +797,24 @@ export const ConnectionsView: React.FC<{
                 <span>Set as default model in Chat</span>
               </label>
               <button className="btn btn-primary" disabled={busy || !modelId.trim()} onClick={() => void handleAddModel()}>
-                + Add Model to Workspace
+                {isSelectedHeld ? 'Save profile only' : 'Add model'}
               </button>
             </div>
           </div>
 
-          {/* Section 2: User's Added Models (Enable / Test / Sign In / Remove Freely) */}
           <div className="card">
             <div className="card-header">
-              <h3 className="card-title">Your Added Models ({userModels.length})</h3>
-              <span className="muted">Toggle on/off or remove anytime — removing wipes its stored key.</span>
+              <h3 className="card-title">Saved profiles ({userModels.length})</h3>
+              <span className="muted">Removing a profile does not revoke remote access.</span>
             </div>
 
             {userModels.length === 0 ? (
               <p className="muted" style={{ margin: 0 }}>
-                No models added yet. Pick any provider above (Claude Code, OpenAI Codex, Gemini, OpenRouter, Ollama, or custom) and click <strong>+ Add Model</strong>.
+                No profiles yet. Offline templates are available without a model.
               </p>
             ) : (
               <div className="grid-2">
                 {userModels.map((m) => {
-                  const connState = connections[m.connector];
                   const isCli = m.connector === 'claude_code' || m.connector === 'codex_cli';
                   return (
                     <div key={m.id} className="stat-card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -964,8 +842,8 @@ export const ConnectionsView: React.FC<{
                         </div>
                         <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
                           {m.isDefault && m.enabled && m.connector === 'local_ollama' && <span className="pill pill-info">Default</span>}
-                          <span className={`pill ${m.enabled ? 'pill-ok' : 'pill-warn'}`}>
-                            {m.enabled ? 'Enabled' : 'Disabled'}
+                          <span className={m.connector === 'local_ollama' && m.enabled ? 'pill pill-info' : 'pill pill-warn'}>
+                            {m.connector === 'local_ollama' ? (m.enabled ? 'Enabled' : 'Disabled') : 'On HOLD'}
                           </span>
                         </div>
                       </div>
@@ -1013,7 +891,7 @@ export const ConnectionsView: React.FC<{
                             catch { setFeedback('Could not change this profile. Refresh your model list.'); }
                           }}
                         >
-                          {m.enabled ? 'Disable' : 'Enable'}
+                          {m.connector === 'local_ollama' ? (m.enabled ? 'Disable' : 'Enable') : (m.enabled ? 'Hide in lists' : 'Show in lists')}
                         </button>
                         <button
                           className="btn btn-danger btn-sm"
@@ -1040,251 +918,56 @@ export const ConnectionsView: React.FC<{
 
       {activeTab === 'colab' && (
         <>
-          {/* Guided 3-Step Google Colab Setup for Heavy Tasks */}
           <div className="card">
             <div className="card-header">
               <div>
-                <h3 className="card-title">Google Colab Setup for Heavy GPU / ML / Data Tasks</h3>
-                <div className="muted">Connect live via official <span className="mono">googlecolab/colab-mcp</span> or exchange job JSON.</div>
+                <h3 className="card-title">Exchange Colab files</h3>
+                <p className="muted">Save a JSON job, run it separately, then paste the result here. Nothing is uploaded by Nexora.</p>
               </div>
-              <span className={`pill ${colabEnv?.mcpConnected ? 'pill-ok' : 'pill-info'}`}>
-                {colabEnv?.mcpConnected ? `MCP Connected (${colabEnv.discoveredTools.length} tools)` : 'Job JSON available'}
-              </span>
-            </div>
-
-            <div className="grid-3" style={{ marginBottom: 14 }}>
-              {/* Step 1: Prerequisites */}
-              <div className="stat-card">
-                <div className="muted">Step 1 · Local Prerequisites</div>
-                <strong style={{ display: 'block', margin: '4px 0 8px' }}>Tools for Live MCP</strong>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                    <span className="mono">uvx (uv)</span>
-                    <span className={`pill ${colabEnv?.prerequisites.uvx.ok ? 'pill-ok' : 'pill-warn'}`}>
-                      {colabEnv?.prerequisites.uvx.ok ? 'Ready' : colabMcpHeld ? 'On HOLD' : 'Install: pip install uv'}
-                    </span>
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                    <span className="mono">Python</span>
-                    <span className={`pill ${colabEnv?.prerequisites.python.ok ? 'pill-ok' : 'pill-warn'}`}>
-                      {colabEnv?.prerequisites.python.ok ? 'Ready' : colabMcpHeld ? 'On HOLD' : 'Missing'}
-                    </span>
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                    <span className="mono">Git</span>
-                    <span className={`pill ${colabEnv?.prerequisites.git.ok ? 'pill-ok' : 'pill-warn'}`}>
-                      {colabEnv?.prerequisites.git.ok ? 'Ready' : colabMcpHeld ? 'On HOLD' : 'Missing'}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Step 2: Google Colab Account & Default Runtime */}
-              <div className="stat-card">
-                <div className="muted">Step 2 · Google Account</div>
-                <strong style={{ display: 'block', margin: '4px 0 8px' }}>Sign In & Default Runtime</strong>
-                <div className="field" style={{ marginBottom: 8 }}>
-                  <input
-                    className="input"
-                    style={{ padding: '6px 9px', fontSize: 12.5 }}
-                    value={colabEmail}
-                    onChange={(e) => setColabEmail(e.target.value)}
-                    placeholder="Google account email (optional label)"
-                  />
-                </div>
-                <div style={{ display: 'flex', gap: 6, marginBottom: 8 }}>
-                  <select
-                    className="select"
-                    style={{ padding: '6px 8px', fontSize: 12.5 }}
-                    value={colabDefaultRuntime}
-                    onChange={(e) => {
-                      const rt = e.target.value as 'cpu' | 't4' | 'l4';
-                      setColabDefaultRuntime(rt);
-                      setColabRuntime(rt);
-                    }}
-                  >
-                    <option value="cpu">CPU (Default)</option>
-                    <option value="t4">Tesla T4 GPU</option>
-                    <option value="l4">NVIDIA L4 GPU</option>
-                  </select>
-                  <button
-                    className="btn btn-sm"
-                    onClick={async () => {
-                      await onUpdateWorkspace({
-                        colabAccountEmail: colabEmail.trim(),
-                        colabDefaultRuntime,
-                        colabMcpCommand: colabMcpCmd.trim(),
-                      });
-                      setFeedback('Saved Google Colab account & runtime preferences.');
-                    }}
-                  >
-                    Save
-                  </button>
-                </div>
-                <button className="btn btn-primary btn-sm" style={{ width: '100%' }} onClick={() => onOpenExternal('https://colab.research.google.com/')}>
-                  Open Google Colab & Sign In ↗
-                </button>
-              </div>
-
-              {/* Step 3: Live MCP Connection */}
-              <div className="stat-card">
-                <div className="muted">Step 3 · Live MCP Bridge (uvx, Python 3.13+)</div>
-                <strong style={{ display: 'block', margin: '4px 0 8px' }}>googlecolab/colab-mcp</strong>
-                <div className="field" style={{ marginBottom: 6 }}>
-                  <input
-                    className="input mono"
-                    style={{ padding: '6px 9px', fontSize: 11.5 }}
-                    value={colabMcpCmd}
-                    aria-label="Colab bridge command" readOnly
-                  />
-                </div>
-                <div className="tag-strip" style={{ marginBottom: 8 }}>
-                  <button
-                    type="button"
-                    className="tag-chip"
-                    style={{ cursor: 'pointer' }}
-                    onClick={() => setColabMcpCmd(COLAB_COMMAND)}
-                  >
-                    Use pinned uvx preset
-                  </button>
-                </div>
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                  {!colabEnv?.mcpConnected ? (
-                    <button
-                      className="btn btn-primary btn-sm"
-                      disabled={busy}
-                      onClick={async () => {
-                        setBusy(true);
-                        try {
-                          const env = await onConnectColabMcp(colabMcpCmd.trim());
-                          setFeedback(
-                            env.mcpConnected
-                              ? `Connected live Colab MCP (${env.discoveredTools.length} tool(s)).`
-                              : env.lastError || 'Colab MCP did not connect — open a Colab tab in your browser or export job JSON below.',
-                          );
-                        } finally {
-                          setBusy(false);
-                        }
-                      }}
-                    >
-                      {busy ? 'Connecting...' : 'Connect Colab MCP'}
-                    </button>
-                  ) : (
-                    <button
-                      className="btn btn-danger btn-sm"
-                      onClick={async () => {
-                        await onDisconnectColabMcp();
-                        setFeedback('Disconnected Colab MCP bridge.');
-                      }}
-                    >
-                      Disconnect MCP
-                    </button>
-                  )}
-                  <button
-                    className="btn btn-sm"
-                    onClick={async () => {
-                      await onCopyColabMcpConfig();
-                      setFeedback('Copied official colab-mcp JSON config to clipboard.');
-                    }}
-                  >
-                    Copy mcp.json
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {colabEnv?.lastError && (
-              <div className="banner banner-warn">
-                <span><strong>MCP Note:</strong> {colabEnv.lastError}</span>
-              </div>
-            )}
-
-            {colabEnv && colabEnv.discoveredTools.length > 0 && (
-              <div style={{ marginTop: 10, paddingTop: 12, borderTop: '1px solid var(--border)' }}>
-                <div className="muted" style={{ marginBottom: 6 }}>Live Discovered Colab MCP Tools — select and run directly:</div>
-                <div className="tag-strip">
-                  {colabEnv.discoveredTools.map((t) => (
-                    <button
-                      key={t.name}
-                      type="button"
-                      className="tag-chip mono"
-                      style={{
-                        cursor: 'pointer',
-                        borderColor: (selectedColabTool || colabEnv.discoveredTools[0]?.name) === t.name ? 'var(--accent)' : undefined,
-                        color: (selectedColabTool || colabEnv.discoveredTools[0]?.name) === t.name ? 'var(--text)' : undefined,
-                      }}
-                      onClick={() => setSelectedColabTool(t.name)}
-                    >
-                      {t.name}
-                    </button>
-                  ))}
-                </div>
-                {onCallColabTool && (
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                    <input
-                      className="input mono"
-                      style={{ flex: 1, minWidth: 240 }}
-                      value={colabToolArgs}
-                      onChange={(e) => setColabToolArgs(e.target.value)}
-                      placeholder='{"code": "print(1 + 1)"}'
-                    />
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      disabled={busy}
-                      onClick={async () => {
-                        const toolName = selectedColabTool || colabEnv.discoveredTools[0]?.name;
-                        if (!toolName) return;
-                        setBusy(true);
-                        setColabToolOutput('');
-                        try {
-                          const parsed = JSON.parse(colabToolArgs || '{}') as Record<string, unknown>;
-                          const out = await onCallColabTool(toolName, parsed);
-                          setColabToolOutput(JSON.stringify(out, null, 2));
-                        } catch (err) {
-                          setColabToolOutput(`Error: ${String((err as Error).message || err)}`);
-                        } finally {
-                          setBusy(false);
-                        }
-                      }}
-                    >
-                      ▶ Run Colab Tool
-                    </button>
-                  </div>
-                )}
-                {colabToolOutput && (
-                  <pre className="mono" style={{ marginTop: 8, padding: 10, borderRadius: 8, background: 'var(--bg)', border: '1px solid var(--border)', maxHeight: 180, overflow: 'auto', whiteSpace: 'pre-wrap' }}>
-                    {colabToolOutput}
-                  </pre>
-                )}
-              </div>
-            )}
-          </div>
-
-          {/* Data-only exchange */}
-          <div className="card">
-            <div className="card-header">
-              <div>
-                <h3 className="card-title">Export a Colab job</h3>
-                <div className="muted">A separate runner is required. Review the title, objective and workspace ID before sharing. Never include secrets.</div>
-              </div>
-              <button className="btn btn-sm" onClick={() => onOpenExternal('https://github.com/googlecolab/colab-mcp')}>
-                Colab MCP Docs ↗
+              <button className="btn btn-sm" onClick={() => onOpenExternal('https://colab.research.google.com/')}>
+                Open Colab ↗
               </button>
             </div>
+            <p className="banner">JSON only · Live MCP is on HOLD. Check the title, objective and workspace ID before sharing. Leave out credentials and private data.</p>
+            <details className="colab-preferences">
+              <summary>File preferences</summary>
+              <p className="muted">The account label stays on this device. The runtime is a preference for a separate runner.</p>
+              <div className="grid-2">
+                <label>Account label (optional)
+                  <input className="input" value={colabEmail} onChange={e => setColabEmail(e.target.value)} />
+                </label>
+                <label>Default runtime
+                  <select className="select" value={colabDefaultRuntime} onChange={e => {
+                    const runtime = e.target.value as typeof colabRuntime;
+                    setColabDefaultRuntime(runtime);
+                    setColabRuntime(runtime);
+                  }}>
+                    <option value="cpu">CPU</option><option value="t4">Tesla T4 GPU</option><option value="l4">NVIDIA L4 GPU</option>
+                  </select>
+                </label>
+              </div>
+              <button type="button" className="btn btn-sm" onClick={async () => {
+                try {
+                  await onUpdateWorkspace({ colabAccountEmail: colabEmail.trim(), colabDefaultRuntime });
+                  setFeedback('File preferences saved on this device.');
+                } catch {
+                  setFeedback('Could not save preferences. Check the workspace and try again.');
+                }
+              }}>Save preferences</button>
+            </details>
             <div className="grid-2">
               <div>
                 <div className="field">
-                  <label>Heavy Task Title</label>
-                  <input className="input" value={colabTitle} onChange={(e) => setColabTitle(e.target.value)} />
+                  <label htmlFor="job-title">Job title</label>
+                  <input id="job-title" placeholder="e.g. Summarize this month's orders" className="input" value={colabTitle} onChange={(e) => setColabTitle(e.target.value)} />
                 </div>
                 <div className="field">
-                  <label>Task objective (included as written)</label>
-                  <textarea className="textarea" value={colabObj} onChange={(e) => setColabObj(e.target.value)} />
+                  <label htmlFor="job-objective">Objective (included as written)</label>
+                  <textarea id="job-objective" className="textarea" value={colabObj} onChange={(e) => setColabObj(e.target.value)} />
                 </div>
                 <div className="field">
-                  <label>Colab Hardware Runtime</label>
-                  <select className="select" value={colabRuntime} onChange={(e) => setColabRuntime(e.target.value as 'cpu' | 't4' | 'l4')}>
+                  <label htmlFor="job-runtime">Requested runtime</label>
+                  <select id="job-runtime" className="select" value={colabRuntime} onChange={(e) => setColabRuntime(e.target.value as 'cpu' | 't4' | 'l4')}>
                     <option value="cpu">CPU Runtime (Research / Python / Data)</option>
                     <option value="t4">Tesla T4 GPU (Open-Weight AI / ML)</option>
                     <option value="l4">NVIDIA L4 GPU (Heavy Model Runs)</option>
@@ -1292,12 +975,15 @@ export const ConnectionsView: React.FC<{
                 </div>
                 <button
                   className="btn btn-primary"
-                  disabled={!colabTitle.trim() || !colabObj.trim()}
+                  disabled={exportingJob || !colabTitle.trim() || !colabObj.trim()}
                   onClick={async () => {
+                    setExportingJob(true);
                     try {
                       setFeedback(await onExportColabJob(colabTitle, colabObj, colabRuntime));
                     } catch {
                       setFeedback('Export could not be confirmed. Check the destination and use a new JSON filename.');
+                    } finally {
+                      setExportingJob(false);
                     }
                   }}
                 >
@@ -1307,8 +993,8 @@ export const ConnectionsView: React.FC<{
 
               <div>
                 <div className="field">
-                  <label>Import Validated Result JSON from Colab</label>
-                  <textarea
+                  <label htmlFor="job-result">Result JSON from a separate runner</label>
+                  <textarea id="job-result"
                     className="textarea mono"
                     style={{ minHeight: 155 }}
                     placeholder='Paste nexora-colab-result-<jobId>.json here...'

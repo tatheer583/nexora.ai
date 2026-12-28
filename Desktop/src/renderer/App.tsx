@@ -8,9 +8,7 @@ import type {
   ApprovalAuditRecord,
   ChatConversation,
   ChatMessage,
-  ColabEnvironmentStatus,
   ConnectionChecks,
-  ConnectorId,
   EmployeeProfile,
   FinanceEntry,
   KnowledgeDocument,
@@ -61,9 +59,7 @@ export const App: React.FC = () => {
   const [osEncryptionAvailable, setOsEncryptionAvailable] = useState(false);
 
   const [workspace, setWorkspace] = useState<WorkspaceRecord | null>(null);
-  const [connections, setConnections] = useState<Record<ConnectorId, ConnectionChecks>>({} as Record<ConnectorId, ConnectionChecks>);
   const [userModels, setUserModels] = useState<UserModelProfile[]>([]);
-  const [colabEnv, setColabEnv] = useState<ColabEnvironmentStatus | null>(null);
   const [connectionsInitialTab, setConnectionsInitialTab] = useState<'models' | 'colab'>('models');
   const [colabDraftPrompt, setColabDraftPrompt] = useState('');
   // A deliberate chat-to-JSON handoff belongs to a single visit.
@@ -202,7 +198,7 @@ export const App: React.FC = () => {
   const loadWorkspaceData = useCallback(
     async (wsId: string, range?: 'today' | '7d' | '30d' | 'all', restoreRecent = false) => {
       const effectiveRange = range ?? usageRangeRef.current;
-      const [convs, emps, wfs, rns, opps, props, appr, prjs, fin, know, act, usg, cjobs, sched, uModels, cEnv] = await Promise.all([
+      const [convs, emps, wfs, rns, opps, props, appr, prjs, fin, know, act, usg, cjobs, sched, uModels] = await Promise.all([
         window.nexora.chat.list(wsId),
         window.nexora.employees.list(wsId),
         window.nexora.workflows.list(wsId),
@@ -218,7 +214,6 @@ export const App: React.FC = () => {
         window.nexora.colab.listJobs(wsId),
         window.nexora.schedule.status(wsId),
         window.nexora.models.list(wsId),
-        window.nexora.colab.detectEnv(wsId),
       ]);
       setConversations(convs);
       setEmployees(emps);
@@ -235,7 +230,6 @@ export const App: React.FC = () => {
       setColabJobs(cjobs);
       setScheduleStatus(sched);
       setUserModels(uModels);
-      setColabEnv(cEnv);
 
       const nextConv = convs[0]?.id ?? null;
       if (restoreRecent && nextConv && !activeConvIdRef.current) {
@@ -258,9 +252,7 @@ export const App: React.FC = () => {
       setUserDataPath(data.userDataPath);
       setOsEncryptionAvailable(data.osEncryptionAvailable);
       setWorkspace(data.activeWorkspace);
-      setConnections(data.connections);
       if (data.userModels) setUserModels(data.userModels as UserModelProfile[]);
-      if (data.colabEnv) setColabEnv(data.colabEnv as ColabEnvironmentStatus);
       if (data.updaterState) setUpdaterState(data.updaterState as UpdaterState);
       setSecurityStatus(sec);
       await loadWorkspaceData(data.activeWorkspace.id, 'all', true);
@@ -311,11 +303,6 @@ export const App: React.FC = () => {
     const updated = await window.nexora.workspace.update(workspace.id, patch);
     setWorkspace(updated);
     await loadWorkspaceData(updated.id);
-  };
-
-  const handleRefreshConnections = async () => {
-    const detected = await window.nexora.connections.detect(workspace.id);
-    setConnections(detected);
   };
 
   const handleRunDubaiDemo = async () => {
@@ -726,22 +713,17 @@ export const App: React.FC = () => {
           {nav === 'connections' && (
             <ConnectionsView
               workspace={workspace}
-              connections={connections}
               userModels={userModels}
-              colabEnv={colabEnv}
               colabJobs={colabJobs}
               osEncryptionAvailable={osEncryptionAvailable}
               initialTab={connectionsInitialTab}
               initialColabObjective={colabDraftPrompt}
               onRefresh={async () => {
-                await handleRefreshConnections();
                 setUserModels(await window.nexora.models.list(workspace.id));
-                setColabEnv(await window.nexora.colab.detectEnv(workspace.id));
               }}
               onSaveModel={async (input) => {
                 await window.nexora.models.save(workspace.id, input);
                 setUserModels(await window.nexora.models.list(workspace.id));
-                await handleRefreshConnections();
               }}
               onToggleModel={async (id, enabled) => {
                 await window.nexora.models.toggle(workspace.id, id, enabled);
@@ -751,50 +733,11 @@ export const App: React.FC = () => {
                 const result = await window.nexora.models.remove(workspace.id, id);
                 if (!result.removed) throw new Error('Model profile was not found.');
                 await loadWorkspaceData(workspace.id);
-                setUserModels(await window.nexora.models.list(workspace.id));
-                await handleRefreshConnections();
               }}
               onTestModel={async (id) => {
-                const res = (await window.nexora.models.test(workspace.id, id)) as ConnectionChecks;
-                await handleRefreshConnections();
-                return res;
+                return (await window.nexora.models.test(workspace.id, id)) as ConnectionChecks;
               }}
-              onSignInCli={async (connector) =>
-                (await window.nexora.models.signIn(connector)) as { launched: boolean; commandLine: string; message: string }
-              }
-              onSignOutCli={async (connector) =>
-                (await window.nexora.models.signOut(connector)) as { ok: boolean; message: string }
-              }
               onUpdateWorkspace={handleSaveWorkspace}
-              onConnectColabMcp={async (customCmd) => {
-                const env = (await window.nexora.colab.connectMcp(workspace.id, customCmd)) as ColabEnvironmentStatus;
-                setColabEnv(env);
-                return env;
-              }}
-              onDisconnectColabMcp={async () => {
-                const env = (await window.nexora.colab.disconnectMcp(workspace.id)) as ColabEnvironmentStatus;
-                setColabEnv(env);
-                return env;
-              }}
-              onCopyColabMcpConfig={async () => {
-                await window.nexora.colab.copyMcpConfig();
-              }}
-              onCallColabTool={async (toolName, args) =>
-                window.nexora.colab.callTool(workspace.id, toolName, args)
-              }
-              onSaveConnection={async (conn, cfg) => {
-                await window.nexora.connections.save(workspace.id, conn, cfg);
-                await handleRefreshConnections();
-              }}
-              onTestConnection={async (conn) => {
-                const tested = await window.nexora.connections.test(workspace.id, conn);
-                setConnections((prev) => ({ ...prev, [conn]: tested }));
-                await loadWorkspaceData(workspace.id);
-              }}
-              onDisconnect={async (conn) => {
-                await window.nexora.connections.disconnect(workspace.id, conn);
-                await handleRefreshConnections();
-              }}
               onExportColabJob={async (title, objective, runtime) => {
                 const res = await window.nexora.colab.exportJob(workspace.id, {
                   title,
