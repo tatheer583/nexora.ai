@@ -12,7 +12,32 @@ import {
   UsageService,
   extractCompanyDetailsFromDescription,
   upsertCompanyProfileKnowledge,
+  updateWorkspaceAndProfile,
 } from '../dist/main/core-exports.mjs';
+
+test('new workspace facts are blank until supplied and existing business details survive a restart', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nx-profile-'));
+  const file = path.join(dir, 'synthetic.db');
+  let db = new DesktopDatabase(file);
+  t.after(() => {
+    db.close();
+    fs.rmSync(dir, { force: true, recursive: true });
+  });
+  const original = db.ensureDefaultWorkspace();
+  const profile = updateWorkspaceAndProfile(db, original.id, {companyName: 'Synthetic Studio'});
+  assert.deepEqual(profile.serviceAreas, []);
+  assert.deepEqual(profile.preferredMarkets, []);
+  const doc = db.conn.prepare('SELECT content FROM knowledge_docs WHERE workspace_id = ?').get(profile.id);
+  assert.doesNotMatch(doc.content, /Services:|Target Markets:/);
+  updateWorkspaceAndProfile(db, profile.id, { serviceAreas: ['Illustration'], preferredMarkets: ['Local'] });
+  db.close();
+  db = new DesktopDatabase(file);
+  assert.deepEqual(db.getWorkspace(profile.id).serviceAreas, ['Illustration']);
+  assert.deepEqual(db.getWorkspace(profile.id).preferredMarkets, ['Local']);
+  const second = db.createWorkspace({ name: 'Second', companyName: 'Another Studio' });
+  assert.deepEqual(second.serviceAreas, []);
+  assert.deepEqual(second.preferredMarkets, []);
+});
 
 test('Reversible migrations, company description auto-fill, failed migration rollback, backup/restore, and restart persistence', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nx-db-'));

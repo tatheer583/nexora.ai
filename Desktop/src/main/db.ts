@@ -704,13 +704,9 @@ export class DesktopDatabase {
   }): WorkspaceRecord {
     const now = new Date().toISOString();
     const id = `ws_${randomUUID().slice(0, 12)}`;
-    const serviceAreas = input.serviceAreas ?? [
-      'Website Development',
-      'Booking & Enquiry Systems',
-      'Operations & Inventory Tools',
-      'AI-Assisted Workflow Automation',
-    ];
-    const preferredMarkets = input.preferredMarkets ?? ['UAE', 'UK', 'USA', 'Canada', 'Australia', 'Saudi Arabia', 'EU'];
+    // Examples belong in the setup UI. Only owner-supplied values are workspace facts.
+    const serviceAreas = input.serviceAreas ?? [];
+    const preferredMarkets = input.preferredMarkets ?? [];
     this.conn
       .prepare(
         `INSERT INTO workspaces(
