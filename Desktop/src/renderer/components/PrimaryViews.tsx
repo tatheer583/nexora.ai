@@ -1,10 +1,10 @@
+import { WorkspaceIcon } from './WorkspaceIcon';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ALL_TOOLS,
   type ApprovalAuditRecord,
   type ChatConversation,
   type ChatMessage,
-  type ColabEnvironmentStatus,
   type ConnectorId,
   type EmployeeProfile,
   type OpportunityRecord,
@@ -121,9 +121,9 @@ export const ChatView: React.FC<{
   activeConvId: string | null;
   temporaryMode: boolean;
   messages: ChatMessage[];
-  employees: EmployeeProfile[];
+  runs: RunRecord[];
+  pendingProposals: number;
   userModels: UserModelProfile[];
-  colabEnv: ColabEnvironmentStatus | null;
   onSelectConv: (id: string) => void;
   onCreateConv: (temporary: boolean) => Promise<void>;
   onPinConv: (id: string) => Promise<void>;
@@ -137,7 +137,7 @@ export const ChatView: React.FC<{
   ) => Promise<void>;
   onPickAttachment?: () => Promise<{ name: string; path?: string; excerpt?: string } | null>;
   onExportChat?: () => Promise<void>;
-  onNavigate: (nav: 'workflow' | 'connections' | 'employees' | 'approvals' | 'colab') => void;
+  onNavigate: (nav: 'workflow' | 'connections' | 'employees' | 'approvals' | 'knowledge' | 'colab') => void;
   onSendToColab: (promptText: string) => void;
   onOpenWorkflowRun: (runId: string) => void;
   onOpenExternal: (url: string) => void;
@@ -148,7 +148,8 @@ export const ChatView: React.FC<{
   temporaryMode,
   messages,
   userModels,
-  colabEnv,
+  runs,
+  pendingProposals,
   onSelectConv,
   onCreateConv,
   onPinConv,
@@ -187,7 +188,9 @@ export const ChatView: React.FC<{
   const selectedModel = selectedChoice
     ? modelOptions.find(m => m.connector === 'local_ollama' && 'um:' + m.id === selectedChoice)
     : defaultLocalProfile(modelOptions);
-  const selectedLabel = selectedModel ? selectedModel.label + ' · ' + selectedModel.modelId : 'Offline Mode';
+  // Demo runs and chat messages never count as business awaiting owner action.
+  const waitingRun = runs.find(run => run.workspaceId === workspace.id && run.workflowId
+    && !run.isDemoFixture && run.status === 'waiting_for_owner');
   const activeConv = conversations.find((c) => c.id === activeConvId);
   const query = search.trim().toLocaleLowerCase();
   const filtered = query ? conversations.filter(c => c.title.toLocaleLowerCase().includes(query)) : conversations;
@@ -216,7 +219,8 @@ export const ChatView: React.FC<{
     }
   }
 
-  const sendMessageText = async (text: string, fromComposer = false) => {
+  const sendMessage = async () => {
+    const text = input;
     const clean = text.trim();
     if (!clean || sending) return;
     setSending(true);
@@ -225,12 +229,10 @@ export const ChatView: React.FC<{
       // A failed dispatch (for example, emergency pause) must leave the draft intact.
       await onSend(
         clean, selectedModel?.connector ?? 'offline_fixture', selectedModel?.modelId ?? 'offline-template',
-        selectedModel?.id ?? null, fromComposer ? attachments : [],
+        selectedModel?.id ?? null, attachments,
       );
-      if (fromComposer) {
-        setInput((draft) => draft === text ? '' : draft);
-        setAttachments((items) => items.filter((item) => !attachments.includes(item)));
-      }
+      setInput((draft) => draft === text ? '' : draft);
+      setAttachments((items) => items.filter((item) => !attachments.includes(item)));
     } catch (err) {
       setError(String((err as Error).message || err));
     } finally {
@@ -240,7 +242,7 @@ export const ChatView: React.FC<{
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    void sendMessageText(input, true);
+    void sendMessage();
   };
 
   return (
@@ -304,71 +306,65 @@ export const ChatView: React.FC<{
 
       <div className="chat-main">
         <div className="chat-topbar">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <strong style={{ fontSize: 13.5 }}>{activeConv ? activeConv.title : 'New Chat'}</strong>
-            {temporaryMode && <span className="pill pill-warn">Temporary</span>}
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span className="status-chip-row" style={{ padding: '3px 10px' }}>
-              <span className="status-dot offline" />
-              <span>{selectedLabel}</span>
-            </span>
-            <button className="btn btn-sm" onClick={() => onNavigate('connections')}>
-              + Models
+          <strong className="thread-title" title={activeConv?.title}>{temporaryMode ? 'Temporary chat' : activeConv?.title || 'New Chat'}</strong>
+          {!temporaryMode && messages.length > 0 && onExportChat && (
+            <button className="btn btn-sm" onClick={() => void onExportChat()} title="Export conversation to Markdown">
+              Export .md
             </button>
-            <button className="btn btn-sm" onClick={() => onNavigate('colab')}>
-              {colabEnv?.mcpConnected ? '☁ Colab MCP ●' : '☁ Colab'}
-            </button>
-            {!temporaryMode && messages.length > 0 && onExportChat && (
-              <button className="btn btn-sm" onClick={() => void onExportChat()} title="Export conversation to Markdown">
-                Export .md
-              </button>
-            )}
-          </div>
+          )}
+          <button className="btn btn-sm" onClick={() => onNavigate('connections')}>
+            <WorkspaceIcon name="settings" size={15} /> Models
+          </button>
         </div>
 
         <div className="chat-messages">
           {messages.length === 0 && (
             <div className="empty-chat-shell">
-              <span className="brand-badge" style={{ width: 38, height: 38, fontSize: 18 }}>N</span>
-              <h2 className="empty-chat-title">How can I help {workspace.companyName}?</h2>
-              <div className="status-chip-row">
-                <span className="status-dot offline" />
-                {selectedModel ? (
-                  <span>Selected local model · <strong>{selectedLabel}</strong></span>
-                ) : (
-                  <>
-                    <span>Offline templates selected</span>
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      style={{ padding: '2px 9px', fontSize: 11 }}
-                      onClick={() => onNavigate('connections')}
-                    >
-                      Manage models
+              <h2 className="empty-chat-title">{temporaryMode ? 'Start a temporary chat' : 'What would you like to work on?'}</h2>
+              <p className="chat-intro">
+                {temporaryMode ? 'Messages here stay out of your saved chat history.'
+                  : selectedModel ? 'Local model selected. Check its availability in Connections before relying on it.'
+                  : 'Use offline templates for drafts, or choose a local model for generated replies.'}
+              </p>
+              {!temporaryMode && (pendingProposals > 0 || waitingRun) && (
+                <div className="review-queue" aria-label="Waiting for your review" role="group">
+                  {pendingProposals > 0 && (
+                    <button type="button" onClick={() => onNavigate('approvals')}>
+                      <WorkspaceIcon name="approvals" /> {pendingProposals} {pendingProposals === 1 ? 'proposal needs' : 'proposals need'} review
+                      <WorkspaceIcon name="next" size={15} />
                     </button>
-                  </>
-                )}
-              </div>
-
+                  )}
+                  {waitingRun && (
+                    <button type="button" onClick={() => onOpenWorkflowRun(waitingRun.id)}>
+                      <WorkspaceIcon name="workflow" />
+                      <span>Review workflow · {waitingRun.instruction || 'Waiting for approval'}</span>
+                      <WorkspaceIcon name="next" size={15} />
+                    </button>
+                  )}
+                </div>
+              )}
               <div className="action-grid">
-                <button type="button" className="action-card" onClick={() => onNavigate('connections')}>
-                  <span className="action-card-title">Manage Models (Local Ollama)</span>
-                  <span className="action-card-sub">Loopback Ollama ready · External routes on HOLD</span>
+                <button type="button" className="action-card" onClick={() => onNavigate('workflow')}>
+                  <WorkspaceIcon name="workflow" size={20} />
+                  <span>Start a workflow</span>
+                </button>
+                <button type="button" className="action-card" onClick={() => onNavigate('knowledge')}>
+                  <WorkspaceIcon name="knowledge" size={20} />
+                  <span>Workspace knowledge</span>
                 </button>
                 <button type="button" className="action-card" onClick={() => onNavigate('colab')}>
-                  <span className="action-card-title">Google Colab (Heavy Tasks)</span>
-                  <span className="action-card-sub">Colab MCP or job JSON exchange</span>
-                </button>
-                <button type="button" className="action-card" onClick={() => onNavigate('workflow')}>
-                  <span className="action-card-title">Start a Workflow</span>
-                  <span className="action-card-sub">Pick a ready-made step-by-step plan</span>
-                </button>
-                <button type="button" className="action-card" onClick={() => void sendMessageText('How do I set up my workflow?')}>
-                  <span className="action-card-title">Quick Setup Guide</span>
-                  <span className="action-card-sub">3-step checklist to get started</span>
+                  <WorkspaceIcon name="colab" size={20} />
+                  <span>Colab JSON files</span>
                 </button>
               </div>
+              <details className="chat-guide">
+                <summary>How to get started</summary>
+                <ol>
+                  <li>Add your own business details to the workspace in Settings.</li>
+                  <li>Choose a workflow or draft a message below. Offline replies use built-in templates.</li>
+                  <li>Check the sources and review proposals in Approvals. You send them yourself.</li>
+                </ol>
+              </details>
             </div>
           )}
 
@@ -462,7 +458,7 @@ export const ChatView: React.FC<{
                 }
                 if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                   e.preventDefault();
-                  void sendMessageText(input, true);
+                  void sendMessage();
                 }
               }}
             />

@@ -524,9 +524,9 @@ export const App: React.FC = () => {
               activeConvId={activeConvId}
               temporaryMode={activeChat.temporary}
               messages={messages}
-              employees={employees}
+              runs={runs}
+              pendingProposals={pendingApprovals}
               userModels={userModels}
-              colabEnv={colabEnv}
               onSelectConv={async (id) => {
                 selectChat(id);
                 await reloadChat(workspace.id, id);
