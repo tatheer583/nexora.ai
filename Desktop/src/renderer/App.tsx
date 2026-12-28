@@ -195,7 +195,7 @@ export const App: React.FC = () => {
   }, [usageRange]);
 
   const loadWorkspaceData = useCallback(
-    async (wsId: string, range?: 'today' | '7d' | '30d' | 'all') => {
+    async (wsId: string, range?: 'today' | '7d' | '30d' | 'all', restoreRecent = false) => {
       const effectiveRange = range ?? usageRangeRef.current;
       const [convs, emps, wfs, rns, opps, props, appr, prjs, fin, know, act, usg, cjobs, sched, uModels, cEnv] = await Promise.all([
         window.nexora.chat.list(wsId),
@@ -233,7 +233,7 @@ export const App: React.FC = () => {
       setColabEnv(cEnv);
 
       const nextConv = convs[0]?.id ?? null;
-      if (nextConv && !activeConvIdRef.current) {
+      if (restoreRecent && nextConv && !activeConvIdRef.current) {
         selectChat(nextConv);
         await reloadChat(wsId, nextConv);
       }
@@ -258,7 +258,7 @@ export const App: React.FC = () => {
       if (data.colabEnv) setColabEnv(data.colabEnv as ColabEnvironmentStatus);
       if (data.updaterState) setUpdaterState(data.updaterState as UpdaterState);
       setSecurityStatus(sec);
-      await loadWorkspaceData(data.activeWorkspace.id, 'all');
+      await loadWorkspaceData(data.activeWorkspace.id, 'all', true);
     } catch {
       setLoadError(true);
     } finally {
@@ -544,9 +544,8 @@ export const App: React.FC = () => {
                 await reloadChat(workspace.id, id);
               }}
               onCreateConv={async (temporary) => {
-                const conv = await window.nexora.chat.create(workspace.id, { title: temporary ? 'Temporary Chat' : 'New Chat', temporary });
-                selectChat(conv.id, conv.temporary);
-                if (!temporary) setConversations(await window.nexora.chat.list(workspace.id));
+                // Do not fill history with empty threads before the first message.
+                selectChat(null, temporary);
               }}
               onPinConv={async (id) => {
                 await window.nexora.chat.pin(workspace.id, id);
