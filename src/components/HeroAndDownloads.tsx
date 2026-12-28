@@ -391,41 +391,54 @@ export const DownloadsSection: React.FC<{ manifest: ReleasesManifest }> = ({ man
         </span>
       </div>
 
-      <div className="rounded-xl bg-[#090a0f] border border-white/[0.08] overflow-hidden">
-        <div className="flex items-center justify-between px-2.5 py-2 border-b border-white/[0.08] bg-[#12141c]">
-          <div className="flex items-center gap-1">
+      <details className="group text-xs text-zinc-300">
+        <summary className="min-h-11 flex items-center justify-between gap-2 cursor-pointer hover:text-white">
+          Install from the terminal
+          <ChevronDown className="size-4 transition-transform group-open:rotate-180" />
+        </summary>
+        <div className="rounded-xl bg-[#090a0f] border border-white/[0.08] overflow-hidden">
+          <div className="flex items-center justify-between px-2.5 py-2 border-b border-white/[0.08] bg-[#12141c]">
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setCliTab('windows')}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-medium cursor-pointer transition ${
+                  cliTab === 'windows' ? 'bg-indigo-500 text-white' : 'text-zinc-400 hover:text-white'
+                }`}
+              >
+                Windows
+              </button>
+              <button
+                type="button"
+                onClick={() => setCliTab('unix')}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-medium cursor-pointer transition ${
+                  cliTab === 'unix' ? 'bg-indigo-500 text-white' : 'text-zinc-400 hover:text-white'
+                }`}
+              >
+                macOS / Linux
+              </button>
+            </div>
             <button
               type="button"
-              onClick={() => setCliTab('windows')}
-              className={`px-2.5 py-1 rounded-md text-[11px] font-medium cursor-pointer transition ${
-                cliTab === 'windows' ? 'bg-indigo-500 text-white' : 'text-zinc-400 hover:text-white'
-              }`}
+              onClick={() => void copyValue('cli-cmd', cliSnippet)}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] text-zinc-300 hover:text-white hover:bg-white/[0.08] cursor-pointer"
             >
-              Windows
-            </button>
-            <button
-              type="button"
-              onClick={() => setCliTab('unix')}
-              className={`px-2.5 py-1 rounded-md text-[11px] font-medium cursor-pointer transition ${
-                cliTab === 'unix' ? 'bg-indigo-500 text-white' : 'text-zinc-400 hover:text-white'
-              }`}
-            >
-              macOS / Linux
+              {copiedKey === 'cli-cmd' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+              {copyLabel('cli-cmd')}
             </button>
           </div>
-          <button
-            type="button"
-            onClick={() => void copyValue('cli-cmd', cliSnippet)}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] text-zinc-300 hover:text-white hover:bg-white/[0.08] cursor-pointer"
-          >
-            {copiedKey === 'cli-cmd' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-            {copyLabel('cli-cmd')}
-          </button>
+          <pre className="p-3 text-[11px] font-mono text-sky-200 whitespace-pre-wrap break-all leading-relaxed">
+            <code>{cliSnippet}</code>
+          </pre>
         </div>
-        <pre className="p-3 text-[11px] font-mono text-sky-200 whitespace-pre-wrap break-all leading-relaxed">
-          <code>{cliSnippet}</code>
-        </pre>
-      </div>
+        <p className="mt-3 leading-relaxed">
+          This command downloads and runs a script.{' '}
+          <a className="text-indigo-300 underline underline-offset-2" target="_blank" rel="noopener noreferrer"
+            href={'https://github.com/tatheer583/nexora.ai/blob/main/public/install.' + (cliTab === 'windows' ? 'ps1' : 'sh')}>
+            Inspect the {cliTab === 'windows' ? 'PowerShell' : 'shell'} script
+          </a>{' '}before running it, or choose an archive below.
+        </p>
+      </details>
 
       <div className="grid grid-cols-2 gap-2.5">
         <a
@@ -443,7 +456,7 @@ export const DownloadsSection: React.FC<{ manifest: ReleasesManifest }> = ({ man
           className="flex items-center justify-between gap-2 p-3 rounded-xl bg-[#0c0e13] border border-white/[0.08] hover:border-white/25 transition text-xs"
         >
           <div>
-            <div className="text-white font-medium">Unix .tar.gz</div>
+            <div className="text-white font-medium">macOS / Linux .tar.gz</div>
             <div className="text-[11px] text-zinc-500">{cli.unixTarball.sizeLabel}</div>
           </div>
           <Download className="w-3.5 h-3.5 text-zinc-300 shrink-0" />
@@ -451,7 +464,7 @@ export const DownloadsSection: React.FC<{ manifest: ReleasesManifest }> = ({ man
       </div>
 
       <p className="text-xs text-zinc-400 leading-relaxed">
-        No FFmpeg or external runtime dependencies. Install scripts check SHA-256 automatically before extracting. Not published on npm.
+        The CLI needs Node.js 22.14 or later. Our scripts verify the archive before extraction. There’s no npm package.
       </p>
 
       <details className="group mt-auto border-t border-white/[0.08] pt-3.5 text-xs text-zinc-400">
@@ -469,7 +482,7 @@ export const DownloadsSection: React.FC<{ manifest: ReleasesManifest }> = ({ man
             </div>
             <code className="block text-zinc-400 break-all">{cli.windowsZip.sha256}</code>
             <div className="flex items-center justify-between pt-1.5 border-t border-white/[0.06]">
-              <span className="text-emerald-400">Unix .tar.gz SHA-256</span>
+              <span className="text-emerald-400">macOS / Linux .tar.gz SHA-256</span>
               <button type="button" onClick={() => void copyValue('cli-tar', cli.unixTarball.sha256)} className="text-zinc-400 hover:text-white cursor-pointer">
                 {copyLabel('cli-tar')}
               </button>
