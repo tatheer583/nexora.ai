@@ -51,3 +51,32 @@ export async function handleWorkflowRun(
   ];
   return { code, stdout: lines.join('\n') + '\n', stderr: '' };
 }
+
+export async function handleWorkflowResume(
+  orchestrator: OrchestratorService,
+  workspaceId: string,
+  runId: string,
+  opts: { note?: string; userModelId?: string },
+  asJson: boolean,
+): Promise<CliResult> {
+  try {
+    const run = await orchestrator.resumeWorkflowRun(
+      workspaceId,
+      runId,
+      opts.note?.trim() || 'Approved by owner (CLI)',
+      opts.userModelId || null,
+    );
+    const code = run.status === 'completed' || run.status === 'waiting_for_owner' ? 0 : 1;
+    if (asJson) {
+      return { code, stdout: JSON.stringify(run, null, 2) + '\n', stderr: '' };
+    }
+    const lines = [
+      `Resumed Workflow Run ${run.id} — ${run.status}`,
+      `  Summary: ${run.summary}`,
+      ...run.steps.map((s) => `  #${s.order} [${s.status}] ${s.title}`),
+    ];
+    return { code, stdout: lines.join('\n') + '\n', stderr: '' };
+  } catch (err) {
+    return { code: 1, stdout: '', stderr: `${String((err as Error)?.message || err)}\n` };
+  }
+}

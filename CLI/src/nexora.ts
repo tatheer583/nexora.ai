@@ -27,15 +27,16 @@ import {
 import { handleActivityCommand } from './commands/activity';
 import { handleApprovalsDecide, handleApprovalsExport, handleApprovalsList } from './commands/approvals';
 import { handleBackupCommand } from './commands/backup';
-import { handleColabExport, handleColabStatus } from './commands/colab';
+import { handleColabExport, handleColabImport, handleColabStatus } from './commands/colab';
 import { handleCompanyCommand } from './commands/company';
 import { handleFinanceAdd, handleFinanceSummary } from './commands/finance';
 import { handleKnowledgeAdd, handleKnowledgeList, handleKnowledgeRevoke } from './commands/knowledge';
 import { handleModelsAdd, handleModelsList, handleModelsRemove, handleModelsToggle } from './commands/models';
 import { handleProjectsExport, handleProjectsList, handleProjectsUpdate, handleProjectsWin } from './commands/projects';
 import { handleReportCommand } from './commands/report';
+import { handleRunsCancel, handleRunsExport, handleRunsList } from './commands/runs';
 import { handleSalesAdd, handleSalesDraft, handleSalesList } from './commands/sales';
-import { handleWorkflowRun, handleWorkflowsList } from './commands/workflows';
+import { handleWorkflowResume, handleWorkflowRun, handleWorkflowsList } from './commands/workflows';
 
 // scripts/build.mjs injects the package version or the explicit release override.
 declare const __NEXORA_CLI_VERSION__: string;
@@ -60,8 +61,9 @@ export function resolveDbPath(overridePath?: string): string {
 const commands: Record<string, string[]> = {
   init: ['company', 'timezone'], doctor: [], agents: [],
   models: ['connector', 'model', 'label', 'base-url', 'default'],
-  colab: ['title', 'objective', 'runtime', 'out'],
-  workflows: ['input', 'model-id'],
+  colab: ['title', 'objective', 'runtime', 'out', 'in'],
+  workflows: ['input', 'model-id', 'note'],
+  runs: ['limit', 'out'],
   approvals: ['version', 'note', 'out'],
   sales: ['kind', 'title', 'buyer', 'country', 'industry', 'url', 'budget', 'deadline', 'eligibility', 'evidence'],
   projects: ['status', 'add-milestone', 'due', 'qa-note', 'out'],
@@ -103,15 +105,41 @@ function parseCommand(argv: string[]) {
     if (sub !== 'add' && commands.models.some(f => flags.has(f))) throw new Error('Use models add to set options.');
   } else if (cmd === 'agents') {
     if (rest.length && !(sub === 'list' && rest.length === 1) &&
-        !(sub === 'activate' && rest.slice(1).join(' ').trim())) throw new Error('Use agents or agents activate NAME.');
+        !(['activate', 'deactivate', 'revoke'].includes(sub) && rest.slice(1).join(' ').trim())) {
+      throw new Error('Use agents or agents activate|deactivate|revoke NAME.');
+    }
   } else if (cmd === 'colab') {
-    if (rest.length > 1 || (sub && !['status', 'export'].includes(sub)) ||
-        (sub !== 'export' && commands.colab.some(f => flags.has(f)))) throw new Error('Use colab status or colab export.');
-    const runtime = flags.get('runtime');
-    if (runtime && !['cpu', 't4', 'l4'].includes(runtime)) throw new Error('Choose --runtime cpu, t4 or l4.');
+    if (!sub || sub === 'status') {
+      if (rest.length > 1 || commands.colab.some(f => flags.has(f))) throw new Error('Use colab status, colab export, or colab import --in FILE.json.');
+    } else if (sub === 'export') {
+      if (rest.length > 1 || flags.has('in')) throw new Error('Use colab export [--title T] [--objective O] [--runtime cpu|t4|l4] [--out FILE].');
+      const runtime = flags.get('runtime');
+      if (runtime && !['cpu', 't4', 'l4'].includes(runtime)) throw new Error('Choose --runtime cpu, t4 or l4.');
+    } else if (sub === 'import') {
+      if (rest.length > 1 || ['title', 'objective', 'runtime', 'out'].some(f => flags.has(f))) throw new Error('Use colab import --in FILE.json.');
+    } else {
+      throw new Error('Use colab status, colab export, or colab import --in FILE.json.');
+    }
   } else if (cmd === 'workflows') {
-    if (sub !== 'run' ? (rest.length > 1 || (sub && sub !== 'list') || flags.has('input') || flags.has('model-id')) : rest.length > 2)
-      throw new Error('Use workflows list or workflows run [ID] --input TASK.');
+    if (!sub || sub === 'list') {
+      if (rest.length > 1 || commands.workflows.some(f => flags.has(f))) throw new Error('Use workflows list, workflows run [ID] --input TASK, or workflows resume RUN_ID [--note TEXT].');
+    } else if (sub === 'run') {
+      if (rest.length > 2 || flags.has('note')) throw new Error('Use workflows run [ID] --input TASK [--model-id ID].');
+    } else if (sub === 'resume') {
+      if (rest.length !== 2 || !rest[1].trim() || flags.has('input')) throw new Error('Use workflows resume RUN_ID [--note TEXT] [--model-id ID].');
+    } else {
+      throw new Error('Use workflows list, workflows run [ID] --input TASK, or workflows resume RUN_ID [--note TEXT].');
+    }
+  } else if (cmd === 'runs') {
+    if (!sub || sub === 'list') {
+      if (rest.length > 1 || flags.has('out')) throw new Error('Use runs [list] [--limit N], runs export RUN_ID [--out FILE], or runs cancel RUN_ID.');
+    } else if (sub === 'export') {
+      if (rest.length !== 2 || !rest[1].trim() || flags.has('limit')) throw new Error('Use runs export RUN_ID [--out FILE].');
+    } else if (sub === 'cancel') {
+      if (rest.length !== 2 || !rest[1].trim() || commands.runs.some(f => flags.has(f))) throw new Error('Use runs cancel RUN_ID.');
+    } else {
+      throw new Error('Use runs [list] [--limit N], runs export RUN_ID [--out FILE], or runs cancel RUN_ID.');
+    }
   } else if (cmd === 'approvals') {
     if (!sub || sub === 'list') {
       if (rest.length > 1 || commands.approvals.some(f => flags.has(f))) throw new Error('Use approvals [list], approve|reject|snooze ID --version N, or export ID [--out FILE].');
@@ -186,15 +214,18 @@ export function printHelp(): string {
     '  nexora init [--company NAME]     Initialize a local Nexora workspace & 13 employee templates',
     '  nexora doctor [--json]           Check Node runtime, SQLite integrity, and local connectors',
     '  nexora agents [--json]           List AI employees, roles, tool counts, and active status',
-    '  nexora agents activate <NAME>    Activate a seeded or custom employee by name',
+    '  nexora agents activate|deactivate|revoke <NAME>  Manage an employee status',
     '  nexora models list [--json]      List user-added AI providers and models',
     '  nexora models add --connector X --model Y [--label L] [--base-url U]',
     '  nexora models enable|disable <ID> Toggle an added AI model on or off',
     '  nexora models remove <ID>        Remove local profile and its dedicated key only',
     '  nexora colab status [--json]     Show JSON exchange status (live Colab MCP on HOLD)',
     '  nexora colab export [--out FILE] Export job JSON for a separate runner',
+    '  nexora colab import --in FILE.json  Import validated Colab result JSON',
     '  nexora workflows [--json]        List configured multi-agent workflows',
     '  nexora workflows run [ID] --input "TASK"  Offline workflow or --model-id ID for local Ollama',
+    '  nexora workflows resume <RUN_ID> [--note TEXT]  Approve gate & continue paused run',
+    '  nexora runs [list|export <ID>|cancel <ID>]  Inspect, export, or cancel runs',
     '  nexora approvals [list] [--json] List drafts waiting for manual owner approval',
     '  nexora approvals approve|reject|snooze <ID> --version <N> [--note TEXT]',
     '  nexora approvals export <ID> [--out FILE]  Export an approved proposal as Markdown',
@@ -368,7 +399,8 @@ export async function runCli(argv: string[]): Promise<{ code: number; stdout: st
     }
 
     if (cmd === 'agents') {
-      if (rest[0] === 'activate' && rest[1]) {
+      if (['activate', 'deactivate', 'revoke'].includes(rest[0]) && rest[1]) {
+        const action = rest[0] as 'activate' | 'deactivate' | 'revoke';
         const query = rest.slice(1).join(' ').trim().toLowerCase();
         const employees = business.listEmployees(ws.id);
         const exact = employees.filter(e => e.name.toLowerCase() === query);
@@ -378,10 +410,18 @@ export async function runCli(argv: string[]): Promise<{ code: number; stdout: st
         if (!match) {
           return { code: 1, stdout: '', stderr: `No employee matching "${query}". Run "nexora agents" to list all.\n` };
         }
-        const updated = business.updateEmployee(ws.id, match.id, { active: true }, 'Activated via nexora CLI');
+        if (action === 'revoke') {
+          const revoked = business.revokeEmployee(ws.id, match.id);
+          const out = asJson
+            ? JSON.stringify(revoked, null, 2)
+            : `Revoked employee "${revoked.name}" (v${revoked.version}, all tool access halted).`;
+          return { code: 0, stdout: out + '\n', stderr: '' };
+        }
+        const active = action === 'activate';
+        const updated = business.updateEmployee(ws.id, match.id, { active }, `${active ? 'Activated' : 'Deactivated'} via nexora CLI`);
         const out = asJson
           ? JSON.stringify(updated, null, 2)
-          : `Activated employee "${updated.name}" (v${updated.version}, tools: ${updated.allowedTools.join(', ') || 'none'}).`;
+          : `${active ? 'Activated' : 'Deactivated'} employee "${updated.name}" (v${updated.version}, tools: ${updated.allowedTools.join(', ') || 'none'}).`;
         return { code: 0, stdout: out + '\n', stderr: '' };
       }
       const emps = business.listEmployees(ws.id);
@@ -565,7 +605,10 @@ export async function runCli(argv: string[]): Promise<{ code: number; stdout: st
           asJson,
         );
       }
-      return { code: 1, stdout: '', stderr: `Unknown colab subcommand "${sub}". Try: status, export.\n` };
+      if (sub === 'import') {
+        return handleColabImport(db, usage, ws.id, { inPath: flags.get('in') }, asJson);
+      }
+      return { code: 1, stdout: '', stderr: `Unknown colab subcommand "${sub}". Try: status, export, import.\n` };
     }
 
     if (cmd === 'workflows') {
@@ -580,7 +623,30 @@ export async function runCli(argv: string[]): Promise<{ code: number; stdout: st
           asJson,
         );
       }
+      if (sub === 'resume') {
+        return await handleWorkflowResume(
+          orchestrator,
+          ws.id,
+          rest[1],
+          { note: flags.get('note'), userModelId: flags.get('model-id') },
+          asJson,
+        );
+      }
       return handleWorkflowsList(orchestrator, ws.id, asJson);
+    }
+
+    if (cmd === 'runs') {
+      const sub = rest[0] || 'list';
+      if (sub === 'list') {
+        return handleRunsList(orchestrator, ws.id, flags.get('limit'), asJson);
+      }
+      if (sub === 'export') {
+        return handleRunsExport(orchestrator, ws.id, rest[1], { outPath: flags.get('out') }, asJson);
+      }
+      if (sub === 'cancel') {
+        return await handleRunsCancel(orchestrator, ws.id, rest[1], asJson);
+      }
+      return { code: 1, stdout: '', stderr: `Unknown runs subcommand "${sub}". Try: list, export, cancel.\n` };
     }
 
     if (cmd === 'approvals') {

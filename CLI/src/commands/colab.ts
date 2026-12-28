@@ -85,3 +85,43 @@ export function handleColabExport(
     stderr: '',
   };
 }
+
+export function handleColabImport(
+  db: DesktopDatabase,
+  usage: UsageService,
+  workspaceId: string,
+  opts: { inPath?: string },
+  asJson: boolean,
+): CliResult {
+  if (!opts.inPath || !opts.inPath.trim()) {
+    return { code: 1, stdout: '', stderr: 'Specify a Colab result JSON file with --in <file.json>.\n' };
+  }
+  const sourcePath = path.resolve(opts.inPath.trim());
+  if (!sourcePath.toLowerCase().endsWith('.json')) {
+    return { code: 1, stdout: '', stderr: 'Colab result import accepts local .json files only.\n' };
+  }
+  let raw: string;
+  try {
+    const info = fs.lstatSync(sourcePath);
+    if (!info.isFile() || info.size > 2 * 1024 * 1024) {
+      return { code: 1, stdout: '', stderr: 'Colab result file must be a regular JSON file of at most 2 MiB.\n' };
+    }
+    raw = fs.readFileSync(sourcePath, 'utf8');
+  } catch {
+    return { code: 1, stdout: '', stderr: `Could not read Colab result file: ${sourcePath}\n` };
+  }
+
+  const colab = new ColabIntegrationService(db, usage);
+  const res = colab.importJobResult(workspaceId, raw);
+  if (asJson) {
+    return { code: res.accepted ? 0 : 1, stdout: JSON.stringify(res, null, 2) + '\n', stderr: '' };
+  }
+  if (!res.accepted) {
+    return { code: 1, stdout: '', stderr: `${res.reason}\n` };
+  }
+  return {
+    code: 0,
+    stdout: `Imported Colab result ${res.jobId} (runtime=${res.runtimeMinutes ?? 0} min, staged for review — forged approvals stripped).\n`,
+    stderr: '',
+  };
+}

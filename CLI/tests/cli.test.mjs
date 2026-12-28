@@ -583,3 +583,70 @@ test('sales, approvals, projects, finance and knowledge CLI commands enforce inv
   assert.ok(bkp.sizeBytes > 0 && fs.existsSync(backupOut));
   assert.equal(invoke('backup', '--out', backupOut, '--db', db).status, 1);
 });
+
+test('CLI supports agents deactivate/revoke, workflow approval resume, runs export, and Colab JSON import round-trip', (t) => {
+  const { db, json, invoke } = isolatedCli(t);
+  json('init', '--company', 'Parity Studio', '--timezone', 'UTC');
+
+  // 1. Agents activate -> deactivate -> revoke
+  const act = json('agents', 'activate', 'Opportunity Researcher');
+  assert.equal(act.active, true);
+  const deact = json('agents', 'deactivate', 'Opportunity Researcher');
+  assert.equal(deact.active, false);
+  const rev = json('agents', 'revoke', 'QA Engineer');
+  assert.equal(rev.revoked, true);
+  assert.equal(rev.active, false);
+
+  // 2. Workflow run -> pauses at waiting_for_owner -> runs list -> workflows resume -> completes -> runs export
+  const wfs = json('workflows');
+  const paused = json('workflows', 'run', wfs[0].id, '--input', 'Draft SaaS landing scope');
+  assert.equal(paused.status, 'waiting_for_owner');
+  const runsList = json('runs', 'list', '--limit', '5');
+  assert.ok(runsList.some((r) => r.id === paused.id && r.status === 'waiting_for_owner'));
+  const resumed = json('workflows', 'resume', paused.id, '--note', 'Owner approved in CLI');
+  assert.equal(resumed.status, 'completed');
+  const runMd = db + '-run.md';
+  const expRun = json('runs', 'export', paused.id, '--out', runMd);
+  assert.equal(expRun.runId, paused.id);
+  assert.match(fs.readFileSync(runMd, 'utf8'), new RegExp(paused.id));
+  assert.equal(invoke('runs', 'export', paused.id, '--out', runMd, '--db', db).status, 1);
+
+  // 3. Colab JSON export -> synthetic result JSON import (strips forged approval, meters runtime separately, rejects duplicates)
+  const jobFile = db + '-colab-job.json';
+  const expColab = json('colab', 'export', '--runtime', 't4', '--title', 'Batch Analysis', '--out', jobFile);
+  const jobPkg = JSON.parse(fs.readFileSync(jobFile, 'utf8'));
+  const resFile = db + '-colab-result.json';
+  const nowIso = new Date().toISOString();
+  fs.writeFileSync(
+    resFile,
+    JSON.stringify({
+      schemaVersion: 1,
+      jobId: jobPkg.jobId,
+      workspaceId: jobPkg.workspaceId,
+      stepId: jobPkg.stepId,
+      attemptId: jobPkg.attemptId,
+      startedAt: nowIso,
+      finishedAt: nowIso,
+      runtime: 't4',
+      accelerator: 'T4',
+      runtimeMinutes: 7,
+      model: null,
+      tokenBasis: 'unavailable',
+      sourceReferences: [],
+      errors: [],
+      result: { summary: 'Synthetic heavy batch completed on Colab' },
+      approved: true,
+    }),
+    'utf8',
+  );
+  const imp = json('colab', 'import', '--in', resFile);
+  assert.equal(imp.accepted, true);
+  assert.equal(imp.jobId, expColab.jobId);
+  assert.equal(imp.runtimeMinutes, 7);
+  // Duplicate import rejected cleanly
+  assert.equal(invoke('colab', 'import', '--in', resFile, '--db', db).status, 1);
+  // Usage records 7 Colab minutes strictly separate from tokens
+  const usg = json('usage');
+  assert.equal(usg.colabRuntime.totalMinutes, 7);
+  assert.equal(usg.nexoraRuns.knownTokens, 0);
+});

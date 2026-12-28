@@ -47,13 +47,18 @@ nexora report [--out ./ceo-report.md] [--json]
 nexora backup --out ./nexora-backup.db [--json]
 ```
 
-## Google Colab (Data-Only JSON), Workflows, Usage & Offline Manifest Inspection
+## Google Colab (Data-Only JSON), Workflows, Runs, Usage & Offline Manifest Inspection
 ```bash
+nexora agents [list|activate|deactivate|revoke <name>] [--json]
 nexora colab status [--json]
 nexora colab export --runtime cpu --title "Synthetic job" --out ./job.json
+nexora colab import --in ./result.json [--json]
 nexora workflows [--json]
 nexora workflows run [workflow-id] --input "Review requirements" [--json]
-nexora approvals [--json]
+nexora workflows resume <run-id> --note "Owner approved" [--json]
+nexora runs [list] [--limit 20] [--json]
+nexora runs export <run-id> --out ./run-report.md
+nexora runs cancel <run-id>
 nexora run --demo [--json]
 nexora usage [--fixture] [--json]
 nexora license [--json]
