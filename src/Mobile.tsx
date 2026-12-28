@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import './mobile.css';
+import { mergeTaskFile, taskMarkdown } from './taskFiles';
 import {
   ArrowLeft, ArrowUpRight, Check, ChevronRight, Circle, Copy, Download,
   FileUp, ListChecks, Plus, Smartphone, Trash2,
@@ -64,7 +65,7 @@ export default function Mobile() {
   const count = tasks.filter(task => task.done).length;
   const visible = tasks.map((task, i) => ({ task, i }))
     .filter(({ task }) => filter === 'All' || task.done === (filter === 'Done'));
-  const text = '# ' + draft.title.trim() + '\n\n' + draft.notes;
+  const text = taskMarkdown(draft);
 
   function edit(i: number, task: Task) {
     session.current++;
@@ -100,11 +101,7 @@ export default function Mobile() {
       const notes = await file.text();
       // A new draft can reuse the same index after Back or Delete.
       if (editor !== session.current) return;
-      setDraft(old => ({
-        ...old,
-        notes: [old.notes, notes].filter(Boolean).join('\n\n'),
-        title: old.title.trim() ? old.title : Array.from(file.name).slice(0, 140).join(''),
-      }));
+      setDraft(old => ({ ...old, ...mergeTaskFile(old, file.name, notes) }));
       notify('Imported. Review before saving.');
     } catch {
       if (editor === session.current) notify('Could not read this file.');
