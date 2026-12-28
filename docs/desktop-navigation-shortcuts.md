@@ -3,7 +3,7 @@
 Nexora AI Desktop is engineered for fast keyboard-first navigation with clean top-corner Back / Forward history.
 
 ## Top-Corner Navigation Controls
-- **Setup Wizard (`← Back`):** Returns from Step 2 → Step 1, or exits Step 1 straight back into the main workspace immediately.
+- **Workspace setup** offers two steps. **Continue** saves your details and opens the reply mode choice. **Back** returns to your details. **Skip setup** opens a new workspace with defaults. **Save and open workspace** keeps your current mode. You can reopen setup in Settings.
 - **Main Topbar (`← Back` / `→`):** Tracks up to 20 navigation steps across Chat, Workflows, Approvals, Employees, Connections, Usage, and Settings.
 
 ## Keyboard Shortcuts
