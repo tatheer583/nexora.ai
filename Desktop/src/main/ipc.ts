@@ -416,7 +416,7 @@ export function registerIpcHandlers(ctx: AppRuntimeContext): void {
       filters: [{ name: 'Markdown Proposal', extensions: ['md'] }],
     });
     if (save.canceled || !save.filePath) return { savedPath: null, version };
-    await fs.promises.writeFile(save.filePath, markdown, { encoding: 'utf8', flag: 'wx', mode: 0o600 });
+    await fs.promises.writeFile(save.filePath, markdown, { encoding: 'utf8', mode: 0o600 });
     ctx.db.logActivity(String(workspaceId), 'approval', 'info', `Exported approved proposal v${version}`, save.filePath);
     return { savedPath: save.filePath, version };
   });
@@ -435,6 +435,42 @@ export function registerIpcHandlers(ctx: AppRuntimeContext): void {
       patch as Parameters<BusinessService['updateProject']>[2],
       ws?.role ?? 'read_only',
     );
+  });
+  handle('nexora:projects:exportMd', async (workspaceId: unknown, projectId: unknown) => {
+    const exported = ctx.business.exportProjectMarkdown(String(workspaceId), String(projectId));
+    const win = ctx.getMainWindow();
+    const save = await dialog.showSaveDialog(win ?? (undefined as never), {
+      defaultPath: path.join(app.getPath('documents'), `nexora-project-${String(projectId)}.md`),
+      filters: [{ name: 'Markdown Project Brief', extensions: ['md'] }],
+    });
+    if (save.canceled || !save.filePath) return { savedPath: null };
+    await fs.promises.writeFile(save.filePath, exported.markdown, { encoding: 'utf8', mode: 0o600 });
+    ctx.db.logActivity(String(workspaceId), 'workflow', 'info', `Exported project brief: ${exported.name}`, save.filePath);
+    return { savedPath: save.filePath };
+  });
+
+  handle('nexora:reports:generate', (workspaceId: unknown) => {
+    const wsId = String(workspaceId);
+    const ws = ctx.db.getWorkspace(wsId);
+    const usageSummary = ctx.usage.getSummary({ workspaceId: wsId, range: 'all', timezone: ws?.timezone || 'UTC' });
+    const runs = ctx.orchestrator.listRuns(wsId, 20);
+    return ctx.business.generateExecutiveReport(wsId, { usageSummary, runs });
+  });
+  handle('nexora:reports:exportMd', async (workspaceId: unknown) => {
+    const wsId = String(workspaceId);
+    const ws = ctx.db.getWorkspace(wsId);
+    const usageSummary = ctx.usage.getSummary({ workspaceId: wsId, range: 'all', timezone: ws?.timezone || 'UTC' });
+    const runs = ctx.orchestrator.listRuns(wsId, 20);
+    const report = ctx.business.generateExecutiveReport(wsId, { usageSummary, runs });
+    const win = ctx.getMainWindow();
+    const save = await dialog.showSaveDialog(win ?? (undefined as never), {
+      defaultPath: path.join(app.getPath('documents'), `nexora-ceo-report-${report.generatedAt.slice(0, 10)}.md`),
+      filters: [{ name: 'Markdown Report', extensions: ['md'] }],
+    });
+    if (save.canceled || !save.filePath) return { savedPath: null, generatedAt: report.generatedAt };
+    await fs.promises.writeFile(save.filePath, report.markdown, { encoding: 'utf8', mode: 0o600 });
+    ctx.db.logActivity(wsId, 'system', 'info', 'Exported Executive Operations Report', save.filePath);
+    return { savedPath: save.filePath, generatedAt: report.generatedAt };
   });
 
   handle('nexora:finance:summary', (workspaceId: unknown) => ctx.business.getFinanceSummaryByCurrency(String(workspaceId)));

@@ -101,6 +101,12 @@ const nexoraApi = {
       ipcRenderer.invoke('nexora:projects:confirmWin', workspaceId, oppId),
     update: (workspaceId: string, projectId: string, patch: unknown) =>
       ipcRenderer.invoke('nexora:projects:update', workspaceId, projectId, patch),
+    exportMd: (workspaceId: string, projectId: string) =>
+      ipcRenderer.invoke('nexora:projects:exportMd', workspaceId, projectId),
+  },
+  reports: {
+    generate: (workspaceId: string) => ipcRenderer.invoke('nexora:reports:generate', workspaceId),
+    exportMd: (workspaceId: string) => ipcRenderer.invoke('nexora:reports:exportMd', workspaceId),
   },
   finance: {
     summary: (workspaceId: string) => ipcRenderer.invoke('nexora:finance:summary', workspaceId),

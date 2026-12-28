@@ -830,4 +830,39 @@ test('Manual opportunities, proposal drafting/export, project milestones and kno
   assert.equal(edited.scope, 'imported_source');
   assert.equal(edited.trusted, false);
   assert.equal(edited.title, 'Updated External Notes');
+
+  // Project brief export redacts accidental secrets and includes milestones
+  const brief = business.exportProjectMarkdown(ws.id, prj.id);
+  assert.match(brief.markdown, /Web Development Portal/);
+  assert.match(brief.markdown, /\[x\] Written scope/);
+  assert.match(brief.markdown, /12 responsive checks/);
+
+  // Executive Operations Report separates real records from demo fixtures and redacts secrets
+  const fakeSecret = 'sk-' + 'abcdefghijklmnopqrstuvwxyz1234567890';
+  business.updateProject(ws.id, prj.id, { qaEvidence: `Check token ${fakeSecret}` }, 'owner');
+  const briefRedacted = business.exportProjectMarkdown(ws.id, prj.id);
+  assert.doesNotMatch(briefRedacted.markdown, /sk-abcdef/);
+  assert.match(briefRedacted.markdown, /\[REDACTED/);
+
+  business.addFinanceEntry(
+    ws.id,
+    { projectId: prj.id, kind: 'receipt', amountCents: 180000, currency: 'USD', reference: 'REC-REP-1', note: 'Deposit' },
+    'owner',
+  );
+  business.addFinanceEntry(
+    ws.id,
+    { projectId: prj.id, kind: 'invoice_draft', amountCents: 270000, currency: 'USD', reference: 'INV-REP-1', note: 'Balance draft' },
+    'owner',
+  );
+  const report = business.generateExecutiveReport(ws.id);
+  assert.equal(report.companyName, 'Craft Studio');
+  assert.equal(report.metrics.opportunities.realWon, 1);
+  assert.equal(report.metrics.opportunities.realClosedOrLost, 1);
+  assert.equal(report.metrics.projects.totalReal, 1);
+  assert.equal(report.metrics.projects.milestonesDone, 1);
+  assert.equal(report.metrics.financeByCurrency.USD.receiptsCents, 180000);
+  assert.equal(report.metrics.financeByCurrency.USD.invoiceDraftsCents, 270000);
+  assert.match(report.markdown, /Craft Studio — Executive Operations Report/);
+  assert.match(report.markdown, /Receipts 1800\.00/);
+  assert.match(report.markdown, /Draft Invoices \(non-revenue\) 2700\.00/);
 });

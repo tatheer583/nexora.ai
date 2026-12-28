@@ -329,7 +329,8 @@ export const ProjectsView: React.FC<{
     patch: Partial<Pick<ProjectRecord, 'status' | 'scope' | 'designPreviewNote' | 'codeReviewNote' | 'qaEvidence' | 'milestones' | 'deliveryChecklist'>>,
   ) => Promise<void>;
   onCreateDraftInvoice: (projectId: string, amountCents: number, currency: string, reference: string, note: string) => Promise<void>;
-}> = ({ projects, onUpdateProject, onCreateDraftInvoice }) => {
+  onExportProject?: (projectId: string) => Promise<string | null>;
+}> = ({ projects, onUpdateProject, onCreateDraftInvoice, onExportProject }) => {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [projError, setProjError] = useState('');
   const [projStatus, setProjStatus] = useState('');
@@ -406,6 +407,27 @@ export const ProjectsView: React.FC<{
                   >
                     + Draft Invoice
                   </button>
+                  {onExportProject && (
+                    <button
+                      className="btn btn-sm"
+                      disabled={busyId === p.id}
+                      onClick={async () => {
+                        setBusyId(p.id);
+                        setProjError('');
+                        setProjStatus('');
+                        try {
+                          const saved = await onExportProject(p.id);
+                          if (saved) setProjStatus(`Exported project brief to ${saved}`);
+                        } catch (err) {
+                          setProjError(String((err as Error)?.message || 'Could not export project brief.'));
+                        } finally {
+                          setBusyId(null);
+                        }
+                      }}
+                    >
+                      Export .md
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -1038,6 +1060,8 @@ export const ActivitySettingsView: React.FC<{
   onOpenExternal?: (url: string) => void;
   onUpdateWorkspace: (patch: Partial<WorkspaceRecord>) => Promise<void>;
   onBackup: () => Promise<void>;
+  onGenerateReport?: () => Promise<{ generatedAt: string; markdown: string }>;
+  onExportReport?: () => Promise<string | null>;
   onDeleteWorkspaceData: () => Promise<void>;
 }> = ({
   mode,
@@ -1054,6 +1078,8 @@ export const ActivitySettingsView: React.FC<{
   onOpenExternal,
   onUpdateWorkspace: saveWorkspace,
   onBackup,
+  onGenerateReport,
+  onExportReport,
   onDeleteWorkspaceData,
 }) => {
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -1061,6 +1087,10 @@ export const ActivitySettingsView: React.FC<{
   const [actQuery, setActQuery] = useState('');
   const [actCategory, setActCategory] = useState<'all' | ActivityLogEntry['category']>('all');
   const [actLevel, setActLevel] = useState<'all' | ActivityLogEntry['level']>('all');
+  const [reportPreview, setReportPreview] = useState('');
+  const [reportBusy, setReportBusy] = useState(false);
+  const [reportStatus, setReportStatus] = useState('');
+  const [reportError, setReportError] = useState('');
   const onUpdateWorkspace = async (patch: Partial<WorkspaceRecord>) => {
     setSettingsError('');
     try { await saveWorkspace(patch); }
@@ -1080,66 +1110,150 @@ export const ActivitySettingsView: React.FC<{
       return `${a.message} ${a.detail} ${a.category}`.toLowerCase().includes(q);
     });
     return (
-      <div className="card">
-        <div className="card-header">
-          <h2 className="card-title">Private Audit &amp; Activity Log ({filteredAct.length} of {activity.length})</h2>
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            <input
-              aria-label="Filter activity log"
-              className="input"
-              style={{ width: 200 }}
-              placeholder="Search activity..."
-              value={actQuery}
-              onChange={(e) => setActQuery(e.target.value)}
-            />
-            <select
-              aria-label="Filter activity category"
-              className="select"
-              style={{ width: 130 }}
-              value={actCategory}
-              onChange={(e) => setActCategory(e.target.value as 'all' | ActivityLogEntry['category'])}
-            >
-              <option value="all">All categories</option>
-              <option value="system">system</option>
-              <option value="workflow">workflow</option>
-              <option value="approval">approval</option>
-              <option value="connector">connector</option>
-              <option value="colab">colab</option>
-              <option value="usage">usage</option>
-              <option value="security">security</option>
-            </select>
-            <select
-              aria-label="Filter activity level"
-              className="select"
-              style={{ width: 110 }}
-              value={actLevel}
-              onChange={(e) => setActLevel(e.target.value as 'all' | ActivityLogEntry['level'])}
-            >
-              <option value="all">All levels</option>
-              <option value="info">info</option>
-              <option value="warn">warn</option>
-              <option value="error">error</option>
-            </select>
+      <div>
+        {(onGenerateReport || onExportReport) && (
+          <div className="card">
+            <div className="card-header">
+              <div>
+                <h2 className="card-title">Executive Operations Report</h2>
+                <p className="muted" style={{ margin: '2px 0 0' }}>
+                  Generated directly from local SQLite records (real vs demo counts separated, zero fabricated metrics).
+                </p>
+              </div>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                {onGenerateReport && (
+                  <button
+                    className="btn btn-primary btn-sm"
+                    disabled={reportBusy}
+                    onClick={async () => {
+                      setReportBusy(true);
+                      setReportError('');
+                      setReportStatus('');
+                      try {
+                        const res = await onGenerateReport();
+                        setReportPreview(res.markdown);
+                        setReportStatus(`Generated report at ${res.generatedAt.slice(0, 19).replace('T', ' ')} UTC.`);
+                      } catch (err) {
+                        setReportError(String((err as Error)?.message || 'Could not generate report.'));
+                      } finally {
+                        setReportBusy(false);
+                      }
+                    }}
+                  >
+                    {reportBusy ? 'Generating…' : 'Preview CEO Report'}
+                  </button>
+                )}
+                {onExportReport && (
+                  <button
+                    className="btn btn-sm"
+                    disabled={reportBusy}
+                    onClick={async () => {
+                      setReportBusy(true);
+                      setReportError('');
+                      setReportStatus('');
+                      try {
+                        const saved = await onExportReport();
+                        if (saved) setReportStatus(`Exported CEO report to ${saved}`);
+                      } catch (err) {
+                        setReportError(String((err as Error)?.message || 'Could not export report.'));
+                      } finally {
+                        setReportBusy(false);
+                      }
+                    }}
+                  >
+                    Export Report .md
+                  </button>
+                )}
+                {reportPreview && (
+                  <button className="btn btn-sm" onClick={() => setReportPreview('')}>
+                    Hide
+                  </button>
+                )}
+              </div>
+            </div>
+            {reportStatus && <div role="status" className="banner banner-ok">{reportStatus}</div>}
+            {reportError && <div role="alert" className="banner banner-danger">{reportError}</div>}
+            {reportPreview && (
+              <pre
+                className="mono"
+                style={{
+                  margin: '8px 0 0',
+                  padding: 12,
+                  borderRadius: 8,
+                  background: 'var(--bg-subtle)',
+                  border: '1px solid var(--border)',
+                  fontSize: 12,
+                  whiteSpace: 'pre-wrap',
+                  maxHeight: 320,
+                  overflow: 'auto',
+                }}
+              >
+                {reportPreview}
+              </pre>
+            )}
           </div>
-        </div>
-        <div className="table-wrap">
-          <table>
-            <thead><tr><th>Timestamp</th><th>Category</th><th>Level</th><th>Message</th><th>Detail</th></tr></thead>
-            <tbody>
-              {filteredAct.length === 0 && (
-                <tr><td colSpan={5} className="muted">No matching activity entries.</td></tr>
-              )}
-              {filteredAct.map((a) => (
-                <tr key={a.id}>
-                  <td className="mono muted">{a.createdAt.slice(0, 19).replace('T', ' ')}</td>
-                  <td><span className="pill">{a.category}</span></td>
-                  <td><span className={`pill ${a.level === 'error' ? 'pill-danger' : a.level === 'warn' ? 'pill-warn' : 'pill-ok'}`}>{a.level}</span></td>
-                  <td>{a.message}</td>
-                  <td className="muted">{a.detail}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        )}
+        <div className="card">
+          <div className="card-header">
+            <h2 className="card-title">Private Audit &amp; Activity Log ({filteredAct.length} of {activity.length})</h2>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              <input
+                aria-label="Filter activity log"
+                className="input"
+                style={{ width: 200 }}
+                placeholder="Search activity..."
+                value={actQuery}
+                onChange={(e) => setActQuery(e.target.value)}
+              />
+              <select
+                aria-label="Filter activity category"
+                className="select"
+                style={{ width: 130 }}
+                value={actCategory}
+                onChange={(e) => setActCategory(e.target.value as 'all' | ActivityLogEntry['category'])}
+              >
+                <option value="all">All categories</option>
+                <option value="system">system</option>
+                <option value="workflow">workflow</option>
+                <option value="approval">approval</option>
+                <option value="connector">connector</option>
+                <option value="colab">colab</option>
+                <option value="usage">usage</option>
+                <option value="security">security</option>
+              </select>
+              <select
+                aria-label="Filter activity level"
+                className="select"
+                style={{ width: 110 }}
+                value={actLevel}
+                onChange={(e) => setActLevel(e.target.value as 'all' | ActivityLogEntry['level'])}
+              >
+                <option value="all">All levels</option>
+                <option value="info">info</option>
+                <option value="warn">warn</option>
+                <option value="error">error</option>
+              </select>
+            </div>
+          </div>
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Timestamp</th><th>Category</th><th>Level</th><th>Message</th><th>Detail</th></tr></thead>
+              <tbody>
+                {filteredAct.length === 0 && (
+                  <tr><td colSpan={5} className="muted">No matching activity entries.</td></tr>
+                )}
+                {filteredAct.map((a) => (
+                  <tr key={a.id}>
+                    <td className="mono muted">{a.createdAt.slice(0, 19).replace('T', ' ')}</td>
+                    <td><span className="pill">{a.category}</span></td>
+                    <td><span className={`pill ${a.level === 'error' ? 'pill-danger' : a.level === 'warn' ? 'pill-warn' : 'pill-ok'}`}>{a.level}</span></td>
+                    <td>{a.message}</td>
+                    <td className="muted">{a.detail}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
     );

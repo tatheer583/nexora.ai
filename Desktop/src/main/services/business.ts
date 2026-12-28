@@ -6,7 +6,7 @@
  * - Projects (founder-confirmed Win workspace), Multi-Currency Finance (integer cents), Scoped Knowledge/Memory, Scheduler
  */
 import { randomUUID } from 'node:crypto';
-import { isValidTimeZone, toLocalDate } from '../../shared/accounting';
+import { formatUsdExact, isValidTimeZone, toLocalDate, type UsageSummaryReport } from '../../shared/accounting';
 import {
   ALL_TOOLS,
   type ApprovalAuditRecord,
@@ -17,11 +17,13 @@ import {
   type OpportunityRecord,
   type ProjectRecord,
   type ProposalDraft,
+  type RunRecord,
   type WorkspaceRecord,
   type WorkspaceRole,
 } from '../../shared/types';
 import { buildCompanyKnowledgeContent } from '../../shared/companyProfile';
 import type { DesktopDatabase } from '../db';
+import { sanitizeSecretStrings } from '../secrets';
 
 export { ALL_TOOLS };
 
@@ -1312,6 +1314,226 @@ export class BusinessService {
     this.db.logActivity(workspaceId, 'workflow', 'info', `Updated project: ${cur.name}`, `status=${status}`);
     const updated = this.db.conn.prepare('SELECT * FROM projects WHERE id = ?').get(projectId)!;
     return this.mapProject(updated);
+  }
+
+  public exportProjectMarkdown(
+    workspaceId: string,
+    projectId: string,
+  ): { projectId: string; name: string; markdown: string } {
+    const row = this.db.conn
+      .prepare('SELECT * FROM projects WHERE id = ? AND workspace_id = ?')
+      .get(projectId, workspaceId);
+    if (!row) throw new Error(`Project not found: ${projectId}`);
+    const p = this.mapProject(row);
+    const ws = this.db.getWorkspace(workspaceId);
+    const doneMilestones = p.milestones.filter((m) => m.done).length;
+    const doneChecklist = p.deliveryChecklist.filter((c) => c.done).length;
+    const lines = [
+      `# Project Brief: ${p.name}${p.isDemoFixture ? ' [DEMO FIXTURE]' : ''}`,
+      '',
+      `- **Workspace:** ${ws?.companyName || workspaceId}`,
+      `- **Project ID:** ${p.id}`,
+      `- **Client:** ${p.client}`,
+      `- **Status:** ${p.status}`,
+      `- **Invoice Draft Ref:** ${p.invoiceDraftRef || 'None'}`,
+      `- **Milestones Completed:** ${doneMilestones}/${p.milestones.length}`,
+      `- **Delivery Checklist:** ${doneChecklist}/${p.deliveryChecklist.length}`,
+      `- **Last Updated:** ${p.updatedAt}`,
+      '',
+      '## Scope',
+      '',
+      p.scope || '_No scope recorded._',
+      '',
+      '## Milestones',
+      '',
+      ...(p.milestones.length
+        ? p.milestones.map((m) => `- [${m.done ? 'x' : ' '}] ${m.title} (${m.due})`)
+        : ['- _No milestones recorded._']),
+      '',
+      '## Delivery Checklist',
+      '',
+      ...(p.deliveryChecklist.length
+        ? p.deliveryChecklist.map((c) => `- [${c.done ? 'x' : ' '}] ${c.item}`)
+        : ['- _No checklist items._']),
+      '',
+      '## Technical & QA Notes',
+      '',
+      `- **Design Preview:** ${p.designPreviewNote || 'Pending'}`,
+      `- **Code Review:** ${p.codeReviewNote || 'Pending'}`,
+      `- **QA Evidence:** ${p.qaEvidence || 'Pending'}`,
+      '',
+      '---',
+      '_Exported from local Nexora AI SQLite workspace for manual review._',
+    ];
+    return {
+      projectId: p.id,
+      name: p.name,
+      markdown: sanitizeSecretStrings(lines.join('\n') + '\n'),
+    };
+  }
+
+  public generateExecutiveReport(
+    workspaceId: string,
+    opts: { usageSummary?: UsageSummaryReport; runs?: RunRecord[] } = {},
+  ): {
+    generatedAt: string;
+    companyName: string;
+    metrics: {
+      employees: { total: number; active: number; inactive: number; revoked: number };
+      opportunities: {
+        realPostedOpen: number;
+        realProspects: number;
+        realInbound: number;
+        realWon: number;
+        realClosedOrLost: number;
+        demoFixtures: number;
+      };
+      proposals: { pendingReal: number; approvedReal: number; demoFixtures: number };
+      projects: { totalReal: number; activeReal: number; completedReal: number; milestonesDone: number; milestonesTotal: number; demoFixtures: number };
+      financeByCurrency: ReturnType<BusinessService['getFinanceSummaryByCurrency']>['byCurrency'];
+      runsWaitingOwner: number;
+      knowledgeDocs: number;
+    };
+    markdown: string;
+  } {
+    const ws = this.db.getWorkspace(workspaceId);
+    if (!ws) throw new Error(`Workspace not found: ${workspaceId}`);
+    const generatedAt = new Date().toISOString();
+    const emps = this.listEmployees(workspaceId);
+    const opps = this.listOpportunities(workspaceId);
+    const props = this.listProposals(workspaceId);
+    const projects = this.listProjects(workspaceId);
+    const finance = this.getFinanceSummaryByCurrency(workspaceId);
+    const docs = this.searchKnowledge(workspaceId, '', ['owner_fact', 'imported_source', 'ai_suggestion', 'restricted_client']);
+    const runs = opts.runs ?? [];
+
+    const realOpps = opps.filter((o) => !o.isDemoFixture);
+    const realProps = props.filter((p) => !p.isDemoFixture);
+    const realProjects = projects.filter((p) => !p.isDemoFixture);
+    const waitingRuns = runs.filter((r) => r.status === 'waiting_for_owner' && !r.isDemoFixture);
+    const pendingProposals = realProps.filter((p) => p.status === 'pending_approval');
+
+    const metrics = {
+      employees: {
+        total: emps.length,
+        active: emps.filter((e) => e.active && !e.revoked).length,
+        inactive: emps.filter((e) => !e.active && !e.revoked).length,
+        revoked: emps.filter((e) => e.revoked).length,
+      },
+      opportunities: {
+        realPostedOpen: realOpps.filter((o) => o.kind === 'posted' && o.status === 'open').length,
+        realProspects: realOpps.filter((o) => o.kind === 'prospect' && o.status === 'open').length,
+        realInbound: realOpps.filter((o) => o.kind === 'inbound' && o.status === 'open').length,
+        realWon: realOpps.filter((o) => o.status === 'won').length,
+        realClosedOrLost: realOpps.filter((o) => ['closed_rejected', 'suppressed', 'lost'].includes(o.status)).length,
+        demoFixtures: opps.length - realOpps.length,
+      },
+      proposals: {
+        pendingReal: pendingProposals.length,
+        approvedReal: realProps.filter((p) => p.status === 'approved_manual_only').length,
+        demoFixtures: props.length - realProps.length,
+      },
+      projects: {
+        totalReal: realProjects.length,
+        activeReal: realProjects.filter((p) => p.status === 'active' || p.status === 'qa_review').length,
+        completedReal: realProjects.filter((p) => p.status === 'completed').length,
+        milestonesDone: realProjects.reduce((acc, p) => acc + p.milestones.filter((m) => m.done).length, 0),
+        milestonesTotal: realProjects.reduce((acc, p) => acc + p.milestones.length, 0),
+        demoFixtures: projects.length - realProjects.length,
+      },
+      financeByCurrency: finance.byCurrency,
+      runsWaitingOwner: waitingRuns.length,
+      knowledgeDocs: docs.length,
+    };
+
+    const fmtCents = (cents: number) => {
+      const neg = cents < 0;
+      const abs = Math.abs(cents);
+      return `${neg ? '-' : ''}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}`;
+    };
+
+    const currencies = Object.keys(finance.byCurrency).sort();
+    const financeLines = currencies.length
+      ? currencies.map((cur) => {
+          const b = finance.byCurrency[cur];
+          return `- **${cur}:** Receipts ${fmtCents(b.receiptsCents)} · Expenses ${fmtCents(b.expensesCents)} · Model Costs ${fmtCents(b.modelCostsCents)} · **Net Profit ${fmtCents(b.profitCents)}** · Draft Invoices (non-revenue) ${fmtCents(b.invoiceDraftsCents)}`;
+        })
+      : ['- No non-demo financial entries recorded yet.'];
+
+    const projectLines = realProjects.length
+      ? realProjects.map((p) => {
+          const done = p.milestones.filter((m) => m.done).length;
+          return `- **${p.name}** (${p.client}) — \`${p.status}\`, milestones ${done}/${p.milestones.length}, invoice ref \`${p.invoiceDraftRef || 'none'}\``;
+        })
+      : ['- No confirmed non-demo client projects yet.'];
+
+    const attentionLines = [
+      ...pendingProposals.map((p) => `- [Proposal Approval] **${p.title}** (${p.targetBuyer}, v${p.version}, ${p.currency} ${p.estimatedPriceUsd})`),
+      ...waitingRuns.map((r) => `- [Workflow Gate] Run \`${r.id}\`: ${r.instruction.slice(0, 90)}`),
+    ];
+
+    const usageLines: string[] = [];
+    if (opts.usageSummary) {
+      const u = opts.usageSummary;
+      usageLines.push(
+        `- **Nexora Local Runs:** ${u.nexoraRuns.knownTokens.toLocaleString('en-US')} known tokens (${u.nexoraRuns.unmeteredRequests}/${u.nexoraRuns.totalRequests} unmetered) · ${u.nexoraRuns.topModelAnswer}`,
+      );
+      if (u.nexoraRuns.byModel.length > 0) {
+        for (const m of u.nexoraRuns.byModel.slice(0, 5)) {
+          const cost = m.actualChargeUsd != null ? `${formatUsdExact(m.actualChargeUsd)} actual` : formatUsdExact(m.estimatedCostUsd);
+          usageLines.push(`  - \`${m.model}\`: ${m.knownTokens != null ? m.knownTokens.toLocaleString('en-US') : 'Unknown'} tokens (${cost})`);
+        }
+      }
+      usageLines.push(
+        `- **Imported Provider Totals (UTC, separate):** ${u.providerTotals.bySourceAndModel.length ? u.providerTotals.bySourceAndModel.map((p) => `${p.source}/${p.model}=${p.knownTokens.toLocaleString('en-US')} (${p.utcDate} UTC)`).join(', ') : 'None imported'}`,
+      );
+      usageLines.push(`- **Colab Runtime (separate from tokens):** ${u.colabRuntime.totalMinutes} minutes`);
+    }
+
+    const lines = [
+      `# ${ws.companyName} — Executive Operations Report`,
+      '',
+      `- **Generated:** ${generatedAt}`,
+      `- **Workspace Timezone:** ${ws.timezone}`,
+      `- **Execution Posture:** ${ws.globalPaused ? 'EMERGENCY PAUSED' : 'Active (Manual trigger only · Zero auto-send)'}`,
+      `- **AI Employees:** ${metrics.employees.active} active · ${metrics.employees.inactive} inactive · ${metrics.employees.revoked} revoked (${metrics.employees.total} total)`,
+      `- **Company Memory Documents:** ${metrics.knowledgeDocs}`,
+      '',
+      '## 1. Pending Owner Approvals & Attention Queue',
+      '',
+      ...(attentionLines.length ? attentionLines : ['- No pending non-demo approvals or paused workflow gates.']),
+      '',
+      '## 2. Sales Pipeline (Real Records Only)',
+      '',
+      `- **Posted Open Opportunities:** ${metrics.opportunities.realPostedOpen}`,
+      `- **Speculative Prospects (kept separate):** ${metrics.opportunities.realProspects}`,
+      `- **Inbound Enquiries:** ${metrics.opportunities.realInbound}`,
+      `- **Confirmed Wins:** ${metrics.opportunities.realWon}`,
+      `- **Closed / Rejected / Lost:** ${metrics.opportunities.realClosedOrLost}`,
+      `- **Proposals:** ${metrics.proposals.pendingReal} pending review · ${metrics.proposals.approvedReal} approved (manual export only)`,
+      ...(metrics.opportunities.demoFixtures > 0 || metrics.proposals.demoFixtures > 0
+        ? [`- _Demo fixtures excluded from counts above: ${metrics.opportunities.demoFixtures} opportunities, ${metrics.proposals.demoFixtures} drafts._`]
+        : []),
+      '',
+      '## 3. Client Delivery Projects',
+      '',
+      ...projectLines,
+      '',
+      '## 4. Multi-Currency Finance Summary (Demo Fixtures Excluded)',
+      '',
+      ...financeLines,
+      ...(usageLines.length ? ['', '## 5. Model Usage & Colab Runtime', '', ...usageLines] : []),
+      '',
+      '---',
+      '_Generated strictly from local SQLite workspace records. Zero fabricated metrics, zero automatic external messaging._',
+    ];
+
+    return {
+      generatedAt,
+      companyName: ws.companyName,
+      metrics,
+      markdown: sanitizeSecretStrings(lines.join('\n') + '\n'),
+    };
   }
 
   private mapProject(r: Record<string, unknown>): ProjectRecord {

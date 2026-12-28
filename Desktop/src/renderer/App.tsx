@@ -817,6 +817,14 @@ export const App: React.FC = () => {
                 });
                 await loadWorkspaceData(workspace.id);
               }}
+              onExportProject={async (projectId) => {
+                const res = (await window.nexora.projects.exportMd(workspace.id, projectId)) as { savedPath: string | null };
+                if (res.savedPath) {
+                  await loadWorkspaceData(workspace.id);
+                  setToast(`Exported project brief to ${res.savedPath}`);
+                }
+                return res.savedPath;
+              }}
             />
           )}
 
@@ -886,6 +894,17 @@ export const App: React.FC = () => {
               onBackup={async () => {
                 const res = await window.nexora.workspace.backup(workspace.id);
                 if (res) setToast(`Created verified backup at ${res.path} (${res.sizeBytes} bytes).`);
+              }}
+              onGenerateReport={async () => {
+                return (await window.nexora.reports.generate(workspace.id)) as { generatedAt: string; markdown: string };
+              }}
+              onExportReport={async () => {
+                const res = (await window.nexora.reports.exportMd(workspace.id)) as { savedPath: string | null };
+                if (res.savedPath) {
+                  await loadWorkspaceData(workspace.id);
+                  setToast(`Exported Executive Report to ${res.savedPath}`);
+                }
+                return res.savedPath;
               }}
               onDeleteWorkspaceData={async () => {
                 await window.nexora.workspace.deleteData(workspace.id);
