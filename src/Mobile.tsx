@@ -51,6 +51,22 @@ export default function Mobile() {
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty]);
 
+  useEffect(() => {
+    // Storage events originate in other tabs. Never reset an open editor, even
+    // while it still looks clean: the file picker may be reading a document.
+    function refresh(event: StorageEvent) {
+      if (event.key !== null && event.key !== key) return;
+      if (index !== null) {
+        notify('Tasks changed in another tab. Your draft is still here. Export it before leaving.');
+        return;
+      }
+      setTasks(loadTasks());
+      notify('Task list refreshed from another tab.');
+    }
+    window.addEventListener('storage', refresh);
+    return () => window.removeEventListener('storage', refresh);
+  }, [index]);
+
   if (!tasks) {
     return (
       <main className="phone-workspace">
@@ -203,7 +219,10 @@ export default function Mobile() {
         <>
           <div className="phone-actions sticky-edit">
             <button className="phone-back" onClick={() => {
-              if (!dirty || confirm('Discard unsaved edits?')) closeEditor();
+              if (!dirty || confirm('Discard unsaved edits?')) {
+                closeEditor();
+                setTasks(loadTasks());
+              }
             }}><ArrowLeft size={17} /> Back</button>
             <button className="phone-button primary" disabled={importing || !draft.title.trim()} onClick={() => {
               const next = tasks.slice();
