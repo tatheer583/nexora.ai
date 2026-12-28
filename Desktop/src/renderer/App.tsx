@@ -353,7 +353,7 @@ export const App: React.FC = () => {
     );
   }
 
-  const pendingApprovals = proposals.filter((p) => p.status === 'pending_approval').length;
+  const pendingApprovals = proposals.filter(p => p.workspaceId === workspace.id && !p.isDemoFixture && p.status === 'pending_approval').length;
 
   const navItems: Array<{ key: NavKey; badge?: number }> = [
     { key: 'chat' },
@@ -362,8 +362,8 @@ export const App: React.FC = () => {
     { key: 'employees', badge: employees.filter((e) => e.active).length || undefined },
     { key: 'usage' },
     { key: 'connections' },
-    { key: 'sales', badge: opportunities.filter((o) => o.kind === 'posted' && o.status === 'open').length || undefined },
-    { key: 'projects', badge: projects.length || undefined },
+    { key: 'sales', badge: opportunities.filter(o => !o.isDemoFixture && o.kind === 'posted' && o.status === 'open').length || undefined },
+    { key: 'projects', badge: projects.filter(project => !project.isDemoFixture).length || undefined },
     { key: 'finance' },
     { key: 'knowledge' },
     { key: 'activity' },
