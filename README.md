@@ -30,6 +30,74 @@ Nexora AI runs as a **local-first, offline-capable Electron 45 desktop app and N
 
 ---
 
+## Project Hierarchy & Operational Workflow
+
+Every task inside Nexora AI flows from the **Founder / Workspace Owner** through the **Company Manager (Orchestrator)** to scoped **AI Employee roles**, passes code-enforced permission and safety checks, and **pauses at an immutable Owner Approval Gate** before any draft can be copied or exported.
+
+```mermaid
+flowchart TD
+    Founder["Founder / Workspace Owner
+    Sets goals, company facts, budgets & final approvals"]
+    Manager["Company Manager & AI Orchestrator
+    Loads workspace SQLite context, validates DAG & routes steps"]
+
+    subgraph Workforce["AI Employee Studio (13 Seeded Roles — Inactive Until Reviewed & Activated)"]
+        direction LR
+        Discovery["Discovery & Analysis
+        Opportunity Researcher
+        Eligibility Checker
+        Business Analyst"]
+        Build["Proposal & Delivery
+        Proposal Writer
+        Technical Architect
+        UI/UX, Frontend & Backend"]
+        Control["Quality, Security & Finance
+        QA Reviewer
+        Security & DevOps
+        Finance Manager"]
+    end
+
+    Guards["Code-Enforced Policy Guards
+    Live tool checks per step · Mid-run revocation halt
+    Secret redaction · Injection stripping · Atomic budget caps"]
+
+    Gate{"Owner Approval Gate
+    waiting_for_owner
+    Version-bound (proposalId, version)"}
+
+    Edit["Owner Edits Draft
+    Increments version & auto-invalidates prior approval"]
+    Export["Manual Copy / Export Only
+    Zero auto-send · Zero auto-bidding · Zero auto-payments"]
+    Delivery["Founder-Confirmed Win → Delivery Project
+    Multi-currency integer-cent ledger & private audit log"]
+
+    Founder -->|"1. Objective or workflow run"| Manager
+    Manager -->|"2. Scoped handoff (offline or Local Ollama)"| Discovery
+    Discovery -->|"Verified evidence & eligible brief"| Build
+    Build -->|"Draft plan, scope & pricing"| Control
+    Control -->|"Checked deliverable"| Guards
+    Guards -->|"Passed checks"| Gate
+    Gate -->|"Request changes / edit"| Edit
+    Edit -->|"Re-review required"| Gate
+    Gate -->|"Approve exact version"| Export
+    Export -->|"Owner confirms win"| Delivery
+```
+
+### How Each Role Works
+
+| Layer / Role | Responsibility | Enforced Safety Boundary |
+| --- | --- | --- |
+| **Founder / Owner (CEO Authority)** | Defines company profile, budgets, and goals; activates/pauses/revokes employees; approves proposals and confirms won projects. | Sole authority for approvals, finance ledger writes, workspace resets, and project wins (`role === 'owner'`). |
+| **Company Manager (Orchestrator)** | Breaks objectives into validated DAG steps (`OrchestratorService`), chains upstream outputs, attaches scoped memory citations, and tracks runs in SQLite. | Rejects cyclic graphs, enforces delegation depth/retry limits, blocks silent fallback to unapproved providers, and supports temporary non-persisted chats. |
+| **Discovery & Eligibility Roles** | *Opportunity Researcher*, *Eligibility Checker*, *Business Analyst* — evaluate briefs, deduplicate listings, verify remote eligibility, and separate posted projects from speculative prospects. | Cannot send external outreach; untrusted imported sources have prompt-injection directives stripped and never alter tool permissions. |
+| **Proposal, Architecture & Build Roles** | *Proposal Writer*, *Technical Architect*, *UI/UX Designer*, *Frontend/Backend Developers* — draft scoped plans, milestones, and private proposal drafts grounded in owner-supplied facts. | Custom display role labels never elevate system privileges; every step checks `assertEmployeeToolAccess()` live before executing. |
+| **QA, Security, DevOps & Finance Roles** | *QA Reviewer*, *Security Engineer*, *DevOps Engineer*, *Finance Manager* — check evidence, surface issues, and support budget/cost tracking. | Demo fixtures and unaccepted invoice drafts are strictly excluded from actual collected revenue; token counts and Colab runtime minutes stay separate. |
+
+> **Community Preview Execution Note:** All 13 seeded employee templates start **inactive** until you inspect their tools and activate them. Workflows execute **only on manual launch** (via Desktop or CLI) using deterministic offline templates or an explicit user-configured loopback **Local Ollama** profile (`OLLAMA_NO_CLOUD=1`). External cloud APIs, live Colab MCP, and background schedulers remain on **HOLD**.
+
+---
+
 ## Building & Testing Community Source Locally
 
 Requires **Node.js >= 24** (`node:sqlite` built-in). Keep `Desktop/` and `CLI/` as sibling directories:
