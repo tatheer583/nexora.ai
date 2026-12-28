@@ -52,13 +52,8 @@ export const App: React.FC = () => {
       <header className="fixed top-0 inset-x-0 z-50 bg-[#09090b]/85 backdrop-blur-xl border-b border-white/[0.08]">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-15 flex items-center justify-between gap-3">
           <a onClick={() => setMobileOpen(false)} href="#home" className="flex items-center gap-2.5 font-semibold text-white tracking-tight text-sm shrink-0">
-            <span className="w-7 h-7 rounded-lg bg-white text-black font-extrabold inline-flex items-center justify-center text-sm shadow-sm">
-              N
-            </span>
-            <span>Nexora AI</span>
-            <span className="hidden sm:inline-block px-2 py-0.5 rounded-full text-[11px] font-medium text-indigo-300 border border-indigo-400/25 bg-indigo-500/10">
-              v{manifest.latestVersion}
-            </span>
+            <span className="wordmark-tile" aria-hidden="true">N</span>
+            <span className="text-[16px]">Nexora AI</span>
           </a>
 
           <nav aria-label="Main navigation" className="hidden md:flex items-center gap-7 text-[13.5px] text-zinc-400">
@@ -89,13 +84,9 @@ export const App: React.FC = () => {
           </div>
 
           <div className="flex md:hidden items-center gap-2">
-            <a
-              onClick={() => setMobileOpen(false)}
-              href="#downloads"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-black"
-            >
-              <Download className="w-3.5 h-3.5" />
-              Download
+            <a onClick={() => setMobileOpen(false)} href="#downloads"
+              className="inline-flex min-h-10 items-center gap-1.5 px-3 rounded-lg text-xs font-semibold bg-white text-black">
+              <Download size={14} /> Downloads
             </a>
             <button
               type="button"
@@ -115,7 +106,7 @@ export const App: React.FC = () => {
           <nav
             id="mobile-nav-drawer"
             aria-label="Mobile navigation"
-            className="md:hidden px-4 pb-4 pt-2 bg-[#111319] border-b border-white/[0.08] space-y-2 text-sm"
+            className="mobile-panel md:hidden px-4 pb-4 pt-2 bg-[#111319] border-b border-white/[0.08] space-y-2 text-sm"
           >
             <div className="flex flex-col gap-1">
               {PRIMARY_NAV.map((item) => (
