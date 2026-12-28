@@ -440,3 +440,19 @@ test('CLI run redacts secrets crossing the title boundary before storing convers
     storage.close();
   }
 });
+
+test('models CLI returns structured errors for held defaults, bad URLs, and ambiguous targets', async (t) => {
+  const { db } = isolatedCli(t);
+  const { runCli } = await import('../dist/nexora.mjs');
+  const heldDef = await runCli(['models', 'add', '--connector', 'gemini_api', '--model', 'gemini-2.5-flash', '--default', '--db', db]);
+  assert.equal(heldDef.code, 1);
+  assert.match(heldDef.stderr, /HOLD/);
+  const badUrl = await runCli(['models', 'add', '--connector', 'local_ollama', '--model', 'qwen', '--base-url', 'https://example.invalid', '--db', db]);
+  assert.equal(badUrl.code, 1);
+  assert.match(badUrl.stderr, /local|loopback/i);
+  assert.equal((await runCli(['models', 'add', '--connector', 'local_ollama', '--model', 'a', '--label', 'Same', '--db', db])).code, 0);
+  assert.equal((await runCli(['models', 'add', '--connector', 'local_ollama', '--model', 'b', '--label', 'Same', '--db', db])).code, 0);
+  const amb = await runCli(['models', 'disable', 'Same', '--db', db]);
+  assert.equal(amb.code, 1);
+  assert.match(amb.stderr, /ambiguous/i);
+});

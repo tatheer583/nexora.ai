@@ -76,13 +76,24 @@ export function handleModelsAdd(
     return { code: 1, stdout: '', stderr: 'Missing required --model <model-id>.\n' };
   }
   const baseUrl = (opts.baseUrl || '').trim();
-  if (baseUrl && !['openai_compatible', 'local_ollama', 't3'].includes(connector)) {
-    throw new Error('Use the default endpoint for this provider.');
+  if (opts.isDefault && connector !== 'local_ollama') {
+    return {
+      code: 1,
+      stdout: '',
+      stderr: 'Only local_ollama profiles can be marked --default while external providers are on HOLD.\n',
+    };
   }
-  if (connector === 'local_ollama' && baseUrl) validateLocalEndpoint(baseUrl);
-  if (connector === 't3' && baseUrl) validateT3Endpoint(baseUrl);
-  if (connector === 'openai_compatible') {
-    validateCustomProviderUrl(baseUrl);
+  try {
+    if (baseUrl && !['openai_compatible', 'local_ollama', 't3'].includes(connector)) {
+      throw new Error('Use the default endpoint for this provider.');
+    }
+    if (connector === 'local_ollama' && baseUrl) validateLocalEndpoint(baseUrl);
+    if (connector === 't3' && baseUrl) validateT3Endpoint(baseUrl);
+    if (connector === 'openai_compatible') {
+      validateCustomProviderUrl(baseUrl);
+    }
+  } catch (err) {
+    return { code: 1, stdout: '', stderr: `${String((err as Error)?.message || err)}\n` };
   }
   const authMode: UserModelAuthMode =
     connector === 'claude_code' || connector === 'codex_cli' || connector === 'antigravity'
@@ -124,7 +135,12 @@ export function handleModelsToggle(
   enabled: boolean,
   asJson: boolean,
 ): CliResult {
-  const match = resolveModel(db, workspaceId, target);
+  let match: ReturnType<typeof resolveModel>;
+  try {
+    match = resolveModel(db, workspaceId, target);
+  } catch (err) {
+    return { code: 1, stdout: '', stderr: `${String((err as Error)?.message || err)}\n` };
+  }
   if (!match) {
     return { code: 1, stdout: '', stderr: `Model not found: ${target}\n` };
   }
@@ -142,7 +158,12 @@ export function handleModelsRemove(
   target: string,
   asJson: boolean,
 ): CliResult {
-  const match = resolveModel(db, workspaceId, target);
+  let match: ReturnType<typeof resolveModel>;
+  try {
+    match = resolveModel(db, workspaceId, target);
+  } catch (err) {
+    return { code: 1, stdout: '', stderr: `${String((err as Error)?.message || err)}\n` };
+  }
   if (!match) {
     return { code: 1, stdout: '', stderr: `Model not found: ${target}\n` };
   }
