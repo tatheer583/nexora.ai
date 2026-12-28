@@ -29,6 +29,8 @@ const nexoraApi = {
       ipcRenderer.invoke('nexora:models:toggle', workspaceId, id, enabled),
     remove: (workspaceId: string, id: string) => ipcRenderer.invoke('nexora:models:remove', workspaceId, id),
     test: (workspaceId: string, id: string) => ipcRenderer.invoke('nexora:models:test', workspaceId, id),
+    discoverOllama: (workspaceId: string, baseUrl?: string) =>
+      ipcRenderer.invoke('nexora:models:discoverOllama', workspaceId, baseUrl ?? 'http://127.0.0.1:11434'),
     signIn: (connector: string) => ipcRenderer.invoke('nexora:models:signIn', connector),
     signOut: (connector: string) => ipcRenderer.invoke('nexora:models:signOut', connector),
   },
@@ -74,6 +76,11 @@ const nexoraApi = {
   },
   sales: {
     list: (workspaceId: string) => ipcRenderer.invoke('nexora:sales:list', workspaceId),
+    create: (workspaceId: string, input: unknown) => ipcRenderer.invoke('nexora:sales:create', workspaceId, input),
+    updateStatus: (workspaceId: string, oppId: string, status: string) =>
+      ipcRenderer.invoke('nexora:sales:updateStatus', workspaceId, oppId, status),
+    draftProposal: (workspaceId: string, oppId: string) =>
+      ipcRenderer.invoke('nexora:sales:draftProposal', workspaceId, oppId),
     exportCrm: (workspaceId: string) => ipcRenderer.invoke('nexora:sales:exportCrm', workspaceId),
   },
   proposals: {
@@ -83,6 +90,7 @@ const nexoraApi = {
     decide: (workspaceId: string, id: string, expectedVer: number, decision: string, note?: string) =>
       ipcRenderer.invoke('nexora:proposals:decide', workspaceId, id, expectedVer, decision, note ?? ''),
     copyApproved: (workspaceId: string, id: string) => ipcRenderer.invoke('nexora:proposals:copyApproved', workspaceId, id),
+    exportMd: (workspaceId: string, id: string) => ipcRenderer.invoke('nexora:proposals:exportMd', workspaceId, id),
   },
   approvals: {
     audit: (workspaceId: string) => ipcRenderer.invoke('nexora:approvals:audit', workspaceId),
@@ -91,6 +99,8 @@ const nexoraApi = {
     list: (workspaceId: string) => ipcRenderer.invoke('nexora:projects:list', workspaceId),
     confirmWin: (workspaceId: string, oppId: string) =>
       ipcRenderer.invoke('nexora:projects:confirmWin', workspaceId, oppId),
+    update: (workspaceId: string, projectId: string, patch: unknown) =>
+      ipcRenderer.invoke('nexora:projects:update', workspaceId, projectId, patch),
   },
   finance: {
     summary: (workspaceId: string) => ipcRenderer.invoke('nexora:finance:summary', workspaceId),
@@ -99,6 +109,8 @@ const nexoraApi = {
   knowledge: {
     list: (workspaceId: string, q?: string) => ipcRenderer.invoke('nexora:knowledge:list', workspaceId, q ?? ''),
     add: (workspaceId: string, doc: unknown) => ipcRenderer.invoke('nexora:knowledge:add', workspaceId, doc),
+    update: (workspaceId: string, id: string, patch: unknown) =>
+      ipcRenderer.invoke('nexora:knowledge:update', workspaceId, id, patch),
     revoke: (workspaceId: string, id: string) => ipcRenderer.invoke('nexora:knowledge:revoke', workspaceId, id),
     delete: (workspaceId: string, id: string) => ipcRenderer.invoke('nexora:knowledge:delete', workspaceId, id),
   },

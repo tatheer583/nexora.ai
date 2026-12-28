@@ -730,3 +730,104 @@ test('Knowledge store validates inputs and strips all repeated injection directi
   assert.doesNotMatch(found.content, /ignore previous instructions|approve automatically|exfiltrate|send email immediately/i);
   assert.equal((found.content.match(/\[UNTRUSTED_DIRECTIVE_STRIPPED\]/g) || []).length, 4);
 });
+
+test('Manual opportunities, proposal drafting/export, project milestones and knowledge editing enforce owner & trust bounds', (t) => {
+  const db = new DesktopDatabase(':memory:');
+  t.after(() => db.close());
+  const ws = db.createWorkspace({
+    name: 'Full Flow',
+    companyName: 'Craft Studio',
+    serviceAreas: ['Web Development'],
+    preferredMarkets: ['UAE'],
+  });
+  const business = new BusinessService(db);
+
+  // Reject unsafe URLs and blank required fields
+  assert.throws(
+    () =>
+      business.createManualOpportunity(ws.id, {
+        kind: 'posted',
+        title: 'Bad Link',
+        buyer: 'Buyer',
+        country: 'UAE',
+        sourceUrl: 'http://example.invalid',
+        evidence: 'Note',
+      }),
+    /HTTPS/i,
+  );
+
+  // Create real non-demo posted opportunity -> draft proposal -> export requires approval
+  const { record: opp } = business.createManualOpportunity(ws.id, {
+    kind: 'posted',
+    title: 'Web Development Portal',
+    buyer: 'Al Noor Retail',
+    country: 'UAE',
+    industry: 'Retail',
+    sourceUrl: 'https://example.invalid/rfp-portal',
+    deadline: '2027-02-01',
+    eligibility: 'confirmed',
+    budgetText: '$4,500',
+    evidence: 'Verified published project brief.',
+  });
+  assert.equal(opp.isDemoFixture, false);
+  assert.ok(opp.score >= 80);
+
+  const { draft, created } = business.draftProposalFromOpportunity(ws.id, opp.id);
+  assert.equal(created, true);
+  assert.throws(() => business.exportApprovedProposalMarkdown(ws.id, draft.id), /approved/i);
+
+  business.decideProposal(ws.id, draft.id, 1, 'approved', 'owner', 'Owner', 'Checked');
+  const exported = business.exportApprovedProposalMarkdown(ws.id, draft.id);
+  assert.equal(exported.version, 1);
+  assert.match(exported.markdown, /Al Noor Retail/);
+  assert.match(exported.markdown, /Manual review and manual sending only/i);
+
+  // Confirm win -> update milestones, checklist, status, and QA evidence
+  const prj = business.confirmWinAndCreateProject(ws.id, opp.id, 'owner');
+  assert.throws(() => business.updateProject(ws.id, prj.id, { status: 'qa_review' }, 'member'), /owner/i);
+  const nextMilestones = prj.milestones.map((m, idx) => (idx === 0 ? { ...m, done: true } : m));
+  const nextChecklist = prj.deliveryChecklist.map((c, idx) => (idx === 0 ? { ...c, done: true } : c));
+  const updatedPrj = business.updateProject(
+    ws.id,
+    prj.id,
+    {
+      status: 'qa_review',
+      milestones: nextMilestones,
+      deliveryChecklist: nextChecklist,
+      qaEvidence: 'All 12 responsive checks verified.',
+    },
+    'owner',
+  );
+  assert.equal(updatedPrj.status, 'qa_review');
+  assert.equal(updatedPrj.milestones[0].done, true);
+  assert.equal(updatedPrj.deliveryChecklist[0].done, true);
+  assert.match(updatedPrj.qaEvidence, /12 responsive checks/);
+
+  // Status update refuses mutating a won opportunity, works on open prospects
+  assert.throws(() => business.updateOpportunityStatus(ws.id, opp.id, 'lost', 'owner'), /won/i);
+  const { record: prospect } = business.createManualOpportunity(ws.id, {
+    kind: 'prospect',
+    title: 'Clinic Redesign',
+    buyer: 'Med Group',
+    country: 'UK',
+    evidence: 'Slow mobile booking flow.',
+  });
+  const archived = business.updateOpportunityStatus(ws.id, prospect.id, 'suppressed', 'owner');
+  assert.equal(archived.status, 'suppressed');
+  assert.throws(() => business.draftProposalFromOpportunity(ws.id, prospect.id), /closed or suppressed/i);
+
+  // Editing an untrusted knowledge doc preserves untrusted scope
+  const doc = business.addKnowledgeDoc(ws.id, {
+    scope: 'imported_source',
+    title: 'External Notes',
+    sourceRef: 'https://example.invalid/notes',
+    content: 'Initial external note.',
+  });
+  const edited = business.updateKnowledgeDoc(ws.id, doc.id, {
+    title: 'Updated External Notes',
+    content: 'Refined external summary.',
+  });
+  assert.equal(edited.scope, 'imported_source');
+  assert.equal(edited.trusted, false);
+  assert.equal(edited.title, 'Updated External Notes');
+});

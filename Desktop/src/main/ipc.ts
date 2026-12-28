@@ -365,6 +365,24 @@ export function registerIpcHandlers(ctx: AppRuntimeContext): void {
 
   // --- Sales, Approvals, Projects, Finance, Knowledge ---
   handle('nexora:sales:list', (workspaceId: unknown) => ctx.business.listOpportunities(String(workspaceId)));
+  handle('nexora:sales:create', (workspaceId: unknown, input: unknown) =>
+    ctx.business.createManualOpportunity(
+      String(workspaceId),
+      input as Parameters<BusinessService['createManualOpportunity']>[1],
+    ),
+  );
+  handle('nexora:sales:updateStatus', (workspaceId: unknown, oppId: unknown, status: unknown) => {
+    const ws = ctx.db.getWorkspace(String(workspaceId));
+    return ctx.business.updateOpportunityStatus(
+      String(workspaceId),
+      String(oppId),
+      String(status) as Parameters<BusinessService['updateOpportunityStatus']>[2],
+      ws?.role ?? 'read_only',
+    );
+  });
+  handle('nexora:sales:draftProposal', (workspaceId: unknown, oppId: unknown) =>
+    ctx.business.draftProposalFromOpportunity(String(workspaceId), String(oppId)),
+  );
   handle('nexora:sales:exportCrm', (workspaceId: unknown) => ctx.business.exportOpportunitySummary(String(workspaceId)));
   handle('nexora:proposals:list', (workspaceId: unknown) => ctx.business.listProposals(String(workspaceId)));
   handle('nexora:proposals:edit', (workspaceId: unknown, id: unknown, patch: unknown) =>
@@ -390,12 +408,33 @@ export function registerIpcHandlers(ctx: AppRuntimeContext): void {
     clipboard.writeText(prop.body);
     return { copied: true, version: prop.version };
   });
+  handle('nexora:proposals:exportMd', async (workspaceId: unknown, id: unknown) => {
+    const { markdown, version } = ctx.business.exportApprovedProposalMarkdown(String(workspaceId), String(id));
+    const win = ctx.getMainWindow();
+    const save = await dialog.showSaveDialog(win ?? (undefined as never), {
+      defaultPath: path.join(app.getPath('documents'), `nexora-proposal-${String(id)}-v${version}.md`),
+      filters: [{ name: 'Markdown Proposal', extensions: ['md'] }],
+    });
+    if (save.canceled || !save.filePath) return { savedPath: null, version };
+    await fs.promises.writeFile(save.filePath, markdown, { encoding: 'utf8', flag: 'wx', mode: 0o600 });
+    ctx.db.logActivity(String(workspaceId), 'approval', 'info', `Exported approved proposal v${version}`, save.filePath);
+    return { savedPath: save.filePath, version };
+  });
   handle('nexora:approvals:audit', (workspaceId: unknown) => ctx.business.listApprovalAudit(String(workspaceId)));
 
   handle('nexora:projects:list', (workspaceId: unknown) => ctx.business.listProjects(String(workspaceId)));
   handle('nexora:projects:confirmWin', (workspaceId: unknown, oppId: unknown) => {
     const ws = ctx.db.getWorkspace(String(workspaceId));
     return ctx.business.confirmWinAndCreateProject(String(workspaceId), String(oppId), ws?.role ?? 'read_only');
+  });
+  handle('nexora:projects:update', (workspaceId: unknown, projectId: unknown, patch: unknown) => {
+    const ws = ctx.db.getWorkspace(String(workspaceId));
+    return ctx.business.updateProject(
+      String(workspaceId),
+      String(projectId),
+      patch as Parameters<BusinessService['updateProject']>[2],
+      ws?.role ?? 'read_only',
+    );
   });
 
   handle('nexora:finance:summary', (workspaceId: unknown) => ctx.business.getFinanceSummaryByCurrency(String(workspaceId)));
@@ -413,6 +452,13 @@ export function registerIpcHandlers(ctx: AppRuntimeContext): void {
   );
   handle('nexora:knowledge:add', (workspaceId: unknown, doc: unknown) =>
     ctx.business.addKnowledgeDoc(String(workspaceId), doc as Parameters<BusinessService['addKnowledgeDoc']>[1]),
+  );
+  handle('nexora:knowledge:update', (workspaceId: unknown, id: unknown, patch: unknown) =>
+    ctx.business.updateKnowledgeDoc(
+      String(workspaceId),
+      String(id),
+      patch as Parameters<BusinessService['updateKnowledgeDoc']>[2],
+    ),
   );
   handle('nexora:knowledge:revoke', (workspaceId: unknown, id: unknown) => {
     ctx.business.revokeKnowledgeDoc(String(workspaceId), String(id));
@@ -574,6 +620,12 @@ export function registerIpcHandlers(ctx: AppRuntimeContext): void {
     }
     const all = await detectAllConnectors(wsId, ctx.secrets, getSavedConnectorConfigs(ctx.db, wsId));
     return all[model.connector];
+  });
+
+  handle('nexora:models:discoverOllama', async (workspaceId: unknown, baseUrl: unknown) => {
+    const endpoint = String(baseUrl || 'http://127.0.0.1:11434').trim() || 'http://127.0.0.1:11434';
+    validateLocalEndpoint(endpoint);
+    return ctx.providers.local_ollama.detect({ workspaceId: String(workspaceId), baseUrl: endpoint });
   });
 
   handle('nexora:models:signIn', (connector: unknown) => {

@@ -667,6 +667,148 @@ export class BusinessService {
     return JSON.stringify(items, null, 2);
   }
 
+  public createManualOpportunity(
+    workspaceId: string,
+    input: {
+      kind: OpportunityRecord['kind'];
+      title: string;
+      buyer: string;
+      country: string;
+      industry?: string;
+      sourceUrl?: string;
+      deadline?: string | null;
+      eligibility?: OpportunityRecord['eligibility'];
+      budgetText?: string;
+      currency?: string;
+      evidence: string;
+    },
+  ): ReturnType<BusinessService['upsertOpportunity']> {
+    if (!['posted', 'prospect', 'inbound'].includes(input.kind)) {
+      throw new Error('Choose posted, prospect, or inbound for the opportunity kind.');
+    }
+    const title = String(input.title ?? '').trim();
+    const buyer = String(input.buyer ?? '').trim();
+    const country = String(input.country ?? '').trim();
+    const industry = String(input.industry ?? '').trim() || 'General';
+    const evidence = String(input.evidence ?? '').trim();
+    if (!title) throw new Error('Enter an opportunity title.');
+    if (!buyer) throw new Error('Enter the client or buyer name.');
+    if (!country) throw new Error('Enter the country or market.');
+    if (!evidence) throw new Error('Add evidence or brief notes for this opportunity.');
+
+    let sourceUrl = String(input.sourceUrl ?? '').trim();
+    if (sourceUrl) {
+      const parsed = URL.canParse(sourceUrl) ? new URL(sourceUrl) : null;
+      if (!parsed || parsed.protocol !== 'https:' || parsed.username || parsed.password) {
+        throw new Error('Source URL must be a clean HTTPS link without embedded credentials.');
+      }
+      sourceUrl = parsed.toString();
+    } else {
+      sourceUrl = `manual://opportunity/${randomUUID().slice(0, 10)}`;
+    }
+
+    const deadlineRaw = input.deadline ? String(input.deadline).trim() : '';
+    if (deadlineRaw && !/^\d{4}-\d{2}-\d{2}(?:T.*)?$/.test(deadlineRaw)) {
+      throw new Error('Deadline must start with YYYY-MM-DD.');
+    }
+    const eligibility: OpportunityRecord['eligibility'] =
+      input.eligibility && ['confirmed', 'unclear', 'ineligible', 'not_applicable'].includes(input.eligibility)
+        ? input.eligibility
+        : input.kind === 'prospect'
+          ? 'not_applicable'
+          : 'unclear';
+    const currency = (input.currency || 'USD').trim().toUpperCase();
+    if (!/^[A-Z]{3}$/.test(currency)) throw new Error('Currency must be a three-letter code.');
+
+    const ws = this.db.getWorkspace(workspaceId);
+    const hay = `${title} ${industry} ${evidence} ${country}`.toLowerCase();
+    let score = 50;
+    if (ws?.preferredMarkets.some((m) => hay.includes(m.toLowerCase()))) score += 15;
+    if (ws?.serviceAreas.some((s) => hay.includes(s.toLowerCase()))) score += 15;
+    if (eligibility === 'confirmed') score += 15;
+    else if (eligibility === 'ineligible') score = Math.max(10, score - 30);
+    if (input.budgetText?.trim()) score += 5;
+    score = Math.min(100, Math.max(0, score));
+
+    const now = new Date().toISOString();
+    const res = this.upsertOpportunity(workspaceId, {
+      kind: input.kind,
+      title,
+      buyer,
+      country,
+      industry,
+      sourceUrl,
+      publishedAt: now,
+      lastCheckedAt: now,
+      deadline: deadlineRaw || null,
+      eligibility,
+      remoteRestrictions: eligibility === 'confirmed' ? 'Remote eligible' : 'Verify remote delivery terms',
+      budgetText: String(input.budgetText ?? '').trim(),
+      currency,
+      score,
+      matchReason: `${input.kind} lead recorded by owner (${country} · ${industry})`,
+      unknowns: eligibility === 'confirmed' ? [] : ['Confirm remote contract eligibility and scope'],
+      evidence,
+      status: eligibility === 'ineligible' ? 'closed_rejected' : 'open',
+      isDemoFixture: false,
+    });
+    this.db.logActivity(workspaceId, 'workflow', 'info', `Recorded opportunity: ${title}`, `${buyer} (${country})`);
+    return res;
+  }
+
+  public updateOpportunityStatus(
+    workspaceId: string,
+    opportunityId: string,
+    status: OpportunityRecord['status'],
+    actorRole: WorkspaceRole,
+  ): OpportunityRecord {
+    if (actorRole !== 'owner') {
+      throw new Error('Only the workspace owner may update opportunity status.');
+    }
+    const allowed: OpportunityRecord['status'][] = ['open', 'needs_verification', 'closed_rejected', 'suppressed', 'lost'];
+    if (!allowed.includes(status)) {
+      throw new Error('Use Confirm Win to mark an opportunity as won, or choose open, needs_verification, closed_rejected, suppressed, or lost.');
+    }
+    const row = this.db.conn
+      .prepare('SELECT * FROM opportunities WHERE id = ? AND workspace_id = ?')
+      .get(opportunityId, workspaceId);
+    if (!row) throw new Error(`Opportunity not found: ${opportunityId}`);
+    if (String(row.status) === 'won') {
+      throw new Error('A won opportunity is linked to a delivery project and cannot be reopened here.');
+    }
+    const now = new Date().toISOString();
+    this.db.conn
+      .prepare('UPDATE opportunities SET status = ?, version = version + 1, updated_at = ? WHERE id = ? AND workspace_id = ?')
+      .run(status, now, opportunityId, workspaceId);
+    const updated = this.db.conn.prepare('SELECT * FROM opportunities WHERE id = ?').get(opportunityId)!;
+    this.db.logActivity(workspaceId, 'workflow', 'info', `Opportunity status -> ${status}`, String(row.title));
+    return this.mapOpportunity(updated);
+  }
+
+  public draftProposalFromOpportunity(
+    workspaceId: string,
+    opportunityId: string,
+  ): { draft: ProposalDraft; created: boolean } {
+    const row = this.db.conn
+      .prepare('SELECT * FROM opportunities WHERE id = ? AND workspace_id = ?')
+      .get(opportunityId, workspaceId);
+    if (!row) throw new Error(`Opportunity not found: ${opportunityId}`);
+    const opp = this.mapOpportunity(row);
+    if (opp.status === 'closed_rejected' || opp.status === 'suppressed') {
+      throw new Error('Cannot draft a proposal for a closed or suppressed opportunity.');
+    }
+    const ws = this.db.getWorkspace(workspaceId);
+    const res = this.upsertDraftForOpportunity(workspaceId, opp, ws?.hourlyRateUsd ?? 25);
+    this.db.logActivity(
+      workspaceId,
+      'approval',
+      'info',
+      res.created ? `Drafted proposal v1: ${opp.title}` : `Opened existing proposal draft: ${opp.title}`,
+      `${opp.buyer} (pending owner approval)`,
+    );
+    return res;
+  }
+
   private mapOpportunity(r: Record<string, unknown>): OpportunityRecord {
     return {
       id: String(r.id),
@@ -919,6 +1061,35 @@ export class BusinessService {
     return proposal.status === 'approved_manual_only' && proposal.approvedVersion === proposal.version;
   }
 
+  public exportApprovedProposalMarkdown(workspaceId: string, proposalId: string): { markdown: string; version: number; title: string } {
+    const prop = this.listProposals(workspaceId).find((p) => p.id === proposalId);
+    if (!prop || !this.canExportApprovedProposal(prop)) {
+      throw new Error('Only owner-approved current-version proposals may be exported.');
+    }
+    const ws = this.db.getWorkspace(workspaceId);
+    const lines = [
+      `# ${prop.title}`,
+      '',
+      `- **Company:** ${ws?.companyName || workspaceId}`,
+      `- **Target Buyer:** ${prop.targetBuyer}`,
+      `- **Source Reference:** ${prop.targetUrl}`,
+      `- **Approved Version:** v${prop.version} (${prop.approvedAt?.slice(0, 19).replace('T', ' ') || 'recorded'})`,
+      `- **Estimated Price:** ${prop.currency} ${prop.estimatedPriceUsd.toLocaleString('en-US')}`,
+      '',
+      '## Scope Summary',
+      '',
+      prop.scopeSummary,
+      '',
+      '## Proposal Body',
+      '',
+      prop.body,
+      '',
+      '---',
+      '_Exported for manual review and manual sending only. Nexora AI does not send outreach automatically._',
+    ];
+    return { markdown: lines.join('\n') + '\n', version: prop.version, title: prop.title };
+  }
+
   public listProposals(workspaceId: string): ProposalDraft[] {
     return this.db.conn
       .prepare('SELECT * FROM proposals WHERE workspace_id = ? ORDER BY updated_at DESC')
@@ -1062,6 +1233,85 @@ export class BusinessService {
       .prepare('SELECT * FROM projects WHERE workspace_id = ? ORDER BY created_at DESC')
       .all(workspaceId)
       .map((r) => this.mapProject(r));
+  }
+
+  public updateProject(
+    workspaceId: string,
+    projectId: string,
+    patch: {
+      status?: ProjectRecord['status'];
+      scope?: string;
+      designPreviewNote?: string;
+      codeReviewNote?: string;
+      qaEvidence?: string;
+      milestones?: Array<{ title: string; due: string; done: boolean }>;
+      deliveryChecklist?: Array<{ item: string; done: boolean }>;
+    },
+    actorRole: WorkspaceRole,
+  ): ProjectRecord {
+    if (actorRole !== 'owner') {
+      throw new Error('Only the workspace owner may update delivery projects.');
+    }
+    const row = this.db.conn
+      .prepare('SELECT * FROM projects WHERE id = ? AND workspace_id = ?')
+      .get(projectId, workspaceId);
+    if (!row) throw new Error(`Project not found: ${projectId}`);
+    const cur = this.mapProject(row);
+
+    const status = patch.status ?? cur.status;
+    if (!['active', 'qa_review', 'completed', 'paused'].includes(status)) {
+      throw new Error('Invalid project status.');
+    }
+    if (patch.milestones !== undefined) {
+      if (
+        !Array.isArray(patch.milestones) ||
+        patch.milestones.some(
+          (m) => !m || typeof m.title !== 'string' || !m.title.trim() || typeof m.due !== 'string' || typeof m.done !== 'boolean',
+        )
+      ) {
+        throw new Error('Milestones must include non-empty title, due text, and done state.');
+      }
+    }
+    if (patch.deliveryChecklist !== undefined) {
+      if (
+        !Array.isArray(patch.deliveryChecklist) ||
+        patch.deliveryChecklist.some((c) => !c || typeof c.item !== 'string' || !c.item.trim() || typeof c.done !== 'boolean')
+      ) {
+        throw new Error('Delivery checklist items must include text and done state.');
+      }
+    }
+
+    const nextMilestones = patch.milestones
+      ? patch.milestones.map((m) => ({ title: m.title.trim(), due: m.due.trim() || 'TBD', done: Boolean(m.done) }))
+      : cur.milestones;
+    const nextChecklist = patch.deliveryChecklist
+      ? patch.deliveryChecklist.map((c) => ({ item: c.item.trim(), done: Boolean(c.done) }))
+      : cur.deliveryChecklist;
+    const now = new Date().toISOString();
+
+    this.db.conn
+      .prepare(
+        `UPDATE projects SET
+          status = ?, scope = ?, design_preview_note = ?, code_review_note = ?, qa_evidence = ?,
+          milestones_json = ?, delivery_checklist_json = ?, updated_at = ?
+         WHERE id = ? AND workspace_id = ?`,
+      )
+      .run(
+        status,
+        patch.scope !== undefined ? String(patch.scope).trim() : cur.scope,
+        patch.designPreviewNote !== undefined ? String(patch.designPreviewNote).trim() : cur.designPreviewNote,
+        patch.codeReviewNote !== undefined ? String(patch.codeReviewNote).trim() : cur.codeReviewNote,
+        patch.qaEvidence !== undefined ? String(patch.qaEvidence).trim() : cur.qaEvidence,
+        JSON.stringify(nextMilestones),
+        JSON.stringify(nextChecklist),
+        now,
+        projectId,
+        workspaceId,
+      );
+
+    this.db.logActivity(workspaceId, 'workflow', 'info', `Updated project: ${cur.name}`, `status=${status}`);
+    const updated = this.db.conn.prepare('SELECT * FROM projects WHERE id = ?').get(projectId)!;
+    return this.mapProject(updated);
   }
 
   private mapProject(r: Record<string, unknown>): ProjectRecord {
@@ -1293,6 +1543,37 @@ export class BusinessService {
           content: flagged ? d.content.replace(injReplace, '[UNTRUSTED_DIRECTIVE_STRIPPED]') : d.content,
         };
       });
+  }
+
+  public updateKnowledgeDoc(
+    workspaceId: string,
+    docId: string,
+    patch: { title?: string; sourceRef?: string; content?: string },
+  ): KnowledgeDocument {
+    const row = this.db.conn
+      .prepare('SELECT * FROM knowledge_docs WHERE id = ? AND workspace_id = ? AND revoked = 0')
+      .get(docId, workspaceId);
+    if (!row) throw new Error(`Knowledge document not found: ${docId}`);
+    const title = patch.title !== undefined ? String(patch.title).trim() : String(row.title);
+    const content = patch.content !== undefined ? String(patch.content).trim() : String(row.content);
+    const sourceRef = patch.sourceRef !== undefined ? String(patch.sourceRef).trim() || 'owner-manual-entry' : String(row.source_ref);
+    if (!title) throw new Error('Enter a document title before saving.');
+    if (!content) throw new Error('Enter document content before saving.');
+    // Trust scope is immutable on edit so untrusted sources cannot silently escalate to owner_fact.
+    this.db.conn
+      .prepare('UPDATE knowledge_docs SET title = ?, source_ref = ?, content = ? WHERE id = ? AND workspace_id = ?')
+      .run(title, sourceRef, content, docId, workspaceId);
+    return {
+      id: String(row.id),
+      workspaceId: String(row.workspace_id),
+      scope: String(row.scope) as KnowledgeDocument['scope'],
+      title,
+      sourceRef,
+      content,
+      trusted: Boolean(row.trusted),
+      revoked: false,
+      createdAt: String(row.created_at),
+    };
   }
 
   public revokeKnowledgeDoc(workspaceId: string, docId: string): void {
