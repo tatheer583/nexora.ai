@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import './mobile.css';
-import { mergeTaskFile, taskMarkdown } from './taskFiles';
+import { decodeTaskFile, mergeTaskFile, taskMarkdown } from './taskFiles';
 import {
   ArrowLeft, ArrowUpRight, Check, ChevronRight, Circle, Copy, Download,
   FileUp, ListChecks, Plus, Smartphone, Trash2,
@@ -126,13 +126,13 @@ export default function Mobile() {
     setImporting(true);
     notify('Reading file…');
     try {
-      const notes = await file.text();
+      const notes = decodeTaskFile(await file.arrayBuffer());
       // A new draft can reuse the same index after Back or Delete.
       if (editor !== session.current) return;
       setDraft(old => ({ ...old, ...mergeTaskFile(old, file.name, notes) }));
       notify('Imported. Review before saving.');
     } catch {
-      if (editor === session.current) notify('Could not read this file.');
+      if (editor === session.current) notify('Could not read this file. Choose a UTF-8 text or Markdown file.');
     } finally {
       if (editor === session.current) setImporting(false);
     }

@@ -1,8 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mergeTaskFile, taskMarkdown } from '../src/taskFiles.ts';
+import { decodeTaskFile, mergeTaskFile, taskMarkdown } from '../src/taskFiles.ts';
 
 const blank = { title: '', notes: '' };
+
+test('text imports respect UTF-8, including BOMs and different scripts, and reject binary data', () => {
+  const bytes = new TextEncoder().encode('\uFEFFسلام\nこんにちは\t✓');
+  assert.equal(decodeTaskFile(bytes.buffer), 'سلام\nこんにちは\t✓');
+  assert.throws(() => decodeTaskFile(Uint8Array.of(65, 0, 66).buffer));
+  assert.throws(() => decodeTaskFile(Uint8Array.of(0xc0, 0x80).buffer));
+});
 
 test('an exported task can be opened again without duplicating the heading', () => {
   for (const notes of ['', '\n\nKeep the spacing\n', '## Decisions\n\n- Sample 🧭']) {

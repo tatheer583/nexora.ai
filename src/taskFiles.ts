@@ -1,3 +1,13 @@
+// Files selected on mobile do not always include a MIME type. Decode the
+// actual bytes so a file renamed to .txt cannot corrupt the open draft.
+export function decodeTaskFile(bytes: ArrayBuffer) {
+  const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(text)) {
+    throw new Error('Expected plain text');
+  }
+  return text;
+}
+
 type TaskText = { title: string; notes: string };
 
 export function taskMarkdown({ title, notes }: TaskText) {
