@@ -20,6 +20,8 @@ export const SalesView: React.FC<{
   const [tab, setTab] = useState<'posted' | 'prospect' | 'inbound' | 'closed'>('posted');
   const [crmJsonPreview, setCrmJsonPreview] = useState('');
   const [salesError, setSalesError] = useState('');
+  const [exportingCrm, setExportingCrm] = useState(false);
+  const [confirmingId, setConfirmingId] = useState<string | null>(null);
 
   const filtered = opportunities.filter((o) => {
     if (tab === 'closed') return o.status === 'closed_rejected' || o.status === 'suppressed';
@@ -40,12 +42,21 @@ export const SalesView: React.FC<{
         </div>
         <button
           className="btn btn-sm"
+          disabled={exportingCrm}
           onClick={async () => {
-            const out = await onExportCrm();
-            setCrmJsonPreview(out);
+            setSalesError('');
+            setExportingCrm(true);
+            try {
+              const out = await onExportCrm();
+              setCrmJsonPreview(out);
+            } catch {
+              setSalesError('Could not build the local opportunity summary.');
+            } finally {
+              setExportingCrm(false);
+            }
           }}
         >
-          Preview summary
+          {exportingCrm ? 'Loading…' : 'Preview summary'}
         </button>
       </div>
 
@@ -89,11 +100,20 @@ export const SalesView: React.FC<{
                   <td><span className={`pill ${statusPillClass(o.status)}`}>{o.status}</span></td>
                   <td>
                     {o.kind === 'posted' && o.status === 'open' && (
-                      <button className="btn btn-primary btn-sm" onClick={async () => {
-                        setSalesError('');
-                        try { await onConfirmWin(o.id); }
-                        catch { setSalesError('Could not create a project. Check owner access and opportunity status.'); }
-                      }}>{o.isDemoFixture ? 'Create demo project' : 'Confirm Win → Project'}</button>
+                      <button
+                        className="btn btn-primary btn-sm"
+                        disabled={confirmingId === o.id}
+                        onClick={async () => {
+                          if (confirmingId) return;
+                          setSalesError('');
+                          setConfirmingId(o.id);
+                          try { await onConfirmWin(o.id); }
+                          catch { setSalesError('Could not create a project. Check owner access and opportunity status.'); }
+                          finally { setConfirmingId(null); }
+                        }}
+                      >
+                        {confirmingId === o.id ? 'Creating…' : o.isDemoFixture ? 'Create demo project' : 'Confirm Win → Project'}
+                      </button>
                     )}
                   </td>
                 </tr>
@@ -186,6 +206,11 @@ export const FinanceView: React.FC<{
                 <div className="muted mono">
                   Receipts: {fmt(b.receiptsCents, cur)} · Expenses: {fmt(b.expensesCents, cur)} · Model: {fmt(b.modelCostsCents, cur)}
                 </div>
+                {b.invoiceDraftsCents > 0 && (
+                  <div className="muted mono" style={{ marginTop: 3 }}>
+                    Draft invoices (non-revenue): {fmt(b.invoiceDraftsCents, cur)}
+                  </div>
+                )}
               </div>
             );
           })
@@ -212,20 +237,23 @@ export const FinanceView: React.FC<{
             disabled={saving || !ref.trim() || !amount.trim()}
             onClick={async () => {
               setFinanceError('');
-              const [whole, fraction = ''] = amount.split('.');
+              const cleanAmount = amount.trim();
+              const cleanCurrency = currency.trim().toUpperCase();
+              const [whole, fraction = ''] = cleanAmount.split('.');
               const amountCents = Number(whole + fraction.padEnd(2, '0'));
-              if (!/^(?:\d+|\d*\.\d{1,2})$/.test(amount) || !Number.isSafeInteger(amountCents)) {
+              if (!/^(?:\d+|\d*\.\d{1,2})$/.test(cleanAmount) || !Number.isSafeInteger(amountCents)) {
                 setFinanceError('Enter a non-negative amount with up to two decimal places.');
                 return;
               }
-              if (!/^[a-z]{3}$/i.test(currency.trim())) {
+              if (!/^[A-Z]{3}$/.test(cleanCurrency)) {
                 setFinanceError('Enter a three-letter currency code such as USD.');
                 return;
               }
               setSaving(true);
               try {
-                await onAddEntry({ kind, amountCents, currency, reference: ref.trim(), note });
+                await onAddEntry({ kind, amountCents, currency: cleanCurrency, reference: ref.trim(), note: note.trim() });
                 setAmount('');
+                setCurrency(cleanCurrency);
                 setRef('');
                 setNote('');
               } catch {
@@ -585,7 +613,7 @@ export const ActivitySettingsView: React.FC<{
     <div>
       {settingsError && <div role="alert" className="banner banner-danger">{settingsError}</div>}
       <div className="grid-2">
-        <div className="card">
+        <div className="card" key={`${workspace.id}:${workspace.updatedAt}`}>
           <h3 className="card-title" style={{ marginBottom: 10 }}>Company Profile & Workspace Preferences</h3>
           <div className="grid-2">
             <div className="field">
@@ -640,7 +668,24 @@ export const ActivitySettingsView: React.FC<{
             </div>
             <div className="field">
               <label>Hourly Rate (USD)</label>
-              <input className="input" type="number" min="0" step="0.01" defaultValue={workspace.hourlyRateUsd} onBlur={(e) => void onUpdateWorkspace({ hourlyRateUsd: e.target.valueAsNumber })} />
+              <input
+                className="input"
+                type="number"
+                min="0"
+                step="0.01"
+                defaultValue={workspace.hourlyRateUsd}
+                onBlur={(e) => {
+                  const val = e.target.valueAsNumber;
+                  if (!Number.isFinite(val) || val < 0) {
+                    setSettingsError('Hourly rate must be a non-negative number.');
+                    e.target.value = String(workspace.hourlyRateUsd);
+                    return;
+                  }
+                  if (val !== workspace.hourlyRateUsd) {
+                    void onUpdateWorkspace({ hourlyRateUsd: val });
+                  }
+                }}
+              />
             </div>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}>
