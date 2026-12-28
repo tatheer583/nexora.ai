@@ -1,5 +1,6 @@
 /* Nexora AI Desktop — Ultra-Minimal Pure-Black (#000) & Crisp White (#FFF) Studio UI */
 :root {
+  color-scheme: dark;
   --bg: #000000;
   --surface: #0a0a0a;
   --surface-2: #0d0d0d;
@@ -8,10 +9,12 @@
   --border-strong: rgba(255, 255, 255, 0.16);
   --text: #ffffff;
   --muted: #a3a3a3;
-  --subtle: #737373;
+  --subtle: #93939d;
   --accent: #ffffff;
   --accent-ink: #000000;
   --brand: #6366f1;
+  --tint: #b5b2ff;
+  --tint-bg: rgba(141, 131, 253, .12);
   --info: #7c9cff;
   --warn: #eab308;
   --danger: #f87171;
@@ -25,6 +28,9 @@
 }
 
 [data-theme='light'] {
+  color-scheme: light;
+  --tint: #4b42bf;
+  --tint-bg: rgba(86, 69, 206, .08);
   --bg: #fafafa;
   --surface: #ffffff;
   --surface-2: #f4f4f5;
@@ -33,14 +39,14 @@
   --border-strong: rgba(0, 0, 0, 0.16);
   --text: #09090b;
   --muted: #52525b;
-  --subtle: #71717a;
+  --subtle: #62626d;
   --accent: #09090b;
   --accent-ink: #ffffff;
   --brand: #4f46e5;
   --info: #1d4ed8;
-  --warn: #a16207;
+  --warn: #875206;
   --danger: #b91c1c;
-  --ok: #15803d;
+  --ok: #146c35;
   --shadow: 0 8px 24px rgba(0, 0, 0, 0.06);
 }
 
@@ -60,6 +66,7 @@ html, body, #root {
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.16); border-radius: 999px; }
 ::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.28); }
+[data-theme='light'] ::-webkit-scrollbar-thumb { background: rgba(25, 25, 35, 0.28); }
 
 button, input, select, textarea { font: inherit; color: var(--text); }
 
@@ -288,27 +295,21 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   padding: 6px 12px;
   border-radius: 999px;
   border: 1px solid var(--border-strong);
-  background-color: #000000;
-  color: #ffffff;
+  background-color: var(--surface-2);
+  color: var(--text);
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
 }
 .preset-chip:hover {
-  border-color: #ffffff;
-  background-color: #18181b;
+  border-color: var(--tint);
+  background-color: var(--tint-bg);
 }
 .preset-chip.active,
 .preset-chip.active:hover {
-  background-color: #ffffff;
-  color: #000000;
-  border-color: #ffffff;
-}
-[data-theme='light'] .preset-chip.active,
-[data-theme='light'] .preset-chip.active:hover {
-  background: #09090b;
-  color: #ffffff;
-  border-color: #09090b;
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
 }
 
 .input, .select, .textarea {
@@ -730,3 +731,8 @@ tr:hover td { background: rgba(255, 255, 255, 0.025); }
 }
 .step-dot.active { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); font-weight: 700; }
 .step-dot.done { background: var(--surface-3); color: var(--ok); border-color: rgba(74, 222, 128, 0.5); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation-duration: .01ms !important; }
+  .btn:active:not(:disabled) { transform: none; }
+}
