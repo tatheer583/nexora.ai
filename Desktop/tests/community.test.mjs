@@ -25,6 +25,18 @@ test('only an enabled, explicit local default may preselect a chat or workflow m
   assert.equal(core.defaultLocalProfile([local]), local);
 });
 
+test('removing or disabling a chosen model cannot silently route a chat to another model', () => {
+  const model = { id: 'chosen', connector: 'local_ollama', enabled: true };
+  const other = { ...model, id: 'other', isDefault: true };
+  const both = [model, other];
+  assert.deepEqual(core.resolveChatChoice(both, ''), { model: other, unavailable: false });
+  assert.deepEqual(core.resolveChatChoice(both, 'offline_fixture'), { model: undefined, unavailable: false });
+  assert.deepEqual(core.resolveChatChoice(both, 'um:chosen'), { model, unavailable: false });
+  for (const profiles of [[other], [other, { ...model, enabled: false }], [other, { ...model, connector: 'gemini_api' }]]) {
+    assert.deepEqual(core.resolveChatChoice(profiles, 'um:chosen'), { model: undefined, unavailable: true });
+  }
+});
+
 test('community capabilities do not expose lease verification or grant hosted features', () => {
   assert.equal('verifyOfflineLicenseLease' in core, false);
   const next = core.communityStatus();

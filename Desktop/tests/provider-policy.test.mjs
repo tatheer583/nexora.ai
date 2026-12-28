@@ -123,7 +123,7 @@ test('Renderer UI discloses HOLD posture, offers Local Ollama in onboarding, and
 
   // F-UI-01: Held profiles are unselectable in both chat and workflows.
   assert.equal(primary.match(/disabled=\{m\.connector !== 'local_ollama'\}/g)?.length, 2);
-  assert.match(primary, /defaultLocalProfile\(modelOptions\)/);
+  assert.match(primary, /resolveChatChoice\(modelOptions, selectedChoice\)/);
   assert.match(primary, /defaultLocalProfile\(userModels\)/);
   // F-UI-02: WorkflowView checks activeRun.workflowId and catches resume errors
   assert.match(primary, /Boolean\(activeRun\.workflowId\)/);

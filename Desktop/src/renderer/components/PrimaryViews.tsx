@@ -16,7 +16,7 @@ import {
   type WorkflowStepNode,
   type WorkspaceRecord,
 } from '../../shared/types';
-import { defaultLocalProfile } from '../../shared/communityStatus';
+import { defaultLocalProfile, resolveChatChoice } from '../../shared/communityStatus';
 
 export function statusPillClass(status: StepStatus | string): string {
   if (status === 'completed' || status === 'ready' || status === 'approved_manual_only' || status === 'ok') return 'pill-ok';
@@ -185,9 +185,7 @@ export const ChatView: React.FC<{
   // An empty selection follows an explicitly configured local default. A
   // pinned offline choice must survive navigation, even when models are added.
   const modelOptions = useMemo(() => userModels.filter(m => m.enabled), [userModels]);
-  const selectedModel = selectedChoice
-    ? modelOptions.find(m => m.connector === 'local_ollama' && 'um:' + m.id === selectedChoice)
-    : defaultLocalProfile(modelOptions);
+  const { model: selectedModel, unavailable: choiceUnavailable } = resolveChatChoice(modelOptions, selectedChoice);
   // Demo runs and chat messages never count as business awaiting owner action.
   const waitingRun = runs.find(run => run.workspaceId === workspace.id && run.workflowId
     && !run.isDemoFixture && run.status === 'waiting_for_owner');
@@ -222,7 +220,7 @@ export const ChatView: React.FC<{
   const sendMessage = async () => {
     const text = input;
     const clean = text.trim();
-    if (!clean || sending) return;
+    if (!clean || sending || choiceUnavailable) return;
     setSending(true);
     setError('');
     try {
@@ -428,6 +426,11 @@ export const ChatView: React.FC<{
 
         <form className="chat-composer" onSubmit={handleSubmit}>
           {error && <div role="alert" className="banner banner-danger" style={{ marginBottom: 8 }}>{error}</div>}
+          {choiceUnavailable && (
+            <div className="banner banner-warn" role="alert">
+              The selected model is unavailable. Choose another model or Offline Mode to keep working.
+            </div>
+          )}
           <div className="composer-box">
             {attachments.length > 0 && (
               <div className="tag-strip" style={{ marginBottom: 0 }}>
@@ -468,7 +471,7 @@ export const ChatView: React.FC<{
                 <select
                   className="select-compact"
                   aria-label="Chat model"
-                  value={selectedModel ? 'um:' + selectedModel.id : 'offline_fixture'}
+                  value={choiceUnavailable ? '__unavailable__' : selectedModel ? 'um:' + selectedModel.id : 'offline_fixture'}
                   onChange={(e) => {
                     if (e.target.value === '__manage__') {
                       onNavigate('connections');
@@ -477,6 +480,7 @@ export const ChatView: React.FC<{
                     setSelectedChoice(e.target.value);
                   }}
                 >
+                  {choiceUnavailable && <option disabled value="__unavailable__">Choose a model…</option>}
                   <option value="offline_fixture">Offline Mode</option>
                   {modelOptions.map(m => (
                     <option key={m.id} value={'um:' + m.id} disabled={m.connector !== 'local_ollama'}>
@@ -526,7 +530,7 @@ export const ChatView: React.FC<{
                   <WorkspaceIcon name="colab" size={14} /> Draft JSON
                 </button>
               </div>
-              <button className="btn btn-primary btn-sm send-message" type="submit" disabled={sending || !input.trim()}>
+              <button className="btn btn-primary btn-sm send-message" type="submit" disabled={sending || choiceUnavailable || !input.trim()}>
                 {sending ? 'Sending…' : <>Send <WorkspaceIcon name="send" size={15} /></>}
               </button>
             </div>
