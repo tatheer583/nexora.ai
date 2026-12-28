@@ -1015,7 +1015,7 @@ export const ApprovalsView: React.FC<{
   proposals: ProposalDraft[];
   opportunities: OpportunityRecord[];
   audit: ApprovalAuditRecord[];
-  onEditProposal: (id: string, patch: { body: string; estimatedPriceUsd: number }) => Promise<void>;
+  onEditProposal: (id: string, patch: { body: string; estimatedPriceUsd: number; expectedVersion: number }) => Promise<void>;
   onDecide: (id: string, version: number, decision: 'approved' | 'rejected' | 'snoozed', note: string) => Promise<void>;
   onCopyApproved: (id: string) => Promise<void>;
 }> = ({ proposals, opportunities, audit, onEditProposal, onDecide, onCopyApproved }) => {
@@ -1110,7 +1110,7 @@ export const ApprovalsView: React.FC<{
                   className="btn"
                   disabled={!dirty || invalidDraft}
                   onClick={async () => {
-                    await onEditProposal(active.id, { body: editBody, estimatedPriceUsd: Number(editPrice) });
+                    await onEditProposal(active.id, { expectedVersion: active.version, body: editBody, estimatedPriceUsd: Number(editPrice) });
                     setStatusMsg(`Saved v${active.version + 1}.`);
                   }}
                 >

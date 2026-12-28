@@ -794,7 +794,7 @@ export class BusinessService {
   public editProposal(
     workspaceId: string,
     proposalId: string,
-    patch: { body?: string; estimatedPriceUsd?: number; scopeSummary?: string },
+    patch: { body?: string; estimatedPriceUsd?: number; scopeSummary?: string; expectedVersion?: number },
     actor = 'Owner',
   ): ProposalDraft {
     const row = this.db.conn
@@ -815,17 +815,20 @@ export class BusinessService {
       throw new Error('Enter a valid non-negative price.');
     }
     const cur = this.mapProposal(row);
+    if (patch.expectedVersion !== undefined && patch.expectedVersion !== cur.version) {
+      throw new Error('This proposal has changed. Review the latest version before saving.');
+    }
     const wasApproved = cur.status === 'approved_manual_only' || cur.approvedVersion !== null;
     const nextVersion = cur.version + 1;
     const now = new Date().toISOString();
 
     this.db.transaction(() => {
-      this.db.conn
+      const edit = this.db.conn
         .prepare(
           `UPDATE proposals SET
             body=?, estimated_price_usd=?, scope_summary=?, version=?,
             status='pending_approval', approved_version=NULL, approved_at=NULL, approved_by=NULL, updated_at=?
-          WHERE id=? AND workspace_id=?`,
+          WHERE id=? AND workspace_id=? AND version=?`,
         )
         .run(
           patch.body ?? cur.body,
@@ -835,7 +838,9 @@ export class BusinessService {
           now,
           proposalId,
           workspaceId,
+          cur.version,
         );
+      if (edit.changes !== 1) throw new Error('This proposal changed while saving. Review the latest version.');
 
       if (wasApproved) {
         this.recordApprovalAudit(

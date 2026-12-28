@@ -99,6 +99,12 @@ test('Proposal approval requires owner, binds to immutable version, and editing 
   assert.equal(edited.approvedVersion, null);
   assert.equal(business.canExportApprovedProposal(edited), false);
 
+  assert.throws(
+    () => business.editProposal(ws.id, prop.id, { expectedVersion: 1, body: 'A stale change' }),
+    /proposal has changed/i,
+  );
+  assert.deepEqual(business.listProposals(ws.id)[0], edited);
+
   // Stale v1 approval attempt fails cleanly
   assert.throws(() => business.decideProposal(ws.id, prop.id, 1, 'approved', 'owner'));
 
