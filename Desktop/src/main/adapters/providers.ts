@@ -26,6 +26,79 @@ function localModelName(value: unknown): value is string {
   return typeof value === 'string' && !!value.trim() && !/(?:^|[-:/])cloud(?:$|[-:/])/i.test(value);
 }
 
+async function readBoundedText(res: Response, maxBytes: number, signal?: AbortSignal): Promise<string> {
+  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+  const readPromise = res.text();
+  const text = signal
+    ? await new Promise<string>((resolve, reject) => {
+        const onAbort = () => reject(new DOMException('Aborted', 'AbortError'));
+        if (signal.aborted) {
+          onAbort();
+          return;
+        }
+        signal.addEventListener('abort', onAbort, { once: true });
+        readPromise.then(
+          (val) => {
+            signal.removeEventListener('abort', onAbort);
+            resolve(val);
+          },
+          (err) => {
+            signal.removeEventListener('abort', onAbort);
+            reject(err);
+          },
+        );
+      })
+    : await readPromise;
+  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+  if (Buffer.byteLength(text, 'utf8') > maxBytes) {
+    throw new Error(`Provider response exceeded ${Math.round(maxBytes / (1024 * 1024))} MiB limit.`);
+  }
+  return text;
+}
+
+async function fetchJsonWithTimeoutAndRetry<T>(
+  fetchImpl: typeof fetch,
+  url: string,
+  init: RequestInit,
+  opts: { timeoutMs?: number; maxRetries?: number; externalSignal?: AbortSignal; maxBytes?: number; errorPrefix?: string } = {},
+): Promise<{ status: number; ok: boolean; data: T | null; rawText: string }> {
+  const timeoutMs = opts.timeoutMs ?? 90000;
+  const maxRetries = opts.maxRetries ?? 0;
+  const maxBytes = opts.maxBytes ?? 2 * 1024 * 1024;
+  let lastError: unknown;
+
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    if (opts.externalSignal?.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
+    }
+    const timerAc = new AbortController();
+    const timer = setTimeout(() => timerAc.abort(), timeoutMs);
+    const onExtAbort = () => timerAc.abort();
+    opts.externalSignal?.addEventListener('abort', onExtAbort, { once: true });
+    try {
+      const res = await fetchImpl(url, { ...init, redirect: 'error', signal: timerAc.signal });
+      if ((res.status === 502 || res.status === 503 || res.status === 504) && attempt < maxRetries) {
+        await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
+        continue;
+      }
+      // Keep timer and external abort active through full bounded body consumption (M1).
+      const rawText = await readBoundedText(res, maxBytes, timerAc.signal);
+      if (!res.ok) {
+        return { status: res.status, ok: false, data: null, rawText };
+      }
+      return { status: res.status, ok: true, data: JSON.parse(rawText) as T, rawText };
+    } catch (err) {
+      lastError = err;
+      if (opts.externalSignal?.aborted || attempt >= maxRetries) throw err;
+      await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
+    } finally {
+      clearTimeout(timer);
+      opts.externalSignal?.removeEventListener('abort', onExtAbort);
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error(String(lastError || 'Request failed'));
+}
+
 async function fetchWithTimeoutAndRetry(
   fetchImpl: typeof fetch,
   url: string,
@@ -327,13 +400,18 @@ export class DirectProviderAdapter implements ExecutionAdapter {
         const ollamaBase = (config.baseUrl || config.endpoint || 'http://127.0.0.1:11434').replace(/\/+$/, '');
         validateLocalEndpoint(ollamaBase);
         if (!localModelName(req.model)) return heldRun('Cloud or unspecified Ollama model');
-        const info = await fetchWithTimeoutAndRetry(this.fetchImpl, `${ollamaBase}/api/show`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ model: req.model }),
-        }, { timeoutMs: 5000, externalSignal: ac.signal });
-        if (!info.ok) throw new Error('Could not verify local model.');
-        const details = await info.json() as { remote_host?: string; remote_model?: string; details?: {family?: string} };
+        const infoRes = await fetchJsonWithTimeoutAndRetry<{ remote_host?: string; remote_model?: string; details?: { family?: string } }>(
+          this.fetchImpl,
+          `${ollamaBase}/api/show`,
+          {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ model: req.model }),
+          },
+          { timeoutMs: 5000, externalSignal: ac.signal, maxBytes: 2 * 1024 * 1024 },
+        );
+        if (!infoRes.ok || !infoRes.data) throw new Error('Could not verify local model.');
+        const details = infoRes.data;
         if (!details?.details?.family || details.remote_host || details.remote_model) {
           return heldRun('Cloud or unverified Ollama model');
         }
@@ -342,7 +420,12 @@ export class DirectProviderAdapter implements ExecutionAdapter {
         for (const h of historyMsgs) messages.push({ role: h.role, content: h.content });
         messages.push({ role: 'user', content: req.prompt });
 
-        const res = await fetchWithTimeoutAndRetry(
+        const chatRes = await fetchJsonWithTimeoutAndRetry<{
+          model?: string;
+          message?: { content?: string };
+          prompt_eval_count?: number;
+          eval_count?: number;
+        }>(
           this.fetchImpl,
           `${ollamaBase}/api/chat`,
           {
@@ -350,15 +433,10 @@ export class DirectProviderAdapter implements ExecutionAdapter {
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ model: req.model, stream: false, messages }),
           },
-          { externalSignal: ac.signal },
+          { externalSignal: ac.signal, maxBytes: 2 * 1024 * 1024 },
         );
-        if (!res.ok) throw Object.assign(new Error(`Ollama HTTP ${res.status}`), { status: res.status });
-        const data = (await res.json()) as {
-          model?: string;
-          message?: { content?: string };
-          prompt_eval_count?: number;
-          eval_count?: number;
-        };
+        if (!chatRes.ok || !chatRes.data) throw Object.assign(new Error(`Ollama HTTP ${chatRes.status}`), { status: chatRes.status });
+        const data = chatRes.data;
         if (typeof data.message?.content !== 'string' || !data.message.content.trim()) {
           throw new Error('No assistant text returned.');
         }

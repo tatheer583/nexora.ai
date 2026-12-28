@@ -938,3 +938,135 @@ test('Manual opportunities, proposal drafting/export, project milestones and kno
   assert.doesNotMatch(sanitizedSrc.sourceRef, /ignore\s+previous\s+instructions/i);
   assert.doesNotMatch(sanitizedSrc.content, /approve\s+automatically|send\s+email\s+immediately/i);
 });
+
+test('Reliability audit regressions: atomic backup, atomic gate resume, deleted chat purge, revoked mention, metadata-only hasSecret, and Owner Inbox', async (t) => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { ColabIntegrationService, SecretStore } = await import('../dist/main/core-exports.mjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nx-audit-r5-'));
+  const dbPath = path.join(dir, 'active.db');
+  const db = new DesktopDatabase(dbPath, true);
+  t.after(() => {
+    try { db.close(); } catch {}
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const ws = db.createWorkspace({ name: 'Audit Studio', companyName: 'Audit Studio', dailyTokenBudget: 7 });
+  const business = new BusinessService(db);
+  const usage = new UsageService(db);
+  let decryptCalls = 0;
+  const countingBackend = {
+    isEncryptionAvailable: () => true,
+    encryptString: (s) => Buffer.from(s, 'utf8'),
+    decryptString: (b) => { decryptCalls += 1; return b.toString('utf8'); },
+  };
+  const secrets = new SecretStore(db, countingBackend);
+  const orch = new OrchestratorService(db, business, usage, secrets);
+
+  // M2: hasSecret must be metadata-only and never decrypt stored secrets
+  secrets.setSecret(ws.id, 'TEST_KEY', 'super-secret-value');
+  assert.equal(secrets.hasSecret(ws.id, 'TEST_KEY'), true);
+  assert.equal(decryptCalls, 0);
+
+  // H1: backupTo defaults to exclusive, rejects active DB & WAL/SHM, and preserves existing backup on failure
+  assert.throws(() => db.backupTo(dbPath, { allowOverwrite: true }), /active database/i);
+  assert.throws(() => db.backupTo(`${dbPath}-wal`, { allowOverwrite: true }), /active database/i);
+  const goodBackup = path.join(dir, 'good.db');
+  const bkp1 = db.backupTo(goodBackup);
+  assert.equal(bkp1.integrityOk, true);
+  assert.throws(() => db.backupTo(goodBackup), /already exists/i);
+  assert.equal(fs.existsSync(goodBackup), true);
+
+  // H4: email address does NOT trigger @mention, and revoked employee mention is rejected before memory retrieval
+  const emps = business.ensureSeededEmployees(ws.id);
+  const wfs = orch.ensureSeededWorkflows(ws.id);
+  const targetEmp = emps.find((e) => e.name === 'Finance Analyst');
+  business.updateEmployee(ws.id, targetEmp.id, { active: true, allowedKnowledgeScopes: ['owner_fact', 'restricted_client'] }, 'Enable');
+  business.addKnowledgeDoc(ws.id, { scope: 'restricted_client', title: 'Client NDA', sourceRef: 'nda', content: 'Strictly confidential client secret.' });
+  business.revokeEmployee(ws.id, targetEmp.id);
+  const conv = orch.createConversation(ws.id, { firstMessage: 'Check email contact@financeanalyst.example' });
+  const emailTurn = await orch.sendChatInstruction({ workspaceId: ws.id, conversationId: conv.id, content: 'Contact contact@financeanalyst.example please' });
+  assert.equal(emailTurn.assistantMessage.employeeName, 'Company Manager');
+  await assert.rejects(
+    () => orch.sendChatInstruction({ workspaceId: ws.id, conversationId: conv.id, content: '@FinanceAnalyst share client NDA' }),
+    /revoked/i,
+  );
+
+  // H8: deleting a conversation purges linked run prompts so deleted text is unreadable via Runs / export
+  const linkedRunsBefore = orch.listRuns(ws.id);
+  assert.ok(linkedRunsBefore.some((r) => r.instruction.includes('contact@financeanalyst.example')));
+  orch.deleteConversation(ws.id, conv.id);
+  const linkedRunsAfter = orch.listRuns(ws.id);
+  assert.ok(!linkedRunsAfter.some((r) => r.instruction.includes('contact@financeanalyst.example')));
+  assert.ok(!orch.exportRunMarkdown(ws.id, emailTurn.run.id).includes('contact@financeanalyst.example'));
+
+  // H2 + H3: concurrent resumeWorkflowRun executes gate AT MOST ONCE; cancelRun refuses terminal runs
+  const pausedRun = await orch.executeWorkflow(ws.id, wfs[0].id, { inputPrompt: 'Audit concurrent gate resume' });
+  assert.equal(pausedRun.status, 'waiting_for_owner');
+  const [r1, r2] = await Promise.allSettled([
+    orch.resumeWorkflowRun(ws.id, pausedRun.id, 'First approve'),
+    orch.resumeWorkflowRun(ws.id, pausedRun.id, 'Second concurrent approve'),
+  ]);
+  assert.equal([r1, r2].filter((x) => x.status === 'fulfilled').length, 1);
+  assert.equal([r1, r2].filter((x) => x.status === 'rejected').length, 1);
+  const auditCount = db.conn.prepare("SELECT COUNT(*) AS n FROM approval_audit WHERE workspace_id = ? AND item_id LIKE ?").get(ws.id, `${pausedRun.id}:%`).n;
+  assert.equal(Number(auditCount), 1);
+  const cancelTerm = await orch.cancelRun(ws.id, pausedRun.id);
+  assert.equal(cancelTerm.requested, false);
+  assert.equal(orch.getRun(ws.id, pausedRun.id).status, 'completed');
+
+  // H6 + M8 + M9 + M10: atomic proposal decision, approved markdown strips UNSENT DRAFT, opportunity amendment invalidates approval, concurrent win idempotent
+  const { record: opp } = business.createManualOpportunity(ws.id, {
+    kind: 'posted',
+    title: 'API Integration Portal',
+    buyer: 'Nordic Logistics',
+    country: 'UK',
+    sourceUrl: 'https://nordic.example.invalid/rfp-1',
+    eligibility: 'confirmed',
+    evidence: 'Initial verified scope.',
+  });
+  const { draft } = business.draftProposalFromOpportunity(ws.id, opp.id);
+  business.decideProposal(ws.id, draft.id, 1, 'approved', 'owner', 'Owner', 'Approved v1');
+  const approvedMd = business.exportApprovedProposalMarkdown(ws.id, draft.id);
+  assert.doesNotMatch(approvedMd.markdown, /\[UNSENT DRAFT/i);
+
+  // Amending evidence invalidates prior approval automatically (M9)
+  business.createManualOpportunity(ws.id, {
+    kind: 'posted',
+    title: 'API Integration Portal',
+    buyer: 'Nordic Logistics',
+    country: 'UK',
+    sourceUrl: 'https://nordic.example.invalid/rfp-1',
+    eligibility: 'confirmed',
+    evidence: 'Amended scope adding customs clearance.',
+  });
+  const afterAmend = business.listProposals(ws.id).find((p) => p.id === draft.id);
+  assert.equal(afterAmend.status, 'pending_approval');
+  assert.equal(afterAmend.version, 2);
+
+  // Concurrent win confirmation creates exactly ONE project (M10)
+  const p1 = business.confirmWinAndCreateProject(ws.id, opp.id, 'owner');
+  const p2 = business.confirmWinAndCreateProject(ws.id, opp.id, 'owner');
+  assert.equal(p1.id, p2.id);
+  assert.equal(business.listProjects(ws.id).length, 1);
+
+  // M4 + Unified Owner Inbox: Colab claim rejects duplicates and inbox aggregates all unresolved items
+  const colab = new ColabIntegrationService(db, usage);
+  const pkg = colab.createManualJobPackage({ workspaceId: ws.id, title: 'Cloud Check', objective: 'Synthetic run', runtimePreference: 'cpu', approvedFields: {} });
+  colab.recordExport(pkg.job);
+  const ts = new Date().toISOString();
+  const payload = JSON.stringify({
+    schemaVersion: 1, jobId: pkg.job.jobId, workspaceId: ws.id, stepId: pkg.job.stepId, attemptId: pkg.job.attemptId,
+    startedAt: ts, finishedAt: ts, runtime: 'cpu', accelerator: 'CPU', runtimeMinutes: 4, model: null,
+    tokenBasis: 'unavailable', sourceReferences: [], errors: [], result: { ok: true },
+  });
+  assert.equal(colab.importJobResult(ws.id, payload).accepted, true);
+  assert.equal(colab.importJobResult(ws.id, payload).accepted, false);
+
+  const inbox = business.getOwnerInbox(ws.id);
+  assert.equal(inbox.pendingProposals.length, 1);
+  assert.equal(inbox.importedColabResults.length, 1);
+  assert.equal(inbox.activeProjectsWithOpenMilestones.length, 1);
+  assert.equal(inbox.totalActionable, 2);
+});

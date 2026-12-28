@@ -415,6 +415,24 @@ export class OrchestratorService {
     let removed = false;
     this.db.transaction(() => {
       this.db.conn.prepare('DELETE FROM messages WHERE workspace_id = ? AND conversation_id = ?').run(workspaceId, conversationId);
+      // Purge conversation-linked run payloads & events so deleted chat prompts are never readable via Runs (H8).
+      const linkedRuns = this.db.conn
+        .prepare('SELECT id FROM runs WHERE workspace_id = ? AND conversation_id = ?')
+        .all(workspaceId, conversationId);
+      for (const r of linkedRuns) {
+        this.db.conn.prepare('DELETE FROM run_events WHERE workspace_id = ? AND run_id = ?').run(workspaceId, String(r.id));
+      }
+      this.db.conn
+        .prepare(
+          `UPDATE runs SET
+            conversation_id = NULL,
+            instruction = '[Deleted conversation]',
+            summary = '[Deleted conversation]',
+            steps_json = '[]',
+            error = NULL
+          WHERE workspace_id = ? AND conversation_id = ?`,
+        )
+        .run(workspaceId, conversationId);
       const res = this.db.conn.prepare('DELETE FROM conversations WHERE workspace_id = ? AND id = ?').run(workspaceId, conversationId);
       removed = Number(res.changes) > 0;
     });
@@ -917,12 +935,24 @@ export class OrchestratorService {
       createdAt: now,
     };
 
-    // Resolve @employee mention if present
+    // Resolve explicit @employee mention (word-boundary anchored so emails like user@domain.com never match, H4).
     const emps = this.business.ensureSeededEmployees(input.workspaceId);
-    const mentionMatch = input.content.match(/@([A-Za-z0-9_-]+)/);
-    const mentionedEmp = mentionMatch
-      ? emps.find((e) => e.name.toLowerCase().replace(/\s+/g, '').includes(mentionMatch[1].toLowerCase()))
-      : undefined;
+    const mentionMatch = input.content.match(/(?:^|\s)@([A-Za-z0-9_-]{2,40})(?=\b|$)/);
+    let mentionedEmp: EmployeeProfile | undefined;
+    if (mentionMatch) {
+      const needle = mentionMatch[1].toLowerCase();
+      const matches = emps.filter((e) => e.name.toLowerCase().replace(/\s+/g, '').includes(needle));
+      if (matches.length === 1) {
+        mentionedEmp = matches[0];
+        // Never allow revoked or inactive employees to supply restricted memory or execute in chat (H4).
+        if (mentionedEmp.revoked) {
+          throw new Error(`Employee "${mentionedEmp.name}" is revoked and cannot be assigned or access workspace memory.`);
+        }
+        if (!mentionedEmp.active && requestedConnectorHint(input, ws) !== 'offline_fixture') {
+          throw new Error(`Employee "${mentionedEmp.name}" is inactive. Activate it in Employee Studio before dispatching live work.`);
+        }
+      }
+    }
 
     const userProfile = input.userModelId ? this.db.getUserModel(input.workspaceId, input.userModelId) : null;
     if (input.userModelId && !userProfile?.enabled) throw new Error("Selected model is disabled or removed. Choose another model.");
@@ -1049,13 +1079,39 @@ export class OrchestratorService {
     const meteredConnectors = new Set<ConnectorId>(['local_ollama', 'gemini_api', 'openai_api', 'anthropic_api', 'openai_compatible']);
     const adapter = this.adapters.get(route.connector);
     if (adapter && route.connector !== 'offline_fixture') {
-      // Enforce workspace daily token cap when strictCostMode is ON for paid API connectors
-      if (ws.strictCostMode && meteredConnectors.has(route.connector) && ws.dailyTokenBudget > 0) {
+      // Enforce transactional budget reservations & employee limits BEFORE live dispatch (H7).
+      let reservationId: string | undefined;
+      if (mentionedEmp && mentionedEmp.maxTokensPerRun > 0 && Math.ceil(enrichedPrompt.length / 4) > mentionedEmp.maxTokensPerRun) {
+        stepStatus = 'waiting_for_owner';
+        permissionRequest = `Prompt exceeds "${mentionedEmp.name}" per-run token cap (${mentionedEmp.maxTokensPerRun.toLocaleString('en-US')} tokens).`;
+        responseText = `**Paused — Employee Token Limit**\n\n${permissionRequest}`;
+      } else if (ws.strictCostMode && meteredConnectors.has(route.connector) && ws.dailyTokenBudget > 0) {
         const todayUsage = this.usage.getSummary({ workspaceId: input.workspaceId, range: 'today', timezone: ws.timezone });
         if (todayUsage.nexoraRuns.knownTokens >= ws.dailyTokenBudget) {
           stepStatus = 'waiting_for_owner';
           permissionRequest = `Daily token budget (${ws.dailyTokenBudget.toLocaleString('en-US')}) reached (${todayUsage.nexoraRuns.knownTokens.toLocaleString('en-US')} used today). Raise the budget in Settings or switch to a local/offline model.`;
           responseText = `**Paused — Daily Token Budget Reached**\n\n${permissionRequest}`;
+        } else {
+          const estTokens = Math.min(
+            ws.dailyTokenBudget,
+            Math.max(Math.ceil(enrichedPrompt.length / 4), Math.min(256, ws.dailyTokenBudget)),
+          );
+          const estUsd = route.connector === 'local_ollama' ? 0 : null;
+          const reserved = this.usage.reserveBudget({
+            workspaceId: input.workspaceId,
+            employeeId: mentionedEmp?.id ?? null,
+            runId,
+            estimatedTokens: estTokens,
+            estimatedUsd: estUsd,
+            employeeMaxUsd: mentionedEmp?.maxSpendUsdPerRun ?? null,
+          });
+          if (!reserved.allowed) {
+            stepStatus = 'waiting_for_owner';
+            permissionRequest = reserved.reason;
+            responseText = `**Paused — Budget Limit**\n\n${reserved.reason}`;
+          } else {
+            reservationId = reserved.reservationId;
+          }
         }
       }
 
@@ -1063,31 +1119,41 @@ export class OrchestratorService {
         const connRow = this.db.conn
           .prepare('SELECT * FROM connections WHERE workspace_id = ? AND connector = ?')
           .get(input.workspaceId, route.connector);
-        const handle = await adapter.start(
-          {
-            workspaceId: input.workspaceId,
-            runId,
-            stepId,
-            clientRequestId,
-            prompt: enrichedPrompt,
-            systemPrompt,
-            history: priorHistory,
-            model: requestedModel,
-            projectDir: ws.approvedProjectDir || undefined,
-            environmentId: connRow?.selected_environment ? String(connRow.selected_environment) : undefined,
-            projectId: connRow?.selected_project ? String(connRow.selected_project) : undefined,
-            accessMode: connRow?.access_mode === 'supervised' ? 'supervised' : 'read_only',
-          },
-          {
-            workspaceId: input.workspaceId,
-            endpoint: userProfile ? userProfile.baseUrl : (connRow?.endpoint ? String(connRow.endpoint) : ''),
-            baseUrl: userProfile ? userProfile.baseUrl : (connRow?.endpoint ? String(connRow.endpoint) : ''),
-            profileId: userProfile?.id || '',
-            secretKeyName: userProfile?.secretKeyName || '',
-            selectedEnvironment: connRow?.selected_environment ? String(connRow.selected_environment) : '',
-            selectedProject: connRow?.selected_project ? String(connRow.selected_project) : '',
-          },
-        );
+        let handle: Awaited<ReturnType<ExecutionAdapter['start']>>;
+        try {
+          handle = await adapter.start(
+            {
+              workspaceId: input.workspaceId,
+              runId,
+              stepId,
+              clientRequestId,
+              prompt: enrichedPrompt,
+              systemPrompt,
+              history: priorHistory,
+              model: requestedModel,
+              projectDir: ws.approvedProjectDir || undefined,
+              environmentId: connRow?.selected_environment ? String(connRow.selected_environment) : undefined,
+              projectId: connRow?.selected_project ? String(connRow.selected_project) : undefined,
+              accessMode: connRow?.access_mode === 'supervised' ? 'supervised' : 'read_only',
+            },
+            {
+              workspaceId: input.workspaceId,
+              endpoint: userProfile ? userProfile.baseUrl : (connRow?.endpoint ? String(connRow.endpoint) : ''),
+              baseUrl: userProfile ? userProfile.baseUrl : (connRow?.endpoint ? String(connRow.endpoint) : ''),
+              profileId: userProfile?.id || '',
+              secretKeyName: userProfile?.secretKeyName || '',
+              selectedEnvironment: connRow?.selected_environment ? String(connRow.selected_environment) : '',
+              selectedProject: connRow?.selected_project ? String(connRow.selected_project) : '',
+            },
+          );
+        } catch (err) {
+          if (reservationId) this.usage.releaseBudget(reservationId);
+          throw err;
+        }
+        // Guard against workspace deletion/reset while the adapter call was in flight (H3).
+        if (!this.db.getWorkspace(input.workspaceId)) {
+          throw new Error('Workspace was deleted before the response arrived.');
+        }
         stepStatus = handle.status;
         actualModel = handle.actualModel ?? null;
         remoteThreadId = handle.remoteId;
@@ -1098,11 +1164,16 @@ export class OrchestratorService {
           handle.error ||
           `Task dispatched via ${adapter.label} (${handle.status}).`;
 
-        if (handle.usage && (handle.usage.totalTokens != null || handle.usage.inputTokens != null)) {
+        const hasCompleteUsage = Boolean(
+          handle.usage &&
+          (handle.usage.totalTokens != null || (handle.usage.inputTokens != null && handle.usage.outputTokens != null)),
+        );
+        if (hasCompleteUsage && handle.usage) {
           knownTokens = handle.usage.totalTokens ?? ((handle.usage.inputTokens ?? 0) + (handle.usage.outputTokens ?? 0));
+          if (reservationId) this.usage.reconcileBudget(reservationId, knownTokens, 0);
           this.usage.recordReading(
             {
-              id: `evt_${runId}_${stepId}`,
+              id: `evt_${runId}_${stepId}_${randomUUID().slice(0, 6)}`,
               workspaceId: input.workspaceId,
               source: 'Nexora',
               scope: 'nexora_run',
@@ -1128,9 +1199,10 @@ export class OrchestratorService {
             ws.timezone,
           );
         } else {
+          if (reservationId) this.usage.releaseBudget(reservationId);
           this.usage.recordReading(
             {
-              id: `evt_${runId}_${stepId}`,
+              id: `evt_${runId}_${stepId}_${randomUUID().slice(0, 6)}`,
               workspaceId: input.workspaceId,
               source: 'Nexora',
               scope: 'nexora_run',
@@ -1147,7 +1219,7 @@ export class OrchestratorService {
               kind: 'unavailable',
               usageBasis: 'unavailable',
               totalTokens: null,
-              missingReason: 'Connector did not return final token counts for this request.',
+              missingReason: 'Connector did not return complete token counts for this request.',
               timestamp: new Date().toISOString(),
             },
             ws.timezone,
@@ -1212,7 +1284,7 @@ export class OrchestratorService {
       elapsedMs: Math.max(1, Date.now() - Date.parse(now)),
       knownTokens,
       permissionRequest,
-      output: responseText.slice(0, 2000),
+      output: sanitizeSecretStrings(responseText).slice(0, 2000),
       sourceLinks: evidenceLinks.map((e) => e.url),
     };
 
@@ -1233,8 +1305,8 @@ export class OrchestratorService {
       startedAt: now,
       finishedAt: new Date().toISOString(),
       steps: [step],
-      summary: responseText.slice(0, 300),
-      error: stepStatus === 'failed' ? responseText : null,
+      summary: sanitizeSecretStrings(responseText).slice(0, 300),
+      error: stepStatus === 'failed' ? sanitizeSecretStrings(responseText) : null,
     };
 
 
@@ -1398,86 +1470,134 @@ export class OrchestratorService {
       error: null,
     };
 
+    // Persist durable running state BEFORE dispatching step 1 so active runs are visible and cancellable (H3).
+    this.saveRun(run);
     return this.executeRunStepsFromIndex(ws, wf, run, 0, userProfile);
   }
 
   /**
    * Approve a paused `waiting_for_owner` approval gate inside a workflow run and execute all remaining downstream steps.
+   * Atomically transitions the exact waiting gate inside BEGIN IMMEDIATE so concurrent resumes cannot double-dispatch (H2).
    */
   public async resumeWorkflowRun(
     workspaceId: string,
     runId: string,
     approvalNote = 'Approved by owner',
     userModelId?: string | null,
+    expectedGateId?: string,
   ): Promise<RunRecord> {
     const ws = this.db.getWorkspace(workspaceId);
     if (!ws) throw new Error(`Workspace not found: ${workspaceId}`);
     if (ws.globalPaused) throw new Error('Emergency pause is active. Resume work before continuing.');
-    const run = this.getRun(workspaceId, runId);
-    if (!run) throw new Error(`Run not found: ${runId}`);
-    if (run.status !== 'waiting_for_owner') {
-      throw new Error(`Run ${runId} is not paused at an owner approval gate (status=${run.status}).`);
-    }
+    if (ws.role !== 'owner') throw new Error('Only an owner can resume a workflow gate.');
 
     const userProfile = userModelId ? this.db.getUserModel(workspaceId, userModelId) : null;
     if (userModelId && !userProfile?.enabled) throw new Error('Select an enabled model before continuing.');
-    if (ws.role !== 'owner' || !run.workflowId || run.isDemoFixture) throw new Error('Only an owner can resume a workflow gate.');
-    const gateIdx = run.steps.findIndex((s) => s.status === 'waiting_for_owner');
-    if (gateIdx < 0 || (run.steps[gateIdx].kind !== 'approval' && !run.steps[gateIdx].requiresApproval)) {
-      throw new Error(`No waiting approval step found on run ${runId}.`);
-    }
-    const updateFrom = run.steps[gateIdx].kind === 'approval' ? gateIdx + 1 : gateIdx;
-    if (userModelId === null) {
-      run.route = 'offline_fixture';
-      run.requestedModel = 'offline-template';
-      run.executionHost = 'Local Desktop';
-      for (const step of run.steps.slice(updateFrom)) {
-        if (step.kind === 'approval' || step.kind === 'trigger') continue;
-        step.connector = run.route;
-        step.requestedModel = run.requestedModel;
-        step.executionHost = run.executionHost;
-      }
-    } else if (userProfile) {
+
+    let resolvedNextRoute: { connector: ConnectorId; model: string; executionHost: string } | null = null;
+    if (userProfile) {
       const checks = await detectAllConnectors(workspaceId, this.secrets);
       if (userProfile.connector === 'local_ollama' && this.adapters.has(userProfile.connector)) {
         checks.local_ollama = { ...checks.local_ollama, ready: true, status: 'ready' };
       }
-      const next = resolveSingleRoute({requestedConnector:userProfile.connector, requestedModel:userProfile.modelId, connectionStatus:checks});
+      const next = resolveSingleRoute({
+        requestedConnector: userProfile.connector,
+        requestedModel: userProfile.modelId,
+        connectionStatus: checks,
+      });
       if (next.blocked) throw new Error(next.blockReason);
-      run.route = next.connector;
-      run.requestedModel = userProfile.modelId;
-      run.executionHost = next.executionHost;
-      for (const step of run.steps.slice(updateFrom)) {
-        if (step.kind === 'approval' || step.kind === 'trigger') continue;
-        step.connector = next.connector;
-        step.requestedModel = userProfile.modelId;
-        step.executionHost = next.executionHost;
-      }
+      resolvedNextRoute = { connector: next.connector, model: userProfile.modelId, executionHost: next.executionHost };
     }
 
-    if (run.route !== 'offline_fixture' && (run.route !== 'local_ollama' || !userProfile || !this.adapters.has(run.route))) {
-      throw new Error('Select a local model again before resuming.');
-    }
+    // Atomically validate waiting state, expected gate ID, route validity, and claim the gate inside BEGIN IMMEDIATE (H2).
     const now = new Date().toISOString();
-    run.steps[gateIdx].status = 'completed';
-    run.steps[gateIdx].finishedAt = now;
-    run.steps[gateIdx].output = `Owner approved gate: ${approvalNote.trim() || 'Approved'}.`;
-    run.steps[gateIdx].permissionRequest = null;
+    const claimed = this.db.transaction(() => {
+      const liveWs = this.db.getWorkspace(workspaceId);
+      if (!liveWs) throw new Error(`Workspace not found: ${workspaceId}`);
+      if (liveWs.globalPaused) throw new Error('Emergency pause is active. Resume work before continuing.');
+      if (liveWs.role !== 'owner') throw new Error('Only an owner can resume a workflow gate.');
 
-    this.db.conn
-      .prepare(
-        `INSERT INTO approval_audit(id, workspace_id, item_type, item_id, item_version, decision, actor, note, created_at)
-         VALUES(?,?, 'permission', ?, 1, 'approved', 'Owner', ?, ?)`,
-      )
-      .run(`aud_${randomUUID().slice(0, 10)}`, workspaceId, `${run.id}:${run.steps[gateIdx].id}`, approvalNote.trim() || 'Approved workflow gate', now);
-    this.db.logActivity(workspaceId, 'approval', 'info', `Approved workflow gate on ${run.id}`, approvalNote);
+      const run = this.getRun(workspaceId, runId);
+      if (!run) throw new Error(`Run not found: ${runId}`);
+      if (run.status !== 'waiting_for_owner') {
+        throw new Error(`Run ${runId} is not paused at an owner approval gate (status=${run.status}).`);
+      }
+      if (!run.workflowId || run.isDemoFixture) throw new Error('Only an owner can resume a workflow gate.');
 
-    const wf = run.workflowId ? this.getWorkflow(workspaceId, run.workflowId) : null;
+      const gateIdx = run.steps.findIndex((s) => s.status === 'waiting_for_owner');
+      if (gateIdx < 0 || (run.steps[gateIdx].kind !== 'approval' && !run.steps[gateIdx].requiresApproval)) {
+        throw new Error(`No waiting approval step found on run ${runId}.`);
+      }
+      if (expectedGateId && run.steps[gateIdx].id !== expectedGateId) {
+        throw new Error(`Gate mismatch: expected ${expectedGateId}, current waiting gate is ${run.steps[gateIdx].id}.`);
+      }
 
-    // A task requiring approval must actually run after approval. Only a pure gate is skipped.
-    const gate = run.steps[gateIdx];
-    if (gate.kind !== 'approval') gate.requiresApproval = false;
-    return this.executeRunStepsFromIndex(ws, wf, run, gate.kind === 'approval' ? gateIdx + 1 : gateIdx, userProfile);
+      const updateFrom = run.steps[gateIdx].kind === 'approval' ? gateIdx + 1 : gateIdx;
+      if (userModelId === null) {
+        run.route = 'offline_fixture';
+        run.requestedModel = 'offline-template';
+        run.executionHost = 'Local Desktop';
+        for (const step of run.steps.slice(updateFrom)) {
+          if (step.kind === 'approval' || step.kind === 'trigger') continue;
+          step.connector = run.route;
+          step.requestedModel = run.requestedModel;
+          step.executionHost = run.executionHost;
+        }
+      } else if (resolvedNextRoute) {
+        run.route = resolvedNextRoute.connector;
+        run.requestedModel = resolvedNextRoute.model;
+        run.executionHost = resolvedNextRoute.executionHost;
+        for (const step of run.steps.slice(updateFrom)) {
+          if (step.kind === 'approval' || step.kind === 'trigger') continue;
+          step.connector = resolvedNextRoute.connector;
+          step.requestedModel = resolvedNextRoute.model;
+          step.executionHost = resolvedNextRoute.executionHost;
+        }
+      }
+
+      if (run.route !== 'offline_fixture' && (run.route !== 'local_ollama' || !userProfile || !this.adapters.has(run.route))) {
+        throw new Error('Select a local model again before resuming.');
+      }
+
+      const gate = run.steps[gateIdx];
+      gate.status = 'completed';
+      gate.finishedAt = now;
+      gate.output = `Owner approved gate: ${approvalNote.trim() || 'Approved'}.`;
+      gate.permissionRequest = null;
+      if (gate.kind !== 'approval') gate.requiresApproval = false;
+      run.status = 'running';
+      run.summary = `Resuming "${run.id}" after owner approval...`;
+
+      const res = this.db.conn
+        .prepare(
+          `UPDATE runs SET
+            route = ?, requested_model = ?, execution_host = ?, status = 'running', steps_json = ?, summary = ?
+           WHERE id = ? AND workspace_id = ? AND status = 'waiting_for_owner'`,
+        )
+        .run(
+          run.route,
+          run.requestedModel,
+          run.executionHost,
+          JSON.stringify(run.steps, redactStoredString),
+          sanitizeSecretStrings(run.summary),
+          run.id,
+          workspaceId,
+        );
+      if (Number(res.changes) !== 1) {
+        throw new Error(`Run ${runId} is no longer waiting for owner approval.`);
+      }
+      this.db.conn
+        .prepare(
+          `INSERT INTO approval_audit(id, workspace_id, item_type, item_id, item_version, decision, actor, note, created_at)
+           VALUES(?,?, 'permission', ?, 1, 'approved', 'Owner', ?, ?)`,
+        )
+        .run(`aud_${randomUUID().slice(0, 10)}`, workspaceId, `${run.id}:${gate.id}`, approvalNote.trim() || 'Approved workflow gate', now);
+      return { run, startIdx: gate.kind === 'approval' ? gateIdx + 1 : gateIdx };
+    });
+
+    this.db.logActivity(workspaceId, 'approval', 'info', `Approved workflow gate on ${claimed.run.id}`, approvalNote);
+    const wf = claimed.run.workflowId ? this.getWorkflow(workspaceId, claimed.run.workflowId) : null;
+    return this.executeRunStepsFromIndex(ws, wf, claimed.run, claimed.startIdx, userProfile);
   }
 
   private async executeRunStepsFromIndex(
@@ -1490,20 +1610,31 @@ export class OrchestratorService {
     const adapter = this.adapters.get(run.route);
     let finalStatus: StepStatus = 'completed';
     let runError: string | null = null;
+    let workspaceDeleted = false;
     const stepOutputs = new Map<string, string>();
     for (let k = 0; k < startIndex; k++) {
       if (run.steps[k]?.output) stepOutputs.set(run.steps[k].id, run.steps[k].output!);
     }
 
     for (let i = startIndex; i < run.steps.length; i++) {
+      // Re-check live workspace state, emergency pause, and model enabled state before EVERY step (H3).
+      const liveWs = this.db.getWorkspace(ws.id);
+      if (!liveWs) {
+        workspaceDeleted = true;
+        finalStatus = 'cancelled';
+        runError = 'Workspace was deleted during execution.';
+        break;
+      }
       const st = run.steps[i];
       const t0 = Date.now();
       st.startedAt = new Date().toISOString();
 
-      if (this.activeRunCancels.has(run.id)) {
+      if (this.activeRunCancels.has(run.id) || liveWs.globalPaused) {
         st.status = 'cancelled';
         st.finishedAt = new Date().toISOString();
+        st.error = liveWs.globalPaused ? 'Stopped: emergency pause is active.' : 'Cancelled by owner.';
         finalStatus = 'cancelled';
+        runError = st.error;
         break;
       }
 
@@ -1574,55 +1705,115 @@ export class OrchestratorService {
         .filter(Boolean)
         .join('\n');
 
-      if (adapter && ws.strictCostMode && ws.dailyTokenBudget > 0 &&
-          this.usage.getSummary({ workspaceId: ws.id, range: 'today', timezone: ws.timezone }).nexoraRuns.knownTokens >= ws.dailyTokenBudget) {
-        st.status = finalStatus = 'failed';
-        st.error = runError = 'Daily token budget reached. No additional work dispatched.';
-        st.finishedAt = new Date().toISOString();
-        break;
-      }
       if (adapter && run.route !== 'offline_fixture') {
+        // Re-verify the user model profile is still enabled before dispatching (H3).
+        if (userProfile) {
+          const liveProfile = this.db.getUserModel(ws.id, userProfile.id);
+          if (!liveProfile?.enabled) {
+            st.status = finalStatus = 'failed';
+            st.error = runError = 'Selected model was disabled or removed mid-run.';
+            st.finishedAt = new Date().toISOString();
+            break;
+          }
+        }
+        if (emp && emp.maxTokensPerRun > 0 && Math.ceil(stepPrompt.length / 4) > emp.maxTokensPerRun) {
+          st.status = finalStatus = 'failed';
+          st.error = runError = `Step prompt exceeds "${emp.name}" per-run token cap (${emp.maxTokensPerRun}).`;
+          st.finishedAt = new Date().toISOString();
+          break;
+        }
+        let reservationId: string | undefined;
+        if (liveWs.strictCostMode && liveWs.dailyTokenBudget > 0) {
+          if (this.usage.getSummary({ workspaceId: ws.id, range: 'today', timezone: liveWs.timezone }).nexoraRuns.knownTokens >= liveWs.dailyTokenBudget) {
+            st.status = finalStatus = 'failed';
+            st.error = runError = 'Daily token budget reached. No additional work dispatched.';
+            st.finishedAt = new Date().toISOString();
+            break;
+          }
+          const estTokens = Math.min(
+            liveWs.dailyTokenBudget,
+            Math.max(Math.ceil(stepPrompt.length / 4), Math.min(256, liveWs.dailyTokenBudget)),
+          );
+          const resv = this.usage.reserveBudget({
+            workspaceId: ws.id,
+            employeeId: emp?.id ?? null,
+            runId: run.id,
+            estimatedTokens: estTokens,
+            estimatedUsd: run.route === 'local_ollama' ? 0 : null,
+            employeeMaxUsd: emp?.maxSpendUsdPerRun ?? null,
+          });
+          if (!resv.allowed) {
+            st.status = finalStatus = 'failed';
+            st.error = runError = resv.reason;
+            st.finishedAt = new Date().toISOString();
+            break;
+          }
+          reservationId = resv.reservationId;
+        }
+
         const allowedScopes = emp ? emp.allowedKnowledgeScopes : ['owner_fact', 'imported_source'];
         const memDocs = this.business.searchKnowledge(ws.id, run.instruction, allowedScopes);
-        const systemPrompt = this.buildWorkspaceSystemPrompt(ws, emp ?? undefined, memDocs);
+        const systemPrompt = this.buildWorkspaceSystemPrompt(liveWs, emp ?? undefined, memDocs);
         const connRow = this.db.conn
           .prepare('SELECT * FROM connections WHERE workspace_id = ? AND connector = ?')
           .get(ws.id, run.route);
-        const handle = await adapter.start(
-          {
-            workspaceId: ws.id,
-            runId: run.id,
-            stepId: st.id,
-            clientRequestId: `${run.clientRequestId}_${st.id}`,
-            prompt: stepPrompt,
-            systemPrompt,
-            model: run.requestedModel,
-            projectDir: ws.approvedProjectDir || undefined,
-            accessMode: connRow?.access_mode === 'supervised' ? 'supervised' : 'read_only',
-          },
-          {
-            workspaceId: ws.id,
-            endpoint: userProfile ? userProfile.baseUrl : (connRow?.endpoint ? String(connRow.endpoint) : ''),
-            baseUrl: userProfile ? userProfile.baseUrl : (connRow?.endpoint ? String(connRow.endpoint) : ''),
-            profileId: userProfile?.id || '',
-            secretKeyName: userProfile?.secretKeyName || '',
-          },
-        );
+        const stepRequestId = `${run.clientRequestId}_${st.id}_${randomUUID().slice(0, 6)}`;
+        run.remoteThreadId = stepRequestId;
+        this.db.conn.prepare('UPDATE runs SET remote_thread_id = ? WHERE id = ? AND workspace_id = ?').run(stepRequestId, run.id, ws.id);
+
+        let handle: Awaited<ReturnType<ExecutionAdapter['start']>>;
+        try {
+          handle = await adapter.start(
+            {
+              workspaceId: ws.id,
+              runId: run.id,
+              stepId: st.id,
+              clientRequestId: stepRequestId,
+              prompt: stepPrompt,
+              systemPrompt,
+              model: run.requestedModel,
+              projectDir: liveWs.approvedProjectDir || undefined,
+              accessMode: connRow?.access_mode === 'supervised' ? 'supervised' : 'read_only',
+            },
+            {
+              workspaceId: ws.id,
+              endpoint: userProfile ? userProfile.baseUrl : (connRow?.endpoint ? String(connRow.endpoint) : ''),
+              baseUrl: userProfile ? userProfile.baseUrl : (connRow?.endpoint ? String(connRow.endpoint) : ''),
+              profileId: userProfile?.id || '',
+              secretKeyName: userProfile?.secretKeyName || '',
+            },
+          );
+        } catch (err) {
+          if (reservationId && this.db.getWorkspace(ws.id)) this.usage.releaseBudget(reservationId);
+          throw err;
+        }
+        // Abort cleanly without writing stale run/usage/activity rows if workspace was deleted while awaiting (H3).
+        if (!this.db.getWorkspace(ws.id)) {
+          workspaceDeleted = true;
+          finalStatus = 'cancelled';
+          runError = 'Workspace was deleted during execution.';
+          break;
+        }
         st.status = handle.status;
         st.actualModel = handle.actualModel ?? run.requestedModel;
         st.finishedAt = new Date().toISOString();
         st.elapsedMs = Math.max(1, Date.now() - t0);
         st.output = handle.output || handle.error || `Step finished (${handle.status}).`;
         st.error = handle.error ?? null;
-        if (handle.usage && (handle.usage.totalTokens != null || handle.usage.inputTokens != null)) {
+        const hasCompleteUsage = Boolean(
+          handle.usage &&
+          (handle.usage.totalTokens != null || (handle.usage.inputTokens != null && handle.usage.outputTokens != null)),
+        );
+        if (hasCompleteUsage && handle.usage) {
           st.knownTokens = handle.usage.totalTokens ?? ((handle.usage.inputTokens ?? 0) + (handle.usage.outputTokens ?? 0));
+          if (reservationId) this.usage.reconcileBudget(reservationId, st.knownTokens, 0);
           this.usage.recordReading(
             {
-              id: `evt_${run.id}_${st.id}`,
+              id: `evt_${run.id}_${st.id}_${randomUUID().slice(0, 8)}`,
               workspaceId: ws.id,
               source: 'Nexora',
               scope: 'nexora_run',
-              requestId: `${run.clientRequestId}_${st.id}`,
+              requestId: stepRequestId,
               runId: run.id,
               stepId: st.id,
               employeeId: emp?.id ?? null,
@@ -1642,7 +1833,34 @@ export class OrchestratorService {
               totalTokens: st.knownTokens,
               timestamp: new Date().toISOString(),
             },
-            ws.timezone,
+            liveWs.timezone,
+          );
+        } else {
+          if (reservationId) this.usage.releaseBudget(reservationId);
+          this.usage.recordReading(
+            {
+              id: `evt_${run.id}_${st.id}_${randomUUID().slice(0, 8)}`,
+              workspaceId: ws.id,
+              source: 'Nexora',
+              scope: 'nexora_run',
+              requestId: stepRequestId,
+              runId: run.id,
+              stepId: st.id,
+              employeeId: emp?.id ?? null,
+              employeeName: emp?.name ?? st.employeeName ?? null,
+              workflowName: wf?.name ?? null,
+              connector: run.route,
+              provider: adapter.label,
+              requestedModel: run.requestedModel,
+              actualModel: st.actualModel,
+              executionHost: handle.executionHost,
+              kind: 'unavailable',
+              usageBasis: 'unavailable',
+              totalTokens: null,
+              missingReason: 'Connector did not return complete token counts for this workflow step.',
+              timestamp: new Date().toISOString(),
+            },
+            liveWs.timezone,
           );
         }
         run.actualModel = st.actualModel;
@@ -1683,8 +1901,10 @@ export class OrchestratorService {
           ? `Workflow "${wf?.name || 'Run'}" completed cleanly (${doneCount}/${run.steps.length} steps).`
           : runError || `Workflow ended with status: ${finalStatus}.`;
 
-    this.saveRun(run);
-    this.db.logActivity(ws.id, 'workflow', finalStatus === 'failed' || finalStatus === 'revoked' ? 'warn' : 'info', `Workflow run ${run.id}: ${finalStatus}`, run.summary);
+    if (!workspaceDeleted && this.db.getWorkspace(ws.id)) {
+      this.saveRun(run);
+      this.db.logActivity(ws.id, 'workflow', finalStatus === 'failed' || finalStatus === 'revoked' ? 'warn' : 'info', `Workflow run ${run.id}: ${finalStatus}`, run.summary);
+    }
     return run;
   }
 
@@ -1735,6 +1955,10 @@ export class OrchestratorService {
     this.activeRunCancels.add(runId);
     const run = this.getRun(workspaceId, runId);
     if (!run) return { requested: false, confirmed: false, status: 'failed', note: 'Run not found.' };
+    // Never rewrite terminal runs as cancel_requested (H3).
+    if (['completed', 'failed', 'cancelled', 'revoked'].includes(run.status)) {
+      return { requested: false, confirmed: false, status: run.status, note: `Run is already terminal (${run.status}).` };
+    }
 
     let confirmed = false;
     let note = 'Cancellation requested locally.';
@@ -1743,14 +1967,14 @@ export class OrchestratorService {
       const res = await adapter.cancel(run.remoteThreadId);
       confirmed = res.confirmed;
       note = res.note;
-    } else if (run.route === 'offline_fixture') {
+    } else if (run.route === 'offline_fixture' || run.status === 'waiting_for_owner') {
       confirmed = true;
-      note = 'Local offline run cancelled.';
+      note = 'Local run cancelled.';
     }
 
     const nextStatus: StepStatus = confirmed ? 'cancelled' : 'cancel_requested';
     this.db.conn
-      .prepare('UPDATE runs SET status = ?, summary = ? WHERE id = ? AND workspace_id = ?')
+      .prepare("UPDATE runs SET status = ?, summary = ? WHERE id = ? AND workspace_id = ? AND status NOT IN ('completed','failed','cancelled','revoked')")
       .run(nextStatus, `${run.summary} [${note}]`, runId, workspaceId);
     this.db.conn
       .prepare('INSERT INTO run_events(run_id, workspace_id, event_type, payload_json, created_at) VALUES(?,?,?,?,?)')
@@ -1808,6 +2032,18 @@ export class OrchestratorService {
       .map((r) => this.mapRun(r));
   }
 
+  /** Unbounded direct SQLite query for all unresolved owner workflow gates so older gates never disappear (M14). */
+  public listPendingWorkflowGates(workspaceId: string): RunRecord[] {
+    return this.db.conn
+      .prepare(
+        `SELECT * FROM runs
+         WHERE workspace_id = ? AND status = 'waiting_for_owner' AND is_demo_fixture = 0 AND workflow_id IS NOT NULL
+         ORDER BY started_at DESC`,
+      )
+      .all(workspaceId)
+      .map((r) => this.mapRun(r));
+  }
+
   private mapRun(r: Record<string, unknown>): RunRecord {
     return {
       id: String(r.id),
@@ -1835,4 +2071,11 @@ export class OrchestratorService {
 // Redact string values before JSON encoding to preserve valid escaping and structure.
 function redactStoredString(_key: string, value: unknown): unknown {
   return typeof value === 'string' ? sanitizeSecretStrings(value) : value;
+}
+
+function requestedConnectorHint(
+  input: { connector?: ConnectorId },
+  ws: WorkspaceRecord,
+): ConnectorId {
+  return input.connector ?? ws.defaultConnector ?? 'offline_fixture';
 }
