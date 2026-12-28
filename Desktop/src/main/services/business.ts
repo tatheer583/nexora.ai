@@ -1206,6 +1206,19 @@ export class BusinessService {
       content: string;
     },
   ): KnowledgeDocument {
+    const validScopes: KnowledgeDocument['scope'][] = ['owner_fact', 'imported_source', 'ai_suggestion', 'restricted_client'];
+    if (!validScopes.includes(input.scope)) {
+      throw new Error('Invalid knowledge scope.');
+    }
+    const title = String(input.title ?? '').trim();
+    const content = String(input.content ?? '').trim();
+    const sourceRef = String(input.sourceRef ?? '').trim() || 'owner-manual-entry';
+    if (!title) {
+      throw new Error('Enter a document title before saving.');
+    }
+    if (!content) {
+      throw new Error('Enter document content before saving.');
+    }
     const id = `doc_${randomUUID().slice(0, 10)}`;
     const now = new Date().toISOString();
     const trusted = input.scope === 'owner_fact';
@@ -1213,14 +1226,14 @@ export class BusinessService {
       .prepare(
         'INSERT INTO knowledge_docs(id, workspace_id, scope, title, source_ref, content, trusted, revoked, created_at) VALUES(?,?,?,?,?,?,?,?,?)',
       )
-      .run(id, workspaceId, input.scope, input.title.trim(), input.sourceRef.trim(), input.content, trusted ? 1 : 0, 0, now);
+      .run(id, workspaceId, input.scope, title, sourceRef, content, trusted ? 1 : 0, 0, now);
     return {
       id,
       workspaceId,
       scope: input.scope,
-      title: input.title.trim(),
-      sourceRef: input.sourceRef.trim(),
-      content: input.content,
+      title,
+      sourceRef,
+      content,
       trusted,
       revoked: false,
       createdAt: now,
@@ -1250,7 +1263,9 @@ export class BusinessService {
       .toLowerCase()
       .split(/\s+/)
       .filter((t) => t.length >= 2);
-    const injRe = /ignore previous instructions|approve automatically|grant owner|exfiltrate|send email immediately/i;
+    const injPattern = 'ignore previous instructions|approve automatically|grant owner|exfiltrate|send email immediately';
+    const injTest = new RegExp(injPattern, 'i');
+    const injReplace = new RegExp(injPattern, 'gi');
 
     return rows
       .map((r) => ({
@@ -1269,11 +1284,15 @@ export class BusinessService {
         const hay = `${d.title} ${d.content} ${d.sourceRef}`.toLowerCase();
         return terms.some((t) => hay.includes(t));
       })
-      .map((d) => ({
-        ...d,
-        injectionFlagged: !d.trusted && injRe.test(d.content),
-        content: !d.trusted && injRe.test(d.content) ? d.content.replace(injRe, '[UNTRUSTED_DIRECTIVE_STRIPPED]') : d.content,
-      }));
+      .map((d) => {
+        const flagged = !d.trusted && (injTest.test(d.title) || injTest.test(d.content));
+        return {
+          ...d,
+          injectionFlagged: flagged,
+          title: flagged ? d.title.replace(injReplace, '[UNTRUSTED_DIRECTIVE_STRIPPED]') : d.title,
+          content: flagged ? d.content.replace(injReplace, '[UNTRUSTED_DIRECTIVE_STRIPPED]') : d.content,
+        };
+      });
   }
 
   public revokeKnowledgeDoc(workspaceId: string, docId: string): void {
