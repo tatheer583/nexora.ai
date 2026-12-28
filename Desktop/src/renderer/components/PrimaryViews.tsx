@@ -252,55 +252,48 @@ export const ChatView: React.FC<{
         <input
           className="input"
           style={{ padding: '7px 10px', fontSize: 12.5 }}
-          placeholder="Search chats..."
+          aria-label="Search chats"
+          placeholder="Search chats…"
           value={search}
           onChange={e => setSearch(e.target.value)}
         />
         <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
           {filtered.length === 0 && <div className="muted" style={{ padding: '8px 6px' }}>{query ? 'No matching chats' : 'No chats yet'}</div>}
           {filtered.map((c) => (
-            <div
-              key={c.id}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 4,
-                padding: '7px 8px',
-                borderRadius: 7,
-                cursor: 'pointer',
-                background: c.id === activeConvId ? 'var(--surface-3)' : 'transparent',
-                border: c.id === activeConvId ? '1px solid var(--border-strong)' : '1px solid transparent',
-              }}
-              onClick={() => {
-                if (sending || c.id === activeConvId) return;
-                setInput('');
-                setAttachments([]);
-                setError('');
-                onSelectConv(c.id);
-              }}
-            >
-              <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 12.5 }}>
-                {c.pinned ? '📌 ' : ''}{c.title}
-              </span>
+            <div className="thread-row" key={c.id}>
               <button
-                className="btn btn-sm"
-                style={{ padding: '1px 5px', fontSize: 11 }}
-                title="Pin/Unpin"
-                onClick={(ev) => {
-                  ev.stopPropagation();
-                  void onPinConv(c.id);
+                type="button"
+                className="thread-open"
+                title={c.title}
+                aria-current={c.id === activeConvId ? 'true' : undefined}
+                disabled={sending}
+                onClick={() => {
+                  if (c.id === activeConvId) return;
+                  setInput('');
+                  setAttachments([]);
+                  setError('');
+                  onSelectConv(c.id);
                 }}
+              >
+                {c.title}
+              </button>
+              <button
+                type="button"
+                className="thread-action"
+                title={c.pinned ? 'Unpin' : 'Pin'}
+                aria-label={(c.pinned ? 'Unpin ' : 'Pin ') + c.title}
+                aria-pressed={c.pinned}
+                onClick={() => void onPinConv(c.id)}
               >
                 {c.pinned ? 'Unpin' : 'Pin'}
               </button>
               <button
-                className="btn btn-sm"
-                style={{ padding: '1px 5px', fontSize: 11, color: 'var(--danger)' }}
+                type="button"
+                className="thread-action"
                 title="Delete chat"
-                onClick={(ev) => {
-                  ev.stopPropagation();
-                  void onDeleteConv(c.id);
-                }}
+                aria-label={'Delete ' + c.title}
+                disabled={sending}
+                onClick={() => void onDeleteConv(c.id)}
               >
                 ×
               </button>

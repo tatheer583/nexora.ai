@@ -457,7 +457,7 @@ export const App: React.FC = () => {
           </div>
         </header>
 
-        <main className="content-scroll">
+        <main className={nav === 'chat' ? 'content-scroll chat-content' : 'content-scroll'}>
           {(!isValidTimeZone(workspace.timezone) || !isValidTimeZone(workspace.scheduleTimezone)) && (
             <p className="banner" role="alert">
               A saved time zone is invalid. Nexora will use UTC for that setting until you save a valid time zone in Settings.
