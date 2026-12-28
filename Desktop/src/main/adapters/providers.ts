@@ -14,8 +14,9 @@ export function validateLocalEndpoint(value: string): void {
   const url = URL.canParse(value) ? new URL(value) : null;
   if (!url || !['http:', 'https:'].includes(url.protocol) ||
       !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) ||
+      url.pathname !== '/' ||
       url.username || url.password || url.search || url.hash) {
-    throw new Error('Local Ollama requires a loopback URL without credentials, query or fragment.');
+    throw new Error('Local Ollama requires a root loopback URL without path, credentials, query or fragment.');
   }
 }
 
@@ -122,7 +123,9 @@ export class DirectProviderAdapter implements ExecutionAdapter {
         validateLocalEndpoint(ollamaBase);
         const res = await this.fetchImpl(`${ollamaBase}/api/tags`, { redirect: 'error', signal: AbortSignal.timeout(4000) });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = (await res.json()) as { models?: Array<{ name?: string; remote_model?: string; remote_host?: string }> };
+        const rawText = await res.text();
+        if (Buffer.byteLength(rawText, 'utf8') > 2 * 1024 * 1024) throw new Error('Ollama response exceeded 2 MiB limit.');
+        const data = JSON.parse(rawText) as { models?: Array<{ name?: string; remote_model?: string; remote_host?: string }> };
         const models: ModelDescriptor[] = (data.models ?? [])
           .filter((m) => !m.remote_model && !m.remote_host)
           .map((m) => m.name)

@@ -199,6 +199,8 @@ export class UsageService {
       params.push(filters.fromDate, filters.toDate);
     }
 
+    clauses.push("event_id NOT LIKE 'evt_demo_%'");
+
     const rows = this.db.conn
       .prepare(`SELECT * FROM meter_readings WHERE ${clauses.join(' AND ')} ORDER BY timestamp ASC, pk ASC`)
       .all(...params);

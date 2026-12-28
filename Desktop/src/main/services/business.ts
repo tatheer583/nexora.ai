@@ -573,6 +573,12 @@ export class BusinessService {
       if (String(existing.status) === 'suppressed') {
         return { record: this.mapOpportunity(existing), action: 'suppressed' };
       }
+      if (String(existing.status) === 'won') {
+        throw new Error('Cannot overwrite a won opportunity linked to a delivery project.');
+      }
+      if (Boolean(existing.is_demo_fixture) && !input.isDemoFixture) {
+        throw new Error('Cannot merge a real opportunity into a demo fixture URL. Use a distinct official URL.');
+      }
       // Deduplicate if unchanged; increment version if deadline/evidence/budget amended
       const changed =
         String(existing.deadline || '') !== String(input.deadline || '') ||
@@ -684,7 +690,11 @@ export class BusinessService {
       currency?: string;
       evidence: string;
     },
+    actorRole: WorkspaceRole = 'owner',
   ): ReturnType<BusinessService['upsertOpportunity']> {
+    if (actorRole !== 'owner') {
+      throw new Error('Only the workspace owner may record opportunities.');
+    }
     if (!['posted', 'prospect', 'inbound'].includes(input.kind)) {
       throw new Error('Choose posted, prospect, or inbound for the opportunity kind.');
     }
@@ -710,8 +720,14 @@ export class BusinessService {
     }
 
     const deadlineRaw = input.deadline ? String(input.deadline).trim() : '';
-    if (deadlineRaw && !/^\d{4}-\d{2}-\d{2}(?:T.*)?$/.test(deadlineRaw)) {
-      throw new Error('Deadline must start with YYYY-MM-DD.');
+    if (deadlineRaw) {
+      const m = /^(\d{4})-(\d{2})-(\d{2})(?:T.*)?$/.exec(deadlineRaw);
+      if (!m) throw new Error('Deadline must start with YYYY-MM-DD.');
+      const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
+      const dt = new Date(Date.UTC(y, mo - 1, d));
+      if (dt.getUTCFullYear() !== y || dt.getUTCMonth() + 1 !== mo || dt.getUTCDate() !== d) {
+        throw new Error('Deadline must be a valid calendar date (YYYY-MM-DD).');
+      }
     }
     const eligibility: OpportunityRecord['eligibility'] =
       input.eligibility && ['confirmed', 'unclear', 'ineligible', 'not_applicable'].includes(input.eligibility)
@@ -790,14 +806,18 @@ export class BusinessService {
   public draftProposalFromOpportunity(
     workspaceId: string,
     opportunityId: string,
+    actorRole: WorkspaceRole = 'owner',
   ): { draft: ProposalDraft; created: boolean } {
+    if (actorRole !== 'owner') {
+      throw new Error('Only the workspace owner may draft proposals.');
+    }
     const row = this.db.conn
       .prepare('SELECT * FROM opportunities WHERE id = ? AND workspace_id = ?')
       .get(opportunityId, workspaceId);
     if (!row) throw new Error(`Opportunity not found: ${opportunityId}`);
     const opp = this.mapOpportunity(row);
-    if (opp.status === 'closed_rejected' || opp.status === 'suppressed') {
-      throw new Error('Cannot draft a proposal for a closed or suppressed opportunity.');
+    if (['closed_rejected', 'suppressed', 'lost', 'won'].includes(opp.status)) {
+      throw new Error('Cannot draft a proposal for a closed, suppressed, lost, or already-won opportunity.');
     }
     const ws = this.db.getWorkspace(workspaceId);
     const res = this.upsertDraftForOpportunity(workspaceId, opp, ws?.hourlyRateUsd ?? 25);
@@ -859,32 +879,57 @@ export class BusinessService {
     const id = `prop_${randomUUID().slice(0, 10)}`;
     const estHours = 72;
     const estPrice = Math.round(estHours * hourlyRateUsd);
-    const milestones = [
-      'Milestone 1 (Days 1-3): Confirm written scope, booking rules, and clickable mobile prototype',
-      'Milestone 2 (Days 4-8): Build responsive booking/enquiry workflow, validation, and staff review queue',
-      'Milestone 3 (Days 9-10): Accessibility & QA acceptance tests, staging walkthrough, and handover guide',
-    ];
+    const isHospitalityDemo = opp.isDemoFixture;
+    const milestones = isHospitalityDemo
+      ? [
+          'Milestone 1 (Days 1-3): Confirm written scope, booking rules, and clickable mobile prototype',
+          'Milestone 2 (Days 4-8): Build responsive booking/enquiry workflow, validation, and staff review queue',
+          'Milestone 3 (Days 9-10): Accessibility & QA acceptance tests, staging walkthrough, and handover guide',
+        ]
+      : [
+          'Milestone 1 (Days 1-3): Written scope confirmation, architecture plan, and clickable prototype',
+          'Milestone 2 (Days 4-8): Core implementation, input validation, and owner-controlled review states',
+          'Milestone 3 (Days 9-10): Automated QA verification, staging walkthrough, and handover documentation',
+        ];
     const assumptions = [
       `Internal estimate based on ${estHours} hours at USD ${hourlyRateUsd}/hr — subject to written scope discovery.`,
       'Excludes third-party hosting fees, payment gateway fees, and live production credentials until approved.',
       'Studio demonstrations are sample-data prototypes; no fabricated client track record claimed.',
     ];
-    const questions = [
-      'Which details are most frequently missing in your current group or table enquiries?',
-      'Should staff confirm every reservation manually before any guest receipt is treated as confirmed?',
-      'Do you require integration with an existing calendar or email inbox?',
-    ];
-    const portfolioDemo = 'Hospitality Guided Event Brief Prototype (sample-data studio demonstration)';
+    const questions = isHospitalityDemo
+      ? [
+          'Which details are most frequently missing in your current group or table enquiries?',
+          'Should staff confirm every reservation manually before any guest receipt is treated as confirmed?',
+          'Do you require integration with an existing calendar or email inbox?',
+        ]
+      : [
+          `Which user workflows or operational bottlenecks should Milestone 1 prioritize for ${opp.title}?`,
+          'What acceptance criteria and review checkpoints does your team require before staging sign-off?',
+          'Are there existing systems, authentication rules, or data formats we must integrate with?',
+        ];
+    const portfolioDemo = isHospitalityDemo
+      ? 'Hospitality Guided Event Brief Prototype (sample-data studio demonstration)'
+      : 'Scoped Web & Workflow Prototype (sample-data studio demonstration; verify fit before sending)';
+    const scopeSummary = isHospitalityDemo
+      ? 'Mobile-first booking & enquiry pilot with staff-controlled confirmation.'
+      : `Scoped pilot delivery for ${opp.title} (${opp.industry || 'General'}, ${opp.country}).`;
     const body = [
       `Subject: Scoped Pilot Proposal — ${opp.title}`,
       '',
       `Hello ${opp.buyer} team,`,
       '',
-      `We reviewed your published request (${opp.sourceUrl}) regarding ${opp.title}.`,
+      `We reviewed your request (${opp.sourceUrl}) regarding ${opp.title}.`,
       '',
       'Proposed solution:',
-      '- Mobile-first guided booking and private-dining enquiry workflow with structured validation and a staff review queue.',
-      '- Your team retains full control over pricing and confirmation; zero automated guest commitments.',
+      ...(isHospitalityDemo
+        ? [
+            '- Mobile-first guided booking and private-dining enquiry workflow with structured validation and a staff review queue.',
+            '- Your team retains full control over pricing and confirmation; zero automated guest commitments.',
+          ]
+        : [
+            `- Deliver a scoped, maintainable implementation tailored to: ${opp.evidence}`,
+            '- Your team retains full approval control at every milestone before release.',
+          ]),
       '',
       `Estimated pilot investment: USD ${estPrice.toLocaleString('en-US')} (internal estimate, ${estHours} hrs @ USD ${hourlyRateUsd}/hr; subject to discovery).`,
       '',
@@ -914,7 +959,7 @@ export class BusinessService {
         opp.title,
         opp.buyer,
         opp.sourceUrl,
-        'Mobile-first booking & enquiry pilot with staff-controlled confirmation.',
+        scopeSummary,
         JSON.stringify(milestones),
         estPrice,
         'USD',
@@ -940,7 +985,11 @@ export class BusinessService {
     proposalId: string,
     patch: { body?: string; estimatedPriceUsd?: number; scopeSummary?: string; expectedVersion?: number },
     actor = 'Owner',
+    actorRole: WorkspaceRole = 'owner',
   ): ProposalDraft {
+    if (actorRole !== 'owner') {
+      throw new Error('Only the workspace owner may edit proposals.');
+    }
     const row = this.db.conn
       .prepare('SELECT * FROM proposals WHERE id = ? AND workspace_id = ?')
       .get(proposalId, workspaceId);
@@ -1089,7 +1138,7 @@ export class BusinessService {
       '---',
       '_Exported for manual review and manual sending only. Nexora AI does not send outreach automatically._',
     ];
-    return { markdown: lines.join('\n') + '\n', version: prop.version, title: prop.title };
+    return { markdown: sanitizeSecretStrings(lines.join('\n') + '\n'), version: prop.version, title: prop.title };
   }
 
   public listProposals(workspaceId: string): ProposalDraft[] {
@@ -1410,7 +1459,14 @@ export class BusinessService {
     const realOpps = opps.filter((o) => !o.isDemoFixture);
     const realProps = props.filter((p) => !p.isDemoFixture);
     const realProjects = projects.filter((p) => !p.isDemoFixture);
-    const waitingRuns = runs.filter((r) => r.status === 'waiting_for_owner' && !r.isDemoFixture);
+    const waitingRuns = this.db.conn
+      .prepare(
+        `SELECT id, instruction FROM runs
+         WHERE workspace_id = ? AND status = 'waiting_for_owner' AND is_demo_fixture = 0 AND workflow_id IS NOT NULL
+         ORDER BY started_at DESC`,
+      )
+      .all(workspaceId)
+      .map((r) => ({ id: String(r.id), instruction: String(r.instruction || '') }));
     const pendingProposals = realProps.filter((p) => p.status === 'pending_approval');
 
     const metrics = {
@@ -1677,7 +1733,11 @@ export class BusinessService {
       sourceRef: string;
       content: string;
     },
+    actorRole: WorkspaceRole = 'owner',
   ): KnowledgeDocument {
+    if (actorRole !== 'owner') {
+      throw new Error('Only the workspace owner may add company memory documents.');
+    }
     const validScopes: KnowledgeDocument['scope'][] = ['owner_fact', 'imported_source', 'ai_suggestion', 'restricted_client'];
     if (!validScopes.includes(input.scope)) {
       throw new Error('Invalid knowledge scope.');
@@ -1735,7 +1795,7 @@ export class BusinessService {
       .toLowerCase()
       .split(/\s+/)
       .filter((t) => t.length >= 2);
-    const injPattern = 'ignore previous instructions|approve automatically|grant owner|exfiltrate|send email immediately';
+    const injPattern = 'ignore\\s+previous\\s+instructions|approve\\s+automatically|grant\\s+owner|exfiltrate|send\\s+email\\s+immediately';
     const injTest = new RegExp(injPattern, 'i');
     const injReplace = new RegExp(injPattern, 'gi');
 
@@ -1757,11 +1817,12 @@ export class BusinessService {
         return terms.some((t) => hay.includes(t));
       })
       .map((d) => {
-        const flagged = !d.trusted && (injTest.test(d.title) || injTest.test(d.content));
+        const flagged = !d.trusted && (injTest.test(d.title) || injTest.test(d.content) || injTest.test(d.sourceRef));
         return {
           ...d,
           injectionFlagged: flagged,
           title: flagged ? d.title.replace(injReplace, '[UNTRUSTED_DIRECTIVE_STRIPPED]') : d.title,
+          sourceRef: flagged ? d.sourceRef.replace(injReplace, '[UNTRUSTED_DIRECTIVE_STRIPPED]') : d.sourceRef,
           content: flagged ? d.content.replace(injReplace, '[UNTRUSTED_DIRECTIVE_STRIPPED]') : d.content,
         };
       });
@@ -1771,7 +1832,11 @@ export class BusinessService {
     workspaceId: string,
     docId: string,
     patch: { title?: string; sourceRef?: string; content?: string },
+    actorRole: WorkspaceRole = 'owner',
   ): KnowledgeDocument {
+    if (actorRole !== 'owner') {
+      throw new Error('Only the workspace owner may edit company memory documents.');
+    }
     const row = this.db.conn
       .prepare('SELECT * FROM knowledge_docs WHERE id = ? AND workspace_id = ? AND revoked = 0')
       .get(docId, workspaceId);
@@ -1798,11 +1863,17 @@ export class BusinessService {
     };
   }
 
-  public revokeKnowledgeDoc(workspaceId: string, docId: string): void {
+  public revokeKnowledgeDoc(workspaceId: string, docId: string, actorRole: WorkspaceRole = 'owner'): void {
+    if (actorRole !== 'owner') {
+      throw new Error('Only the workspace owner may revoke company memory documents.');
+    }
     this.db.conn.prepare('UPDATE knowledge_docs SET revoked = 1 WHERE id = ? AND workspace_id = ?').run(docId, workspaceId);
   }
 
-  public deleteKnowledgeDoc(workspaceId: string, docId: string): void {
+  public deleteKnowledgeDoc(workspaceId: string, docId: string, actorRole: WorkspaceRole = 'owner'): void {
+    if (actorRole !== 'owner') {
+      throw new Error('Only the workspace owner may delete company memory documents.');
+    }
     this.db.conn.prepare('DELETE FROM knowledge_docs WHERE id = ? AND workspace_id = ?').run(docId, workspaceId);
   }
 

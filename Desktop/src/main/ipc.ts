@@ -21,7 +21,7 @@ import { DirectProviderAdapter, validateLocalEndpoint } from './adapters/provide
 import { parseT3UsageReportJson, T3Adapter, validateT3Endpoint } from './adapters/t3';
 import { DesktopDatabase } from './db';
 import { readSafeTextAttachment } from './attachments';
-import type { SecretStore } from './secrets';
+import { sanitizeSecretStrings, type SecretStore } from './secrets';
 import { updateWorkspaceAndProfile, type BusinessService } from './services/business';
 import type { OrchestratorService } from './services/orchestrator';
 import type { AutoUpdaterService } from './services/updater';
@@ -298,7 +298,7 @@ export function registerIpcHandlers(ctx: AppRuntimeContext): void {
       filters: [{ name: 'Markdown Document', extensions: ['md'] }],
     });
     if (save.canceled || !save.filePath) return { savedPath: null };
-    fs.writeFileSync(save.filePath, md, 'utf8');
+    fs.writeFileSync(save.filePath, md, { encoding: 'utf8', mode: 0o600 });
     return { savedPath: save.filePath };
   });
   handle('nexora:demo:runDubai', (workspaceId: unknown, convId: unknown) =>
@@ -324,7 +324,7 @@ export function registerIpcHandlers(ctx: AppRuntimeContext): void {
       filters: [{ name: 'Markdown Report', extensions: ['md'] }],
     });
     if (save.canceled || !save.filePath) return { savedPath: null };
-    fs.writeFileSync(save.filePath, md, 'utf8');
+    fs.writeFileSync(save.filePath, md, { encoding: 'utf8', mode: 0o600 });
     return { savedPath: save.filePath };
   });
 
@@ -365,12 +365,14 @@ export function registerIpcHandlers(ctx: AppRuntimeContext): void {
 
   // --- Sales, Approvals, Projects, Finance, Knowledge ---
   handle('nexora:sales:list', (workspaceId: unknown) => ctx.business.listOpportunities(String(workspaceId)));
-  handle('nexora:sales:create', (workspaceId: unknown, input: unknown) =>
-    ctx.business.createManualOpportunity(
+  handle('nexora:sales:create', (workspaceId: unknown, input: unknown) => {
+    const ws = ctx.db.getWorkspace(String(workspaceId));
+    return ctx.business.createManualOpportunity(
       String(workspaceId),
       input as Parameters<BusinessService['createManualOpportunity']>[1],
-    ),
-  );
+      ws?.role ?? 'read_only',
+    );
+  });
   handle('nexora:sales:updateStatus', (workspaceId: unknown, oppId: unknown, status: unknown) => {
     const ws = ctx.db.getWorkspace(String(workspaceId));
     return ctx.business.updateOpportunityStatus(
@@ -380,14 +382,16 @@ export function registerIpcHandlers(ctx: AppRuntimeContext): void {
       ws?.role ?? 'read_only',
     );
   });
-  handle('nexora:sales:draftProposal', (workspaceId: unknown, oppId: unknown) =>
-    ctx.business.draftProposalFromOpportunity(String(workspaceId), String(oppId)),
-  );
+  handle('nexora:sales:draftProposal', (workspaceId: unknown, oppId: unknown) => {
+    const ws = ctx.db.getWorkspace(String(workspaceId));
+    return ctx.business.draftProposalFromOpportunity(String(workspaceId), String(oppId), ws?.role ?? 'read_only');
+  });
   handle('nexora:sales:exportCrm', (workspaceId: unknown) => ctx.business.exportOpportunitySummary(String(workspaceId)));
   handle('nexora:proposals:list', (workspaceId: unknown) => ctx.business.listProposals(String(workspaceId)));
-  handle('nexora:proposals:edit', (workspaceId: unknown, id: unknown, patch: unknown) =>
-    ctx.business.editProposal(String(workspaceId), String(id), patch as Record<string, unknown>),
-  );
+  handle('nexora:proposals:edit', (workspaceId: unknown, id: unknown, patch: unknown) => {
+    const ws = ctx.db.getWorkspace(String(workspaceId));
+    return ctx.business.editProposal(String(workspaceId), String(id), patch as Record<string, unknown>, 'Owner', ws?.role ?? 'read_only');
+  });
   handle('nexora:proposals:decide', (workspaceId: unknown, id: unknown, expectedVer: unknown, decision: unknown, note: unknown) => {
     const ws = ctx.db.getWorkspace(String(workspaceId));
     return ctx.business.decideProposal(
@@ -405,7 +409,7 @@ export function registerIpcHandlers(ctx: AppRuntimeContext): void {
     if (!prop || !ctx.business.canExportApprovedProposal(prop)) {
       throw new Error('Only owner-approved current-version proposals may be copied or exported.');
     }
-    clipboard.writeText(prop.body);
+    clipboard.writeText(sanitizeSecretStrings(prop.body));
     return { copied: true, version: prop.version };
   });
   handle('nexora:proposals:exportMd', async (workspaceId: unknown, id: unknown) => {
@@ -486,22 +490,31 @@ export function registerIpcHandlers(ctx: AppRuntimeContext): void {
   handle('nexora:knowledge:list', (workspaceId: unknown, q: unknown) =>
     ctx.business.searchKnowledge(String(workspaceId), String(q || ''), ['owner_fact', 'imported_source', 'ai_suggestion', 'restricted_client']),
   );
-  handle('nexora:knowledge:add', (workspaceId: unknown, doc: unknown) =>
-    ctx.business.addKnowledgeDoc(String(workspaceId), doc as Parameters<BusinessService['addKnowledgeDoc']>[1]),
-  );
-  handle('nexora:knowledge:update', (workspaceId: unknown, id: unknown, patch: unknown) =>
-    ctx.business.updateKnowledgeDoc(
+  handle('nexora:knowledge:add', (workspaceId: unknown, doc: unknown) => {
+    const ws = ctx.db.getWorkspace(String(workspaceId));
+    return ctx.business.addKnowledgeDoc(
+      String(workspaceId),
+      doc as Parameters<BusinessService['addKnowledgeDoc']>[1],
+      ws?.role ?? 'read_only',
+    );
+  });
+  handle('nexora:knowledge:update', (workspaceId: unknown, id: unknown, patch: unknown) => {
+    const ws = ctx.db.getWorkspace(String(workspaceId));
+    return ctx.business.updateKnowledgeDoc(
       String(workspaceId),
       String(id),
       patch as Parameters<BusinessService['updateKnowledgeDoc']>[2],
-    ),
-  );
+      ws?.role ?? 'read_only',
+    );
+  });
   handle('nexora:knowledge:revoke', (workspaceId: unknown, id: unknown) => {
-    ctx.business.revokeKnowledgeDoc(String(workspaceId), String(id));
+    const ws = ctx.db.getWorkspace(String(workspaceId));
+    ctx.business.revokeKnowledgeDoc(String(workspaceId), String(id), ws?.role ?? 'read_only');
     return { ok: true };
   });
   handle('nexora:knowledge:delete', (workspaceId: unknown, id: unknown) => {
-    ctx.business.deleteKnowledgeDoc(String(workspaceId), String(id));
+    const ws = ctx.db.getWorkspace(String(workspaceId));
+    ctx.business.deleteKnowledgeDoc(String(workspaceId), String(id), ws?.role ?? 'read_only');
     return { ok: true };
   });
 
@@ -562,6 +575,16 @@ export function registerIpcHandlers(ctx: AppRuntimeContext): void {
       isDefault?: boolean;
       notes?: string;
     };
+    const ALLOWED_CONNECTORS: ConnectorId[] = [
+      'claude_code', 'codex_cli', 'gemini_api', 'openai_api', 'anthropic_api',
+      'openai_compatible', 'local_ollama', 't3', 'antigravity',
+    ];
+    if (!ALLOWED_CONNECTORS.includes(data.connector)) {
+      throw new Error('Unsupported AI provider connector.');
+    }
+    if (data.isDefault && data.connector !== 'local_ollama') {
+      throw new Error('Only Local Ollama may be set as the workspace default while external providers are on HOLD.');
+    }
     if (data.baseUrl?.trim() && !['openai_compatible', 'local_ollama', 't3'].includes(data.connector)) {
       throw new Error('This provider does not accept custom endpoints.');
     }

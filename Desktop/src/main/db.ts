@@ -639,14 +639,34 @@ export class DesktopDatabase {
     return val === 'ok';
   }
 
-  public backupTo(targetPath: string): { path: string; sizeBytes: number; integrityOk: boolean } {
-    fs.mkdirSync(path.dirname(targetPath), { recursive: true });
-    if (fs.existsSync(targetPath)) {
+  public backupTo(
+    targetPath: string,
+    opts: { allowOverwrite?: boolean } = {},
+  ): { path: string; sizeBytes: number; integrityOk: boolean } {
+    const allowOverwrite = opts.allowOverwrite ?? true;
+    try {
+      const existing = fs.lstatSync(targetPath);
+      if (!allowOverwrite) {
+        throw new Error('Backup target already exists. Choose a new path.');
+      }
+      if (existing.isSymbolicLink() || existing.isDirectory()) {
+        throw new Error('Backup target must not be a symbolic link or directory.');
+      }
       fs.unlinkSync(targetPath);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') throw err;
     }
+    fs.mkdirSync(path.dirname(targetPath), { recursive: true });
     // Use SQLite VACUUM INTO for a consistent snapshot even under WAL mode
     const escaped = targetPath.replace(/'/g, "''");
     this.conn.exec(`VACUUM INTO '${escaped}'`);
+    if (process.platform !== 'win32') {
+      try {
+        fs.chmodSync(targetPath, 0o600);
+      } catch {
+        // Best-effort owner-only permissions on POSIX filesystems
+      }
+    }
     const verify = new sqliteMod.DatabaseSync(targetPath);
     try {
       const row = verify.prepare('PRAGMA integrity_check').get();
