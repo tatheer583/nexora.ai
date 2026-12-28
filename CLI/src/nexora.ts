@@ -26,12 +26,14 @@ import {
 } from '../../Desktop/src/main/core-exports';
 import { handleActivityCommand } from './commands/activity';
 import { handleApprovalsDecide, handleApprovalsExport, handleApprovalsList } from './commands/approvals';
+import { handleBackupCommand } from './commands/backup';
 import { handleColabExport, handleColabStatus } from './commands/colab';
 import { handleCompanyCommand } from './commands/company';
 import { handleFinanceAdd, handleFinanceSummary } from './commands/finance';
 import { handleKnowledgeAdd, handleKnowledgeList, handleKnowledgeRevoke } from './commands/knowledge';
 import { handleModelsAdd, handleModelsList, handleModelsRemove, handleModelsToggle } from './commands/models';
-import { handleProjectsList, handleProjectsWin } from './commands/projects';
+import { handleProjectsExport, handleProjectsList, handleProjectsUpdate, handleProjectsWin } from './commands/projects';
+import { handleReportCommand } from './commands/report';
 import { handleSalesAdd, handleSalesDraft, handleSalesList } from './commands/sales';
 import { handleWorkflowRun, handleWorkflowsList } from './commands/workflows';
 
@@ -62,9 +64,11 @@ const commands: Record<string, string[]> = {
   workflows: ['input', 'model-id'],
   approvals: ['version', 'note', 'out'],
   sales: ['kind', 'title', 'buyer', 'country', 'industry', 'url', 'budget', 'deadline', 'eligibility', 'evidence'],
-  projects: [],
+  projects: ['status', 'add-milestone', 'due', 'qa-note', 'out'],
   finance: ['kind', 'amount', 'currency', 'ref', 'note', 'project-id'],
   knowledge: ['scope', 'title', 'content', 'source'],
+  report: ['out'],
+  backup: ['out'],
   company: ['name', 'description', 'industry', 'website', 'auto-fill'],
   activity: ['limit'], run: ['demo', 'model-id'], status: [],
   usage: ['fixture'], license: [], update: ['check', 'manifest'],
@@ -130,11 +134,15 @@ function parseCommand(argv: string[]) {
     }
   } else if (cmd === 'projects') {
     if (!sub || sub === 'list') {
-      if (rest.length > 1) throw new Error('Use projects [list] or projects win OPP_ID.');
+      if (rest.length > 1 || commands.projects.some(f => flags.has(f))) throw new Error('Use projects [list], projects win OPP_ID, projects update ID ..., or projects export ID [--out FILE].');
     } else if (sub === 'win') {
-      if (rest.length !== 2 || !rest[1].trim()) throw new Error('Use projects win OPP_ID.');
+      if (rest.length !== 2 || !rest[1].trim() || commands.projects.some(f => flags.has(f))) throw new Error('Use projects win OPP_ID.');
+    } else if (sub === 'update') {
+      if (rest.length !== 2 || !rest[1].trim() || flags.has('out')) throw new Error('Use projects update ID [--status S] [--add-milestone TITLE] [--due DUE] [--qa-note TEXT].');
+    } else if (sub === 'export') {
+      if (rest.length !== 2 || !rest[1].trim() || ['status', 'add-milestone', 'due', 'qa-note'].some(f => flags.has(f))) throw new Error('Use projects export ID [--out FILE].');
     } else {
-      throw new Error('Use projects [list] or projects win OPP_ID.');
+      throw new Error('Use projects [list], projects win OPP_ID, projects update ID ..., or projects export ID [--out FILE].');
     }
   } else if (cmd === 'finance') {
     if (!sub || sub === 'summary') {
@@ -195,11 +203,15 @@ export function printHelp(): string {
     '  nexora sales draft <OPP_ID>      Create or open a proposal draft for an opportunity',
     '  nexora projects [list] [--json]  List confirmed client delivery projects',
     '  nexora projects win <OPP_ID>     Confirm an open posted opportunity as a won project',
+    '  nexora projects update <ID> [--status S] [--add-milestone T] [--due D]',
+    '  nexora projects export <ID> [--out FILE]  Export project brief as Markdown',
     '  nexora finance [summary] [--json] Show multi-currency ledger totals (demo excluded)',
     '  nexora finance add --kind receipt|expense|model_cost|invoice_draft --amount N --currency USD --ref R',
     '  nexora knowledge [list|search Q] [--scope S]  Search scoped Company Memory',
     '  nexora knowledge add --scope S --title T --content C [--source REF]',
     '  nexora knowledge revoke <DOC_ID> Revoke a knowledge document',
+    '  nexora report [--out FILE] [--json]  Generate factual Executive Operations Report',
+    '  nexora backup --out FILE [--json]    Create a verified SQLite VACUUM backup',
     '  nexora company [--name N] [--description D] [--auto-fill]  View or update company profile',
     '  nexora activity [--limit N]      Show recent local workspace audit log entries',
     '  nexora run --demo                Run the labeled offline Dubai restaurant fixture workflow',
@@ -631,7 +643,33 @@ export async function runCli(argv: string[]): Promise<{ code: number; stdout: st
       if (sub === 'win') {
         return handleProjectsWin(business, ws.id, rest[1], ws.role, asJson);
       }
+      if (sub === 'update') {
+        return handleProjectsUpdate(
+          business,
+          ws.id,
+          rest[1],
+          ws.role,
+          {
+            status: flags.get('status'),
+            addMilestone: flags.get('add-milestone'),
+            due: flags.get('due'),
+            qaNote: flags.get('qa-note'),
+          },
+          asJson,
+        );
+      }
+      if (sub === 'export') {
+        return handleProjectsExport(business, ws.id, rest[1], { outPath: flags.get('out') }, asJson);
+      }
       return { code: 1, stdout: '', stderr: `Unknown projects subcommand "${sub}".\n` };
+    }
+
+    if (cmd === 'report') {
+      return handleReportCommand(business, usage, orchestrator, ws.id, ws.timezone, { outPath: flags.get('out') }, asJson);
+    }
+
+    if (cmd === 'backup') {
+      return handleBackupCommand(db, dbPath, { outPath: flags.get('out') }, asJson);
     }
 
     if (cmd === 'finance') {

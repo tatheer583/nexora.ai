@@ -555,4 +555,31 @@ test('sales, approvals, projects, finance and knowledge CLI commands enforce inv
   assert.equal(revoked.revoked, true);
   assert.equal(json('knowledge', 'list', '--scope', 'imported_source').length, 0);
   assert.equal(invoke('knowledge', 'revoke', untrusted.id, '--db', db).status, 1);
+
+  // 6. Projects update + export (.md exclusive create)
+  const projOut = db + '-project.md';
+  const updProj = json('projects', 'update', project.id, '--status', 'qa_review', '--add-milestone', 'Final QA Sign-off', '--due', 'Day 14', '--qa-note', 'All checks green');
+  assert.equal(updProj.status, 'qa_review');
+  assert.ok(updProj.milestones.some((m) => m.title === 'Final QA Sign-off' && m.due === 'Day 14'));
+  const expProj = json('projects', 'export', project.id, '--out', projOut);
+  assert.equal(expProj.projectId, project.id);
+  assert.match(fs.readFileSync(projOut, 'utf8'), /Final QA Sign-off/);
+  assert.equal(invoke('projects', 'export', project.id, '--out', projOut, '--db', db).status, 1);
+
+  // 7. Executive report generation & exclusive Markdown export
+  const reportOut = db + '-ceo-report.md';
+  const rep = json('report', '--out', reportOut);
+  assert.equal(rep.companyName, 'Atlas Studio');
+  assert.equal(rep.metrics.projects.totalReal, 1);
+  assert.equal(rep.metrics.financeByCurrency.USD.profitCents, 125025);
+  assert.match(fs.readFileSync(reportOut, 'utf8'), /Atlas Studio — Executive Operations Report/);
+  assert.equal(invoke('report', '--out', reportOut, '--db', db).status, 1);
+
+  // 8. Verified SQLite VACUUM backup (refuses overwriting active DB or existing file)
+  const backupOut = db + '-backup.db';
+  assert.equal(invoke('backup', '--out', db, '--db', db).status, 1);
+  const bkp = json('backup', '--out', backupOut);
+  assert.equal(bkp.integrityOk, true);
+  assert.ok(bkp.sizeBytes > 0 && fs.existsSync(backupOut));
+  assert.equal(invoke('backup', '--out', backupOut, '--db', db).status, 1);
 });

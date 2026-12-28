@@ -36,11 +36,15 @@ nexora approvals approve <proposal-id> --version 1 --note "Reviewed"
 nexora approvals export <proposal-id> --out ./approved-proposal.md
 nexora projects [list] [--json]
 nexora projects win <opportunity-id> [--json]
+nexora projects update <project-id> --status qa_review --add-milestone "QA Sign-Off" --due "Day 12"
+nexora projects export <project-id> --out ./project-brief.md
 nexora finance [summary] [--json]
 nexora finance add --kind invoice_draft --amount 2500.00 --currency USD --ref INV-001
 nexora knowledge [list|search "booking"] [--scope owner_fact] [--json]
 nexora knowledge add --scope owner_fact --title "Delivery Terms" --content "Milestone sign-off"
 nexora knowledge revoke <doc-id>
+nexora report [--out ./ceo-report.md] [--json]
+nexora backup --out ./nexora-backup.db [--json]
 ```
 
 ## Google Colab (Data-Only JSON), Workflows, Usage & Offline Manifest Inspection

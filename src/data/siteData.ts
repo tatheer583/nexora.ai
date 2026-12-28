@@ -151,6 +151,8 @@ export const CLI_COMMANDS: CliCommandDoc[] = [
   { cmd: 'nexora projects', summary: 'List delivery projects or confirm an open posted win.', sampleOutput: 'Client projects synced with Desktop SQLite' },
   { cmd: 'nexora finance', summary: 'Inspect multi-currency totals or record ledger entries.', sampleOutput: 'Finance summary (demo fixtures excluded)' },
   { cmd: 'nexora knowledge', summary: 'Search, add, or revoke trust-scoped company memory.', sampleOutput: 'Scoped memory search complete' },
+  { cmd: 'nexora report', summary: 'Generate a factual Executive Operations Report from SQLite.', sampleOutput: 'Executive Operations Report generated' },
+  { cmd: 'nexora backup --out FILE', summary: 'Create a verified SQLite VACUUM backup without overwriting.', sampleOutput: 'Verified SQLite backup created (integrity=ok)' },
   { cmd: 'nexora usage', summary: 'Review local runs, provider totals, and Colab minutes.', sampleOutput: 'Nexora Runs · Provider Totals · Colab Minutes' },
   { cmd: 'nexora models list', summary: 'Manage local Ollama profiles (external APIs on HOLD).', sampleOutput: 'User AI Models' },
   { cmd: 'nexora colab status', summary: 'Check JSON job exchange status (live MCP on HOLD).', sampleOutput: 'Data-only JSON ready · Live MCP on HOLD' },
