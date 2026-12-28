@@ -140,7 +140,8 @@ export function registerIpcHandlers(ctx: AppRuntimeContext): void {
       filters: [{ name: 'SQLite Database Backup', extensions: ['db'] }],
     });
     if (res.canceled || !res.filePath) return null;
-    const out = ctx.db.backupTo(res.filePath);
+    // Allow overwriting an OS-Save-Dialog-confirmed path safely via atomic sibling staging + integrity check (H1).
+    const out = ctx.db.backupTo(res.filePath, { allowOverwrite: true });
     ctx.db.logActivity(String(workspaceId), 'system', 'info', 'Created verified database backup', out.path);
     return out;
   });
@@ -413,16 +414,23 @@ export function registerIpcHandlers(ctx: AppRuntimeContext): void {
     return { copied: true, version: prop.version };
   });
   handle('nexora:proposals:exportMd', async (workspaceId: unknown, id: unknown) => {
-    const { markdown, version } = ctx.business.exportApprovedProposalMarkdown(String(workspaceId), String(id));
+    const wsId = String(workspaceId);
+    const propId = String(id);
+    const initial = ctx.business.exportApprovedProposalMarkdown(wsId, propId);
     const win = ctx.getMainWindow();
     const save = await dialog.showSaveDialog(win ?? (undefined as never), {
-      defaultPath: path.join(app.getPath('documents'), `nexora-proposal-${String(id)}-v${version}.md`),
+      defaultPath: path.join(app.getPath('documents'), `nexora-proposal-${propId}-v${initial.version}.md`),
       filters: [{ name: 'Markdown Proposal', extensions: ['md'] }],
     });
-    if (save.canceled || !save.filePath) return { savedPath: null, version };
-    await fs.promises.writeFile(save.filePath, markdown, { encoding: 'utf8', mode: 0o600 });
-    ctx.db.logActivity(String(workspaceId), 'approval', 'info', `Exported approved proposal v${version}`, save.filePath);
-    return { savedPath: save.filePath, version };
+    if (save.canceled || !save.filePath) return { savedPath: null, version: initial.version };
+    // Revalidate approved version AFTER awaiting the save dialog so a concurrent edit cannot export a stale draft (H6).
+    const fresh = ctx.business.exportApprovedProposalMarkdown(wsId, propId);
+    if (fresh.version !== initial.version) {
+      throw new Error('This proposal changed while saving. Review and approve the latest version before exporting.');
+    }
+    await fs.promises.writeFile(save.filePath, fresh.markdown, { encoding: 'utf8', mode: 0o600 });
+    ctx.db.logActivity(wsId, 'approval', 'info', `Exported approved proposal v${fresh.version}`, save.filePath);
+    return { savedPath: save.filePath, version: fresh.version };
   });
   handle('nexora:approvals:audit', (workspaceId: unknown) => ctx.business.listApprovalAudit(String(workspaceId)));
 

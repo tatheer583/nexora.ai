@@ -75,7 +75,14 @@ export class SecretStore {
   }
 
   public hasSecret(workspaceId: string, name: string): boolean {
-    return this.getSecret(workspaceId, name) !== null;
+    const key = `${workspaceId}::${name}`;
+    if (this.memoryFallback.has(key)) return true;
+    if (!this.isOsEncryptionAvailable()) return false;
+    // Metadata-only check: never decrypt stored secrets during passive listing or startup (PRIVACY.md).
+    const row = this.db.conn
+      .prepare('SELECT 1 FROM protected_secrets WHERE key = ? AND workspace_id = ?')
+      .get(key, workspaceId);
+    return Boolean(row);
   }
 
   /** Profile removal is local. Never delete a connection credential or another model's key. */

@@ -579,36 +579,69 @@ export class BusinessService {
       if (Boolean(existing.is_demo_fixture) && !input.isDemoFixture) {
         throw new Error('Cannot merge a real opportunity into a demo fixture URL. Use a distinct official URL.');
       }
-      // Deduplicate if unchanged; increment version if deadline/evidence/budget amended
+      // Deduplicate if unchanged; increment version if any material field changed (M9)
       const changed =
         String(existing.deadline || '') !== String(input.deadline || '') ||
         String(existing.budget_text || '') !== String(input.budgetText || '') ||
-        String(existing.title || '') !== String(input.title || '');
+        String(existing.title || '') !== String(input.title || '') ||
+        String(existing.evidence || '') !== String(input.evidence || '') ||
+        String(existing.eligibility || '') !== String(input.eligibility || '') ||
+        String(existing.remote_restrictions || '') !== String(input.remoteRestrictions || '') ||
+        String(existing.status || '') !== String(input.status || '');
       if (!changed) {
         this.db.conn
           .prepare('UPDATE opportunities SET last_checked_at = ? WHERE id = ?')
           .run(now, String(existing.id));
         return { record: this.mapOpportunity({ ...existing, last_checked_at: now }), action: 'deduplicated' };
       }
-      this.db.conn
-        .prepare(
-          `UPDATE opportunities SET
-            title=?, deadline=?, budget_text=?, evidence=?, eligibility=?, status=?,
-            last_checked_at=?, version=version+1, updated_at=?
-          WHERE id=?`,
-        )
-        .run(
-          input.title,
-          input.deadline,
-          input.budgetText,
-          input.evidence,
-          input.eligibility,
-          input.status,
-          now,
-          now,
-          String(existing.id),
-        );
-      const refreshed = this.db.conn.prepare('SELECT * FROM opportunities WHERE id = ?').get(String(existing.id))!;
+      const existingId = String(existing.id);
+      this.db.transaction(() => {
+        this.db.conn
+          .prepare(
+            `UPDATE opportunities SET
+              title=?, deadline=?, budget_text=?, evidence=?, eligibility=?, remote_restrictions=?,
+              score=?, match_reason=?, status=?, last_checked_at=?, version=version+1, updated_at=?
+            WHERE id=?`,
+          )
+          .run(
+            input.title,
+            input.deadline,
+            input.budgetText,
+            input.evidence,
+            input.eligibility,
+            input.remoteRestrictions,
+            input.score,
+            input.matchReason,
+            input.status,
+            now,
+            now,
+            existingId,
+          );
+        // Invalidate any previously approved proposal tied to this amended opportunity so stale drafts cannot be exported.
+        const linked = this.db.conn
+          .prepare("SELECT id, version FROM proposals WHERE workspace_id = ? AND opportunity_id = ? AND status = 'approved_manual_only'")
+          .all(workspaceId, existingId);
+        for (const p of linked) {
+          const nextVer = Number(p.version) + 1;
+          this.db.conn
+            .prepare(
+              `UPDATE proposals SET
+                version=?, status='pending_approval', approved_version=NULL, approved_at=NULL, approved_by=NULL, updated_at=?
+              WHERE id=? AND workspace_id=?`,
+            )
+            .run(nextVer, now, String(p.id), workspaceId);
+          this.recordApprovalAudit(
+            workspaceId,
+            'proposal',
+            String(p.id),
+            nextVer,
+            'invalidated',
+            'System',
+            'Opportunity details changed; prior proposal approval invalidated for re-review.',
+          );
+        }
+      });
+      const refreshed = this.db.conn.prepare('SELECT * FROM opportunities WHERE id = ?').get(existingId)!;
       return { record: this.mapOpportunity(refreshed), action: 'updated' };
     }
 
@@ -1069,27 +1102,27 @@ export class BusinessService {
       throw new Error('Only the workspace owner may approve, reject, or snooze proposals.');
     }
     if (!['approved', 'rejected', 'snoozed'].includes(decision)) throw new Error('Invalid approval decision.');
-    const row = this.db.conn
-      .prepare('SELECT * FROM proposals WHERE id = ? AND workspace_id = ?')
-      .get(proposalId, workspaceId);
-    if (!row) throw new Error(`Proposal not found: ${proposalId}`);
-    const cur = this.mapProposal(row);
-    if (cur.version !== expectedVersion) {
-      throw new Error(
-        `Version mismatch: expected v${expectedVersion}, current is v${cur.version}. Review the latest text before approving.`,
-      );
-    }
-
     const now = new Date().toISOString();
     const nextStatus: ProposalDraft['status'] =
       decision === 'approved' ? 'approved_manual_only' : decision === 'rejected' ? 'rejected' : 'snoozed';
 
-    this.db.transaction(() => {
-      this.db.conn
+    // Validate version and mutate atomically inside BEGIN IMMEDIATE so concurrent edits cannot race (H6).
+    const updated = this.db.transaction(() => {
+      const row = this.db.conn
+        .prepare('SELECT * FROM proposals WHERE id = ? AND workspace_id = ?')
+        .get(proposalId, workspaceId);
+      if (!row) throw new Error(`Proposal not found: ${proposalId}`);
+      const cur = this.mapProposal(row);
+      if (cur.version !== expectedVersion) {
+        throw new Error(
+          `Version mismatch: expected v${expectedVersion}, current is v${cur.version}. Review the latest text before approving.`,
+        );
+      }
+      const res = this.db.conn
         .prepare(
           `UPDATE proposals SET
             status=?, approved_version=?, approved_at=?, approved_by=?, updated_at=?
-          WHERE id=? AND workspace_id=?`,
+          WHERE id=? AND workspace_id=? AND version=?`,
         )
         .run(
           nextStatus,
@@ -1099,13 +1132,17 @@ export class BusinessService {
           now,
           proposalId,
           workspaceId,
+          cur.version,
         );
+      if (Number(res.changes) !== 1) {
+        throw new Error('This proposal changed during review. Reload and review the latest version.');
+      }
       this.recordApprovalAudit(workspaceId, 'proposal', proposalId, cur.version, decision, actorName, note);
+      return this.mapProposal(this.db.conn.prepare('SELECT * FROM proposals WHERE id = ?').get(proposalId)!);
     });
 
-    this.db.logActivity(workspaceId, 'approval', 'info', `Proposal ${decision}: ${cur.title} (v${cur.version})`, note || 'Manual copy/export only.');
-    const updated = this.db.conn.prepare('SELECT * FROM proposals WHERE id = ?').get(proposalId)!;
-    return this.mapProposal(updated);
+    this.db.logActivity(workspaceId, 'approval', 'info', `Proposal ${decision}: ${updated.title} (v${updated.version})`, note || 'Manual copy/export only.');
+    return updated;
   }
 
   public canExportApprovedProposal(proposal: ProposalDraft): boolean {
@@ -1118,6 +1155,10 @@ export class BusinessService {
       throw new Error('Only owner-approved current-version proposals may be exported.');
     }
     const ws = this.db.getWorkspace(workspaceId);
+    // Strip obsolete pending-draft disclaimer from owner-approved export output (M8).
+    const cleanBody = prop.body
+      .replace(/^\s*\[UNSENT DRAFT[^\]]*\]\s*$/gim, '')
+      .trimEnd();
     const lines = [
       `# ${prop.title}`,
       '',
@@ -1125,7 +1166,7 @@ export class BusinessService {
       `- **Target Buyer:** ${prop.targetBuyer}`,
       `- **Source Reference:** ${prop.targetUrl}`,
       `- **Approved Version:** v${prop.version} (${prop.approvedAt?.slice(0, 19).replace('T', ' ') || 'recorded'})`,
-      `- **Estimated Price:** ${prop.currency} ${prop.estimatedPriceUsd.toLocaleString('en-US')}`,
+      `- **Canonical Approved Price:** ${prop.currency} ${prop.estimatedPriceUsd.toLocaleString('en-US')}`,
       '',
       '## Scope Summary',
       '',
@@ -1133,10 +1174,10 @@ export class BusinessService {
       '',
       '## Proposal Body',
       '',
-      prop.body,
+      cleanBody,
       '',
       '---',
-      '_Exported for manual review and manual sending only. Nexora AI does not send outreach automatically._',
+      '_Approved by workspace owner for manual review and manual sending only. Nexora AI does not send outreach automatically._',
     ];
     return { markdown: sanitizeSecretStrings(lines.join('\n') + '\n'), version: prop.version, title: prop.title };
   }
@@ -1216,37 +1257,49 @@ export class BusinessService {
     if (actorRole !== 'owner') {
       throw new Error('Only the workspace owner may confirm a win and create a client project.');
     }
-    const existing = this.db.conn
-      .prepare('SELECT * FROM projects WHERE workspace_id = ? AND opportunity_id = ?')
-      .get(workspaceId, opportunityId);
-    if (existing) return this.mapProject(existing);
 
-    const oppRow = this.db.conn
-      .prepare('SELECT * FROM opportunities WHERE id = ? AND workspace_id = ?')
-      .get(opportunityId, workspaceId);
-    if (!oppRow) throw new Error(`Opportunity not found: ${opportunityId}`);
-    const opp = this.mapOpportunity(oppRow);
-    if (opp.kind !== 'posted' || opp.status !== 'open') throw new Error('Only open posted opportunities can be confirmed.');
+    // Check existing project, claim the open posted opportunity, and insert in a single BEGIN IMMEDIATE transaction (M10).
+    let createdNew = false;
+    let buyerName = '';
+    const project = this.db.transaction(() => {
+      const existing = this.db.conn
+        .prepare('SELECT * FROM projects WHERE workspace_id = ? AND opportunity_id = ?')
+        .get(workspaceId, opportunityId);
+      if (existing) return this.mapProject(existing);
 
-    const now = new Date().toISOString();
-    const id = `prj_${randomUUID().slice(0, 10)}`;
-    const milestones = [
-      { title: 'Written scope & acceptance criteria sign-off', due: 'Day 2', done: false },
-      { title: 'Accessible mobile + desktop preview walkthrough', due: 'Day 4', done: false },
-      { title: 'Implementation & isolated QA verification', due: 'Day 8', done: false },
-      { title: 'Staging acceptance & handover documentation', due: 'Day 10', done: false },
-    ];
-    const checklist = [
-      { item: 'Written contract & deposit confirmed', done: false },
-      { item: 'Keyboard & responsive UI verified', done: false },
-      { item: 'QA test evidence recorded', done: false },
-      { item: 'Client-owned deployment credentials verified', done: false },
-    ];
+      const oppRow = this.db.conn
+        .prepare('SELECT * FROM opportunities WHERE id = ? AND workspace_id = ?')
+        .get(opportunityId, workspaceId);
+      if (!oppRow) throw new Error(`Opportunity not found: ${opportunityId}`);
+      const opp = this.mapOpportunity(oppRow);
+      if (opp.kind !== 'posted' || opp.status !== 'open') throw new Error('Only open posted opportunities can be confirmed.');
 
-    this.db.transaction(() => {
-      this.db.conn
-        .prepare("UPDATE opportunities SET status = 'won', updated_at = ? WHERE id = ?")
-        .run(now, opportunityId);
+      const now = new Date().toISOString();
+      const id = `prj_${randomUUID().slice(0, 10)}`;
+      const milestones = [
+        { title: 'Written scope & acceptance criteria sign-off', due: 'Day 2', done: false },
+        { title: 'Accessible mobile + desktop preview walkthrough', due: 'Day 4', done: false },
+        { title: 'Implementation & isolated QA verification', due: 'Day 8', done: false },
+        { title: 'Staging acceptance & handover documentation', due: 'Day 10', done: false },
+      ];
+      const checklist = [
+        { item: 'Written contract & deposit confirmed', done: false },
+        { item: 'Keyboard & responsive UI verified', done: false },
+        { item: 'QA test evidence recorded', done: false },
+        { item: 'Client-owned deployment credentials verified', done: false },
+      ];
+
+      const claimed = this.db.conn
+        .prepare("UPDATE opportunities SET status = 'won', updated_at = ? WHERE id = ? AND workspace_id = ? AND status = 'open'")
+        .run(now, opportunityId, workspaceId);
+      if (Number(claimed.changes) !== 1) {
+        const raced = this.db.conn
+          .prepare('SELECT * FROM projects WHERE workspace_id = ? AND opportunity_id = ?')
+          .get(workspaceId, opportunityId);
+        if (raced) return this.mapProject(raced);
+        throw new Error('Only open posted opportunities can be confirmed.');
+      }
+
       this.db.conn
         .prepare(
           `INSERT INTO projects(
@@ -1272,11 +1325,15 @@ export class BusinessService {
           now,
           now,
         );
+      createdNew = true;
+      buyerName = opp.buyer;
+      return this.mapProject(this.db.conn.prepare('SELECT * FROM projects WHERE id = ?').get(id)!);
     });
 
-    const created = this.db.conn.prepare('SELECT * FROM projects WHERE id = ?').get(id)!;
-    this.db.logActivity(workspaceId, 'workflow', 'info', `Created Win Project Workspace: ${opp.buyer}`, id);
-    return this.mapProject(created);
+    if (createdNew) {
+      this.db.logActivity(workspaceId, 'workflow', 'info', `Created Win Project Workspace: ${buyerName}`, project.id);
+    }
+    return project;
   }
 
   public listProjects(workspaceId: string): ProjectRecord[] {
@@ -1589,6 +1646,111 @@ export class BusinessService {
       companyName: ws.companyName,
       metrics,
       markdown: sanitizeSecretStrings(lines.join('\n') + '\n'),
+    };
+  }
+
+  /**
+   * Unified Owner Review Inbox: directly queries SQLite without history-limit truncation
+   * for all unresolved proposals, waiting workflow gates, imported Colab results, and open project milestones.
+   */
+  public getOwnerInbox(workspaceId: string): {
+    totalActionable: number;
+    pendingProposals: Array<{
+      id: string;
+      version: number;
+      title: string;
+      targetBuyer: string;
+      currency: string;
+      estimatedPriceUsd: number;
+      updatedAt: string;
+    }>;
+    waitingWorkflowGates: Array<{
+      runId: string;
+      workflowId: string;
+      gateId: string | null;
+      gateTitle: string;
+      instruction: string;
+      startedAt: string;
+    }>;
+    importedColabResults: Array<{
+      jobId: string;
+      title: string;
+      runtimePreference: string;
+      importedAt: string | null;
+    }>;
+    activeProjectsWithOpenMilestones: Array<{
+      projectId: string;
+      name: string;
+      client: string;
+      status: ProjectRecord['status'];
+      openMilestones: number;
+      totalMilestones: number;
+    }>;
+  } {
+    const pendingProposals = this.listProposals(workspaceId)
+      .filter((p) => !p.isDemoFixture && p.status === 'pending_approval')
+      .map((p) => ({
+        id: p.id,
+        version: p.version,
+        title: p.title,
+        targetBuyer: p.targetBuyer,
+        currency: p.currency,
+        estimatedPriceUsd: p.estimatedPriceUsd,
+        updatedAt: p.updatedAt,
+      }));
+
+    const waitingWorkflowGates = this.db.conn
+      .prepare(
+        `SELECT id, workflow_id, instruction, steps_json, started_at FROM runs
+         WHERE workspace_id = ? AND status = 'waiting_for_owner' AND is_demo_fixture = 0 AND workflow_id IS NOT NULL
+         ORDER BY started_at DESC`,
+      )
+      .all(workspaceId)
+      .map((r) => {
+        const steps = JSON.parse(String(r.steps_json || '[]')) as Array<{ id?: string; title?: string; status?: string }>;
+        const gate = steps.find((s) => s.status === 'waiting_for_owner');
+        return {
+          runId: String(r.id),
+          workflowId: String(r.workflow_id),
+          gateId: gate?.id ? String(gate.id) : null,
+          gateTitle: gate?.title ? String(gate.title) : 'Owner Approval Gate',
+          instruction: String(r.instruction || ''),
+          startedAt: String(r.started_at || ''),
+        };
+      });
+
+    const importedColabResults = this.db.conn
+      .prepare(
+        `SELECT job_id, title, runtime_preference, imported_at FROM colab_jobs
+         WHERE workspace_id = ? AND status = 'imported'
+         ORDER BY imported_at DESC`,
+      )
+      .all(workspaceId)
+      .map((r) => ({
+        jobId: String(r.job_id),
+        title: String(r.title || ''),
+        runtimePreference: String(r.runtime_preference || 'cpu'),
+        importedAt: r.imported_at ? String(r.imported_at) : null,
+      }));
+
+    const activeProjectsWithOpenMilestones = this.listProjects(workspaceId)
+      .filter((p) => !p.isDemoFixture && (p.status === 'active' || p.status === 'qa_review'))
+      .map((p) => ({
+        projectId: p.id,
+        name: p.name,
+        client: p.client,
+        status: p.status,
+        openMilestones: p.milestones.filter((m) => !m.done).length,
+        totalMilestones: p.milestones.length,
+      }))
+      .filter((p) => p.openMilestones > 0);
+
+    return {
+      totalActionable: pendingProposals.length + waitingWorkflowGates.length + importedColabResults.length,
+      pendingProposals,
+      waitingWorkflowGates,
+      importedColabResults,
+      activeProjectsWithOpenMilestones,
     };
   }
 

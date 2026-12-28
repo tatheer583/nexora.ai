@@ -304,6 +304,7 @@ export const MIGRATIONS: MigrationStep[] = [
         updated_at TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS idx_proj_ws ON projects(workspace_id);
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_proj_ws_opp ON projects(workspace_id, opportunity_id) WHERE opportunity_id IS NOT NULL;
 
       CREATE TABLE IF NOT EXISTS finance_entries (
         id TEXT PRIMARY KEY,
@@ -563,6 +564,14 @@ export class DesktopDatabase {
     );
     if (autoMigrate) {
       this.migrateTo(LATEST_SCHEMA_VERSION);
+      // Ensure unique opportunity-to-project index exists on upgraded databases too (M10)
+      try {
+        this.conn.exec(
+          'CREATE UNIQUE INDEX IF NOT EXISTS idx_proj_ws_opp ON projects(workspace_id, opportunity_id) WHERE opportunity_id IS NOT NULL',
+        );
+      } catch {
+        // Legacy DB with pre-existing duplicate demo/manual rows keeps running safely
+      }
     }
   }
 
@@ -643,40 +652,76 @@ export class DesktopDatabase {
     targetPath: string,
     opts: { allowOverwrite?: boolean } = {},
   ): { path: string; sizeBytes: number; integrityOk: boolean } {
-    const allowOverwrite = opts.allowOverwrite ?? true;
-    try {
-      const existing = fs.lstatSync(targetPath);
-      if (!allowOverwrite) {
-        throw new Error('Backup target already exists. Choose a new path.');
+    const allowOverwrite = opts.allowOverwrite ?? false;
+    const resolvedTarget = path.resolve(targetPath);
+
+    // Reject active database and its WAL/SHM sidecar files (canonicalized when possible).
+    if (this.dbPath !== ':memory:') {
+      const parentDir = path.dirname(resolvedTarget);
+      const canonicalTarget = fs.existsSync(parentDir)
+        ? path.join(fs.realpathSync(parentDir), path.basename(resolvedTarget))
+        : resolvedTarget;
+      const realActive = fs.existsSync(this.dbPath) ? fs.realpathSync(this.dbPath) : path.resolve(this.dbPath);
+      const forbidden = [realActive, `${realActive}-wal`, `${realActive}-shm`].map((p) => p.toLowerCase());
+      if (forbidden.includes(canonicalTarget.toLowerCase()) || forbidden.includes(resolvedTarget.toLowerCase())) {
+        throw new Error('Backup destination must not target the active database or its WAL/SHM files.');
       }
+    }
+
+    try {
+      const existing = fs.lstatSync(resolvedTarget);
       if (existing.isSymbolicLink() || existing.isDirectory()) {
         throw new Error('Backup target must not be a symbolic link or directory.');
       }
-      fs.unlinkSync(targetPath);
+      if (!allowOverwrite) {
+        throw new Error('Backup target already exists. Choose a new path.');
+      }
     } catch (err) {
       if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') throw err;
     }
-    fs.mkdirSync(path.dirname(targetPath), { recursive: true });
-    // Use SQLite VACUUM INTO for a consistent snapshot even under WAL mode
-    const escaped = targetPath.replace(/'/g, "''");
-    this.conn.exec(`VACUUM INTO '${escaped}'`);
-    if (process.platform !== 'win32') {
-      try {
-        fs.chmodSync(targetPath, 0o600);
-      } catch {
-        // Best-effort owner-only permissions on POSIX filesystems
-      }
-    }
-    const verify = new sqliteMod.DatabaseSync(targetPath);
+
+    fs.mkdirSync(path.dirname(resolvedTarget), { recursive: true });
+    // Stage into a unique sibling snapshot and verify integrity BEFORE publishing
+    // so disk exhaustion or VACUUM failure never destroys a previous verified backup.
+    const tmpPath = `${resolvedTarget}.tmp-${randomUUID().slice(0, 10)}`;
     try {
-      const row = verify.prepare('PRAGMA integrity_check').get();
-      const ok = Object.values(row ?? {})[0] === 'ok';
-      if (!ok) {
-        throw new Error('Backup integrity check failed');
+      const escaped = tmpPath.replace(/'/g, "''");
+      this.conn.exec(`VACUUM INTO '${escaped}'`);
+      if (process.platform !== 'win32') {
+        try {
+          fs.chmodSync(tmpPath, 0o600);
+        } catch {
+          // Best-effort owner-only permissions on POSIX filesystems
+        }
       }
-      return { path: targetPath, sizeBytes: fs.statSync(targetPath).size, integrityOk: true };
-    } finally {
-      verify.close();
+      const verify = new sqliteMod.DatabaseSync(tmpPath);
+      try {
+        const row = verify.prepare('PRAGMA integrity_check').get();
+        const ok = Object.values(row ?? {})[0] === 'ok';
+        if (!ok) {
+          throw new Error('Backup integrity check failed');
+        }
+      } finally {
+        verify.close();
+      }
+      if (!allowOverwrite) {
+        // Re-check destination didn't appear while vacuuming
+        try {
+          fs.lstatSync(resolvedTarget);
+          throw new Error('Backup target already exists. Choose a new path.');
+        } catch (err) {
+          if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') throw err;
+        }
+      }
+      fs.renameSync(tmpPath, resolvedTarget);
+      return { path: resolvedTarget, sizeBytes: fs.statSync(resolvedTarget).size, integrityOk: true };
+    } catch (err) {
+      try {
+        if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+      } catch {
+        // Best-effort cleanup of failed temp snapshot
+      }
+      throw err;
     }
   }
 

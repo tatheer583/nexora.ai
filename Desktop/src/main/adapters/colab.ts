@@ -343,10 +343,19 @@ export class ColabIntegrationService {
         ? parsed.promptTokens + parsed.generatedTokens
         : null;
 
+    let duplicateRejected = false;
     this.db.transaction(() => {
-      this.db.conn
-        .prepare("UPDATE colab_jobs SET status = 'imported', result_json = ?, imported_at = ? WHERE job_id = ?")
-        .run(JSON.stringify(sanitizedResult), now, parsed.jobId);
+      // Conditionally claim the matching exported attempt inside BEGIN IMMEDIATE so concurrent imports never overwrite (M4).
+      const claimed = this.db.conn
+        .prepare(
+          `UPDATE colab_jobs SET status = 'imported', result_json = ?, imported_at = ?
+           WHERE job_id = ? AND workspace_id = ? AND step_id = ? AND attempt_id = ? AND status <> 'imported'`,
+        )
+        .run(JSON.stringify(sanitizedResult), now, parsed.jobId, expectedWorkspaceId, parsed.stepId, parsed.attemptId);
+      if (Number(claimed.changes) !== 1) {
+        duplicateRejected = true;
+        return;
+      }
 
       // 1. Record Colab hardware runtime minutes strictly in `colab_runtime` scope (NEVER counted as tokens)
       const runtimeEvent: MeterReadingInput = {
@@ -393,6 +402,10 @@ export class ColabIntegrationService {
         this.usage.recordReading(tokenEvent);
       }
     });
+
+    if (duplicateRejected) {
+      return { accepted: false, reason: `Duplicate import rejected: job ${parsed.jobId} was already imported.` };
+    }
 
     this.db.logActivity(
       expectedWorkspaceId,
