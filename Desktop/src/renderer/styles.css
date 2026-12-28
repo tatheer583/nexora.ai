@@ -737,6 +737,23 @@ tr:hover td { background: rgba(255, 255, 255, 0.025); }
 .sidebar-collapsed .brand-mark { display: none; }
 .sidebar-collapsed .nav-btn { justify-content: center; padding-inline: 0; }
 
+.workspace-caption {
+  border-top: 1px solid var(--border);
+  margin-top: auto;
+  padding: 14px 8px 0;
+  display: grid;
+  gap: 2px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.workspace-caption > * { text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+.workspace-caption strong { color: var(--text); font-size: 13px; }
+@media (max-height: 720px) {
+  .sidebar { padding-block: 9px; gap: 6px; }
+  .nav-btn { padding-block: 5px; }
+  .workspace-caption { padding-top: 8px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation-duration: .01ms !important; }
   .btn:active:not(:disabled) { transform: none; }

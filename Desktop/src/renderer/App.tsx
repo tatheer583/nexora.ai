@@ -402,16 +402,10 @@ export const App: React.FC = () => {
         </nav>
 
         {!sidebarCollapsed && (
-          <div style={{ marginTop: 'auto', paddingTop: 10, borderTop: '1px solid var(--border)', fontSize: 11.5 }} className="muted">
-            <div style={{ color: 'var(--text)' }}><strong>{workspace.companyName}</strong></div>
-            {workspace.companyIndustry && <div style={{ marginTop: 2 }}>{workspace.companyIndustry}</div>}
-            <div style={{ marginTop: 4, display: 'flex', gap: 5, flexWrap: 'wrap' }}>
-              <span className="pill" style={{ fontSize: 10, padding: '1px 6px' }}>{userModels.filter((m) => m.enabled).length} AI</span>
-              <span className={`pill ${colabEnv?.mcpConnected ? 'pill-ok' : ''}`} style={{ fontSize: 10, padding: '1px 6px' }}>
-                {colabEnv?.mcpConnected ? 'Colab MCP' : 'Colab JSON'}
-              </span>
-            </div>
-            <div className="mono" style={{ marginTop: 4 }}>{workspace.timezone} · v{appVersion}</div>
+          <div className="workspace-caption">
+            <strong title={workspace.companyName}>{workspace.companyName}</strong>
+            {workspace.companyIndustry && <span>{workspace.companyIndustry}</span>}
+            <span>{workspace.timezone} · v{appVersion}</span>
           </div>
         )}
       </aside>
