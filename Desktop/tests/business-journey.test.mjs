@@ -688,3 +688,23 @@ test('Chat title, attachments, history and run details apply the same secret red
   }
   assert.match(service.listMessages(ws.id,conv.id)[0].attachments[0].excerpt, /Synthetic text .*REDACTED/);
 });
+
+test('Offline chat guidance names Local Ollama only and never invites held cloud providers', async (t) => {
+  const db = new DesktopDatabase(':memory:');
+  t.after(() => db.close());
+  const ws = db.ensureDefaultWorkspace();
+  const service = new OrchestratorService(db, new BusinessService(db), new UsageService(db), new SecretStore(db, null));
+  const conv = service.createConversation(ws.id, { title: 'Offline Guidance' });
+  for (const prompt of ['hello', 'how to setup a model?', 'Draft a client scoping note']) {
+    const res = await service.sendChatInstruction({
+      workspaceId: ws.id,
+      conversationId: conv.id,
+      content: prompt,
+      connector: 'offline_fixture',
+    });
+    const text = res.assistantMessage.content;
+    assert.match(text, /Local Ollama/i);
+    assert.match(text, /HOLD/);
+    assert.doesNotMatch(text, /add Gemini, OpenAI, Claude/i);
+  }
+});

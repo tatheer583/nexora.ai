@@ -1166,30 +1166,30 @@ export class OrchestratorService {
         responseText = [
           `Hi! Nexora AI is running in **Offline Mode** for **${company}**.`,
           '',
-          `Connect an AI model in **Connections** for live chat, or open **Workflows** to run a guided step-by-step plan.`,
+          `Connect **Local Ollama** in **Connections** for local live chat (external cloud providers remain on HOLD in Community Preview), or open **Workflows** to run a guided step-by-step plan.`,
         ].join('\n');
       } else if (isSetupOrHelp) {
         responseText = [
           `Quick setup for **${company}**:`,
           '',
-          `1. **Connect an AI model** — Open **Connections** and add Gemini, OpenAI, Claude, Local Ollama, or T3 Code.`,
+          `1. **Connect Local Ollama** — Open **Connections** and add a local loopback Ollama profile (external cloud APIs and CLI bridges remain on HOLD in Community Preview).`,
           `2. **Pick a workflow** — Open **Workflows** to launch a ready-made template or add your own steps.`,
           `3. **Review before sending** — Every draft pauses in **Approvals** until you approve it.`,
         ].join('\n');
       } else {
         const shortPrompt = trimmed.length > 90 ? `${trimmed.slice(0, 87)}...` : trimmed;
         const lines = [
-          `**Offline Mode** — No live AI model is connected yet, so I will not guess or invent an answer.`,
+          `**Offline Mode** — No live local model is selected yet, so I will not guess or invent an answer.`,
           '',
           `**Prepared workflow for "${shortPrompt}":**`,
           `1. Assign to **${assignee}** with **${company}** context`,
-          `2. Run live AI generation once a model is connected`,
+          `2. Run local AI generation once a Local Ollama profile is connected and selected`,
           `3. Pause in **Approvals** for your review before any external action`,
         ];
         if (memDocs.length > 0) {
           lines.push('', `Matched company memory: ${memDocs.slice(0, 3).map((d) => d.title).join(', ')}`);
         }
-        lines.push('', `Open **Connections** to add Gemini, OpenAI, Claude, or Local Ollama and run this live.`);
+        lines.push('', `Open **Connections** to add a **Local Ollama** model (external cloud providers remain on HOLD in Community Preview).`);
         responseText = lines.join('\n');
       }
     }
@@ -1654,7 +1654,7 @@ export class OrchestratorService {
           `Owner / Role: ${emp?.name || st.employeeName || 'Workspace Owner'} · Company: ${ws.companyName}`,
           `Objective: ${run.instruction}`,
           upstreamText ? `Chained from ${st.dependsOn.length} upstream step(s).` : 'Initial workflow stage.',
-          'Note: Connect an AI model in Connections to execute live AI generation for this step.',
+          'Note: Select a configured Local Ollama profile in Connections for local live execution (external cloud providers remain on HOLD).',
         ].join('\n');
       }
 
