@@ -1,3 +1,4 @@
+import { WorkspaceIcon } from './components/WorkspaceIcon';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { isValidTimeZone, type UsageSummaryReport } from '../shared/accounting';
 import { getStrings } from '../shared/i18n';
@@ -354,19 +355,19 @@ export const App: React.FC = () => {
 
   const pendingApprovals = proposals.filter((p) => p.status === 'pending_approval').length;
 
-  const navItems: Array<{ key: NavKey; icon: string; badge?: number }> = [
-    { key: 'chat', icon: '💬' },
-    { key: 'workflow', icon: '🔀', badge: runs.length || undefined },
-    { key: 'approvals', icon: '✅', badge: pendingApprovals || undefined },
-    { key: 'employees', icon: '👥', badge: employees.filter((e) => e.active).length || undefined },
-    { key: 'usage', icon: '📊' },
-    { key: 'connections', icon: '🔌' },
-    { key: 'sales', icon: '🎯', badge: opportunities.filter((o) => o.kind === 'posted' && o.status === 'open').length || undefined },
-    { key: 'projects', icon: '📁', badge: projects.length || undefined },
-    { key: 'finance', icon: '💼' },
-    { key: 'knowledge', icon: '📚' },
-    { key: 'activity', icon: '🧾' },
-    { key: 'settings', icon: '⚙️' },
+  const navItems: Array<{ key: NavKey; badge?: number }> = [
+    { key: 'chat' },
+    { key: 'workflow' },
+    { key: 'approvals', badge: pendingApprovals || undefined },
+    { key: 'employees', badge: employees.filter((e) => e.active).length || undefined },
+    { key: 'usage' },
+    { key: 'connections' },
+    { key: 'sales', badge: opportunities.filter((o) => o.kind === 'posted' && o.status === 'open').length || undefined },
+    { key: 'projects', badge: projects.length || undefined },
+    { key: 'finance' },
+    { key: 'knowledge' },
+    { key: 'activity' },
+    { key: 'settings' },
   ];
 
   return (
@@ -377,8 +378,9 @@ export const App: React.FC = () => {
             <span className="brand-badge">N</span>
             {!sidebarCollapsed && <span>{strings.appTitle}</span>}
           </div>
-          <button className="btn btn-sm" style={{ padding: '2px 6px' }} onClick={() => setSidebarCollapsed((v) => !v)} title="Toggle sidebar">
-            {sidebarCollapsed ? '»' : '«'}
+          <button className="btn btn-sm panel-toggle" onClick={() => setSidebarCollapsed((v) => !v)}
+            title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-expanded={!sidebarCollapsed}>
+            <WorkspaceIcon name="panel" />
           </button>
         </div>
 
@@ -389,8 +391,10 @@ export const App: React.FC = () => {
               className={`nav-btn ${nav === item.key ? 'active' : ''}`}
               onClick={() => navigateTo(item.key)}
               title={strings.nav[item.key]}
+              aria-label={strings.nav[item.key]}
+              aria-current={nav === item.key ? 'page' : undefined}
             >
-              <span>{item.icon}</span>
+              <WorkspaceIcon name={item.key} />
               {!sidebarCollapsed && <span>{strings.nav[item.key]}</span>}
               {!sidebarCollapsed && item.badge != null && <span className="nav-count">{item.badge}</span>}
             </button>

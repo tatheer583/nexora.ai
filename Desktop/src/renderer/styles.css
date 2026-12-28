@@ -122,17 +122,15 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   overflow: hidden;
 }
 .brand-badge {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
   width: 28px;
   height: 28px;
   border-radius: 8px;
-  background: var(--accent);
-  color: var(--accent-ink);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 800;
-  font-size: 14px;
-  flex-shrink: 0;
+  background: #5951db;
+  color: white;
+  font: 800 16px/1 var(--font-sans);
 }
 .nav-list {
   display: flex;
@@ -160,9 +158,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   color: var(--text);
 }
 .nav-btn.active {
-  background: var(--surface-3);
-  color: var(--text);
-  border-color: var(--border-strong);
+  background: var(--tint-bg);
+  color: var(--tint);
+  border-color: transparent;
   font-weight: 600;
 }
 .nav-count {
@@ -731,6 +729,13 @@ tr:hover td { background: rgba(255, 255, 255, 0.025); }
 }
 .step-dot.active { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); font-weight: 700; }
 .step-dot.done { background: var(--surface-3); color: var(--ok); border-color: rgba(74, 222, 128, 0.5); }
+
+/* The rail stays usable on short laptop screens and when collapsed. */
+.sidebar svg, .setup-card svg, .chat-main svg { flex: none; }
+.sidebar .panel-toggle { display: grid; place-items: center; padding: 6px; }
+.sidebar-collapsed .brand-row { justify-content: center; padding-inline: 0; }
+.sidebar-collapsed .brand-mark { display: none; }
+.sidebar-collapsed .nav-btn { justify-content: center; padding-inline: 0; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation-duration: .01ms !important; }
