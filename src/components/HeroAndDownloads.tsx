@@ -44,23 +44,33 @@ const PREVIEW_TABS = [
 function primaryAction(device: VisitorPlatform, manifest: ReleasesManifest) {
   const win = manifest.desktop['windows-x64'];
   if (device === 'windows-x64' && win.available && win.downloadUrl && win.sha256) {
-    return { href: win.downloadUrl, Icon: Download, title: 'Download for Windows',
-      note: `Windows x64 · ${win.sizeLabel} · Unsigned installer` };
+    return {
+      href: win.downloadUrl, Icon: Download, title: 'Download for Windows',
+      note: `Windows x64 · ${win.sizeLabel} · Unsigned installer`,
+    };
   }
   if (device === 'mobile') {
-    return { href: '?mobile', Icon: Smartphone, title: 'Open phone tasks',
-      note: 'Tasks stay in this browser. No desktop sync.' };
+    return {
+      href: '?mobile', Icon: Smartphone, title: 'Open phone tasks',
+      note: 'Tasks stay in this browser. No desktop sync.',
+    };
   }
   if (device === 'linux' && manifest.desktop.linux.available) {
-    return { href: '#downloads', Icon: Download, title: 'Linux downloads',
-      note: 'Linux x64 · Debian or portable archive' };
+    return {
+      href: '#downloads', Icon: Download, title: 'Linux downloads',
+      note: 'Linux x64 · Debian or portable archive',
+    };
   }
   if (device === 'macos') {
-    return { href: '#cli', Icon: Terminal, title: 'Get the macOS CLI',
-      note: 'Terminal only on macOS · Requires Node.js 22.14+' };
+    return {
+      href: '#cli', Icon: Terminal, title: 'Get the macOS CLI',
+      note: 'Terminal only on macOS · Requires Node.js 22.14+',
+    };
   }
-  return { href: '#downloads', Icon: Download, title: 'See download options',
-    note: device === 'windows-arm64' ? 'Windows ARM64 has no native desktop build.' : 'Windows x64, Linux x64 and CLI' };
+  return {
+    href: '#downloads', Icon: Download, title: 'See download options',
+    note: device === 'windows-arm64' ? 'Windows ARM64 has no native desktop build.' : 'Windows x64, Linux x64 and CLI',
+  };
 }
 
 function ProductGallery() {
@@ -86,12 +96,22 @@ function ProductGallery() {
     <figure className="product-gallery">
       <div className="gallery-shell">
         <div className="gallery-bar">
-          <div className="gallery-label"><span className="wordmark-tile" aria-hidden="true">N</span> Desktop</div>
+          <div className="gallery-label">
+            <span className="window-dots" aria-hidden="true"><i /><i /><i /></span>
+            <span>nexora-desktop</span>
+          </div>
           <div role="tablist" aria-label="Desktop screenshots" className="gallery-tabs" onKeyDown={navigateTabs}>
             {PREVIEW_TABS.map((item, i) => (
-              <button key={item.id} role="tab" type="button" id={'shot-' + item.id}
-                aria-controls="screenshot-panel" tabIndex={index === i ? 0 : -1}
-                aria-selected={index === i} onClick={() => setIndex(i)}>
+              <button
+                key={item.id}
+                role="tab"
+                type="button"
+                id={'shot-' + item.id}
+                aria-controls="screenshot-panel"
+                tabIndex={index === i ? 0 : -1}
+                aria-selected={index === i}
+                onClick={() => setIndex(i)}
+              >
                 {item.label}
               </button>
             ))}
@@ -99,18 +119,27 @@ function ProductGallery() {
           <span className="gallery-number" aria-hidden="true">0{index + 1} / 0{PREVIEW_TABS.length}</span>
         </div>
         <div role="tabpanel" id="screenshot-panel" aria-labelledby={'shot-' + shot.id}>
-          <button type="button" className="gallery-open" ref={opener} aria-haspopup="dialog"
-            onClick={() => dialog.current?.showModal()} aria-label={`Enlarge ${shot.label} screenshot. ${shot.alt}`}>
+          <button
+            type="button"
+            className="gallery-open"
+            ref={opener}
+            aria-haspopup="dialog"
+            onClick={() => dialog.current?.showModal()}
+            aria-label={`Enlarge ${shot.label} screenshot. ${shot.alt}`}
+          >
             <img src={src} alt={shot.alt} width={1280} height={800} fetchPriority="high" />
-            <span className="gallery-expand"><Maximize2 size={15} /> Enlarge</span>
+            <span className="gallery-expand"><Maximize2 size={14} /> Enlarge</span>
           </button>
         </div>
       </div>
       <figcaption>
         <span>{shot.caption}</span>
-        <span className="gallery-version">Reference image · Preview 8</span>
+        <span className="gallery-version">Reference capture · Preview 8</span>
       </figcaption>
-      <dialog ref={dialog} className="gallery-viewer" aria-labelledby="viewer-title"
+      <dialog
+        ref={dialog}
+        className="gallery-viewer"
+        aria-labelledby="viewer-title"
         onClose={() => {
           setZoomed(false);
           viewport.current?.scrollTo(0, 0);
@@ -122,18 +151,25 @@ function ProductGallery() {
           if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
           event.preventDefault();
           move(event.key === 'ArrowRight' ? 1 : -1);
-        }}>
+        }}
+      >
         <div className="viewer-header">
-          <div id="viewer-title" aria-live="polite"><strong>{shot.label}</strong> <span>{index + 1} of {PREVIEW_TABS.length}</span></div>
-          <button type="button" onClick={() => move(-1)} aria-label="Previous screenshot"><ArrowLeft size={19} /></button>
-          <button type="button" onClick={() => move(1)} aria-label="Next screenshot"><ArrowRight size={19} /></button>
+          <div id="viewer-title" aria-live="polite"><strong>{shot.label}</strong> <span>{index + 1} / {PREVIEW_TABS.length}</span></div>
+          <button type="button" onClick={() => move(-1)} aria-label="Previous screenshot"><ArrowLeft size={18} /></button>
+          <button type="button" onClick={() => move(1)} aria-label="Next screenshot"><ArrowRight size={18} /></button>
           <button type="button" onClick={toggleZoom} aria-label={zoomed ? 'Fit to window' : 'Zoom in'}>
-            {zoomed ? <Minus size={19} /> : <Plus size={19} />}
+            {zoomed ? <Minus size={18} /> : <Plus size={18} />}
           </button>
-          <button type="button" onClick={() => dialog.current?.close()} aria-label="Close screenshot"><X size={20} /></button>
+          <button type="button" onClick={() => dialog.current?.close()} aria-label="Close screenshot"><X size={19} /></button>
         </div>
-        <div ref={viewport} className="viewer-image" data-zoomed={zoomed} tabIndex={0} role="region"
-          aria-label={zoomed ? "Zoomed screenshot. Use the arrow keys to pan." : "Screenshot"}>
+        <div
+          ref={viewport}
+          className="viewer-image"
+          data-zoomed={zoomed}
+          tabIndex={0}
+          role="region"
+          aria-label={zoomed ? 'Zoomed screenshot. Use the arrow keys to pan.' : 'Screenshot'}
+        >
           <img src={src} width={1280} height={800} alt={shot.alt} />
         </div>
         <p><strong>Preview 8 reference.</strong> {shot.caption}</p>
@@ -142,55 +178,39 @@ function ProductGallery() {
   );
 }
 
-// A quiet contour on each side frames the real screenshot without video or animation.
-function HeroContours() {
-  return (
-    <svg className="hero-contours" aria-hidden="true" viewBox="0 0 1500 650" preserveAspectRatio="none" fill="none">
-      <defs>
-        <g id="contour">
-          {Array.from({ length: 26 }, (_, i) => (
-            <path key={i} d={`M -15 ${42 + i * 11} C 200 ${62 + i * 4}, 155 ${380 + i * 9}, 545 ${462 + i * 4}`} />
-          ))}
-        </g>
-      </defs>
-      <use href="#contour" />
-      <use href="#contour" transform="translate(1500 0) scale(-1 1)" />
-    </svg>
-  );
-}
-
 export const HeroSection: React.FC<{ manifest: ReleasesManifest }> = ({ manifest }) => {
   const action = primaryAction(detectVisitorPlatform(), manifest);
   return (
     <section id="home" className="product-hero" aria-labelledby="home-heading">
-      <HeroContours />
+      <div className="hero-grid-bg" aria-hidden="true" />
       <div className="hero-content">
         <div className="release-kicker">
+          <span className="release-dot" aria-hidden="true" />
           <span>Community preview</span>
           <a href={manifest.releaseTagUrl} target="_blank" rel="noopener noreferrer">
-            v{manifest.latestVersion} <ArrowUpRight size={13} />
+            v{manifest.latestVersion} <ArrowUpRight size={12} />
           </a>
         </div>
-        <h1 id="home-heading">Your AI workforce.<br /><span>One workspace.</span></h1>
+        <h1 id="home-heading">Your AI workforce.<br /><span>One local workspace.</span></h1>
         <p className="hero-lead">
-          Turn a client brief into a plan, draft a proposal and review each step.
-          Start with offline templates or try local Ollama.
+          Turn a client brief into a structured workflow, review versioned drafts, and keep every record in local SQLite.
+          Run offline templates or optional local Ollama.
         </p>
         <div className="hero-actions">
-          <a className="hero-main" href={action.href}><action.Icon size={18} />{action.title}</a>
-          <a className="hero-demo" href="#demo"><CirclePlay size={18} />Try the simulation</a>
+          <a className="hero-main" href={action.href}><action.Icon size={17} />{action.title}</a>
+          <a className="hero-demo" href="#demo"><CirclePlay size={17} />Try the simulation</a>
         </div>
         <p className="hero-note">{action.note}</p>
         <div className="hero-meta">
           {action.href !== '#downloads' && <a href="#downloads">Other platforms</a>}
-          <a href="https://github.com/tatheer583/nexora.ai" target="_blank" rel="noopener noreferrer">View GitHub <ArrowUpRight size={13} /></a>
+          <a href="https://github.com/tatheer583/nexora.ai" target="_blank" rel="noopener noreferrer">View source on GitHub <ArrowUpRight size={13} /></a>
         </div>
       </div>
       <ProductGallery />
       <ul className="hero-facts">
-        <li><HardDrive size={16} />Local workspace</li>
-        <li><ShieldCheck size={16} />Manual approval</li>
-        <li><Check size={16} />Apache-2.0 community source</li>
+        <li><HardDrive size={15} />Local SQLite workspace</li>
+        <li><ShieldCheck size={15} />Manual owner approval</li>
+        <li><Check size={15} />Apache-2.0 community source</li>
       </ul>
     </section>
   );
@@ -212,21 +232,26 @@ export const DownloadsSection: React.FC<{ manifest: ReleasesManifest }> = ({ man
   const commandKey = 'cli-cmd-' + cliTab;
 
   const windowsCard = (
-    <article key="windows"
-      className={`min-w-0 rounded-2xl p-6 flex flex-col gap-4 ${
-        detected === 'windows-x64'
-          ? 'studio-card border-indigo-400/45'
-          : 'studio-card'
+    <article
+      key="windows"
+      className={`min-w-0 rounded-xl p-6 flex flex-col gap-4 studio-card ${
+        detected === 'windows-x64' ? 'border-white/30' : ''
       }`}
     >
       <div className="flex items-start justify-between gap-2">
         <div>
-          <h3 className="text-lg font-semibold text-white">Windows Desktop</h3>
-          <p className="text-xs text-zinc-400 mt-0.5">
-            v{manifest.latestVersion} · 64-bit Installer (.exe) · {win.sizeLabel}
+          <h3 className="text-[17px] font-semibold tracking-[-0.015em] text-white">Windows Desktop</h3>
+          <p className="text-xs text-zinc-400 mt-0.5 font-mono">
+            v{manifest.latestVersion} · x64 .exe · {win.sizeLabel}
           </p>
         </div>
-        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-indigo-500/15 text-indigo-200 border border-indigo-400/30 shrink-0">
+        <span
+          className={`px-2 py-0.5 rounded font-mono text-[10.5px] shrink-0 ${
+            detected === 'windows-x64'
+              ? 'bg-zinc-100 text-zinc-950 font-semibold'
+              : 'bg-white/[0.05] text-zinc-300 border border-white/[0.12]'
+          }`}
+        >
           {detected === 'windows-x64' ? 'Recommended' : 'Unsigned'}
         </span>
       </div>
@@ -234,7 +259,7 @@ export const DownloadsSection: React.FC<{ manifest: ReleasesManifest }> = ({ man
       {win.available && win.downloadUrl && win.sha256 && (
         <a
           href={win.downloadUrl}
-          className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl font-semibold text-sm bg-white text-black hover:bg-zinc-200 transition"
+          className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg font-semibold text-sm bg-zinc-100 text-zinc-950 hover:bg-white transition"
         >
           <Download className="w-4 h-4" />
           Download for Windows
@@ -242,9 +267,9 @@ export const DownloadsSection: React.FC<{ manifest: ReleasesManifest }> = ({ man
       )}
 
       {win.sha256 && (
-        <div className="p-3 rounded-xl bg-[#090a0f] border border-white/[0.08]">
+        <div className="p-3 rounded-lg bg-[#08080a] border border-white/[0.08]">
           <div className="flex items-center justify-between gap-2 mb-1">
-            <span className="text-[11px] font-medium text-emerald-400">SHA-256 Checksum</span>
+            <span className="text-[11px] font-mono text-emerald-400">SHA-256 Checksum</span>
             <button
               type="button"
               onClick={() => void copyValue('win-sha', win.sha256!)}
@@ -258,7 +283,7 @@ export const DownloadsSection: React.FC<{ manifest: ReleasesManifest }> = ({ man
         </div>
       )}
 
-      <div className="p-3.5 rounded-xl bg-amber-500/[0.07] border border-amber-500/25 text-xs text-zinc-300 leading-relaxed space-y-1">
+      <div className="p-3.5 rounded-lg bg-amber-500/[0.06] border border-amber-500/20 text-xs text-zinc-300 leading-relaxed space-y-1">
         <div className="font-semibold text-amber-300 flex items-center gap-1.5">
           <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
           <span>Heads-up: Unsigned preview</span>
@@ -275,7 +300,7 @@ export const DownloadsSection: React.FC<{ manifest: ReleasesManifest }> = ({ man
         </summary>
         <div className="mt-3 space-y-2.5 leading-relaxed">
           <p>{win.requirements}</p>
-          <div className="p-2.5 rounded-lg bg-[#090a0f] border border-white/[0.08] font-mono text-[11px] text-zinc-200 break-all">
+          <div className="p-2.5 rounded-lg bg-[#08080a] border border-white/[0.08] font-mono text-[11px] text-zinc-200 break-all">
             Get-FileHash .\{win.fileName} -Algorithm SHA256
           </div>
           <ol className="list-decimal list-inside space-y-1.5 text-zinc-400">
@@ -292,21 +317,26 @@ export const DownloadsSection: React.FC<{ manifest: ReleasesManifest }> = ({ man
   );
 
   const linuxCard = (
-    <article key="linux"
-      className={`min-w-0 rounded-2xl p-6 flex flex-col gap-4 ${
-        detected === 'linux'
-          ? 'studio-card border-indigo-400/45'
-          : 'studio-card'
+    <article
+      key="linux"
+      className={`min-w-0 rounded-xl p-6 flex flex-col gap-4 studio-card ${
+        detected === 'linux' ? 'border-white/30' : ''
       }`}
     >
       <div className="flex items-start justify-between gap-2">
         <div>
-          <h3 className="text-lg font-semibold text-white">Linux Desktop</h3>
-          <p className="text-xs text-zinc-400 mt-0.5">
-            v{manifest.latestVersion} · Debian / Ubuntu (.deb) · {linux.sizeLabel}
+          <h3 className="text-[17px] font-semibold tracking-[-0.015em] text-white">Linux Desktop</h3>
+          <p className="text-xs text-zinc-400 mt-0.5 font-mono">
+            v{manifest.latestVersion} · x64 .deb · {linux.sizeLabel}
           </p>
         </div>
-        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-white/[0.06] text-zinc-300 border border-white/[0.12] shrink-0">
+        <span
+          className={`px-2 py-0.5 rounded font-mono text-[10.5px] shrink-0 ${
+            detected === 'linux'
+              ? 'bg-zinc-100 text-zinc-950 font-semibold'
+              : 'bg-white/[0.05] text-zinc-300 border border-white/[0.12]'
+          }`}
+        >
           {detected === 'linux' ? 'Recommended' : '.deb & .tar.gz'}
         </span>
       </div>
@@ -314,7 +344,7 @@ export const DownloadsSection: React.FC<{ manifest: ReleasesManifest }> = ({ man
       {linux.available && linux.downloadUrl && linux.sha256 && (
         <a
           href={linux.downloadUrl}
-          className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl font-semibold text-sm bg-white text-black hover:bg-zinc-200 transition"
+          className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg font-semibold text-sm bg-zinc-100 text-zinc-950 hover:bg-white transition"
         >
           <Download className="w-4 h-4" />
           Download for Linux (.deb)
@@ -322,9 +352,9 @@ export const DownloadsSection: React.FC<{ manifest: ReleasesManifest }> = ({ man
       )}
 
       {linux.sha256 && (
-        <div className="p-3 rounded-xl bg-[#090a0f] border border-white/[0.08]">
+        <div className="p-3 rounded-lg bg-[#08080a] border border-white/[0.08]">
           <div className="flex items-center justify-between gap-2 mb-1">
-            <span className="text-[11px] font-medium text-emerald-400">SHA-256 (.deb)</span>
+            <span className="text-[11px] font-mono text-emerald-400">SHA-256 (.deb)</span>
             <button
               type="button"
               onClick={() => void copyValue('deb-sha', linux.sha256!)}
@@ -338,7 +368,7 @@ export const DownloadsSection: React.FC<{ manifest: ReleasesManifest }> = ({ man
         </div>
       )}
 
-      <p className="p-3.5 rounded-xl bg-white/[0.03] border border-white/[0.08] text-xs text-zinc-300 leading-relaxed">
+      <p className="p-3.5 rounded-lg bg-white/[0.025] border border-white/[0.08] text-xs text-zinc-300 leading-relaxed">
         Verified on hosted Ubuntu 22.04 (Xvfb + GNOME Keyring). Physical Linux desktops, Wayland, and KDE KWallet remain unverified. Keep Chromium sandbox and OS keyring enabled.
       </p>
 
@@ -349,12 +379,12 @@ export const DownloadsSection: React.FC<{ manifest: ReleasesManifest }> = ({ man
         </summary>
         <div className="mt-3 space-y-3 leading-relaxed">
           {linuxTar && (
-            <div className="p-3 rounded-xl bg-[#090a0f] border border-white/[0.08] space-y-2">
+            <div className="p-3 rounded-lg bg-[#08080a] border border-white/[0.08] space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-zinc-200 font-medium">{linuxTar.label} ({linuxTar.sizeLabel})</span>
                 <a
                   href={linuxTar.downloadUrl}
-                  className="inline-flex items-center gap-1 text-indigo-300 hover:text-indigo-200 font-medium"
+                  className="inline-flex items-center gap-1 text-zinc-100 underline underline-offset-2 hover:text-white font-medium"
                 >
                   <Download className="w-3.5 h-3.5" />
                   Download
@@ -373,7 +403,7 @@ export const DownloadsSection: React.FC<{ manifest: ReleasesManifest }> = ({ man
               <code className="block text-[11px] font-mono text-zinc-400 break-all">{linuxTar.sha256}</code>
             </div>
           )}
-          <div className="p-2.5 rounded-lg bg-[#090a0f] border border-white/[0.08] font-mono text-[11px] text-zinc-200 break-all space-y-1">
+          <div className="p-2.5 rounded-lg bg-[#08080a] border border-white/[0.08] font-mono text-[11px] text-zinc-200 break-all space-y-1">
             <div>sha256sum {linux.fileName}</div>
             <div>sudo apt install ./{linux.fileName}</div>
           </div>
@@ -384,18 +414,24 @@ export const DownloadsSection: React.FC<{ manifest: ReleasesManifest }> = ({ man
   );
 
   const cliCard = (
-    <article key="cli" id="cli" className="min-w-0 rounded-2xl p-6 studio-card flex flex-col gap-4">
+    <article
+      key="cli"
+      id="cli"
+      className={`min-w-0 rounded-xl p-6 studio-card flex flex-col gap-4 ${
+        detected === 'macos' ? 'border-white/30' : ''
+      }`}
+    >
       <div className="flex items-start justify-between gap-2">
         <div>
-          <h3 className="text-lg font-semibold text-white flex items-center gap-2">
-            <Terminal className="w-4 h-4 text-sky-400" />
+          <h3 className="text-[17px] font-semibold tracking-[-0.015em] text-white flex items-center gap-2">
+            <Terminal className="w-4 h-4 text-zinc-300" />
             Terminal CLI
           </h3>
-          <p className="text-xs text-zinc-400 mt-0.5">
-            v{cli.version} · Windows, Linux &amp; macOS · Node ≥ 22.14
+          <p className="text-xs text-zinc-400 mt-0.5 font-mono">
+            v{cli.version} · Win / Linux / macOS · Node ≥ 22.14
           </p>
         </div>
-        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-emerald-500/10 text-emerald-300 border border-emerald-500/25 shrink-0">
+        <span className="px-2 py-0.5 rounded font-mono text-[10.5px] bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 shrink-0">
           Lightweight
         </span>
       </div>
@@ -405,15 +441,15 @@ export const DownloadsSection: React.FC<{ manifest: ReleasesManifest }> = ({ man
           Install from the terminal
           <ChevronDown className="size-4 transition-transform group-open:rotate-180" />
         </summary>
-        <div className="rounded-xl bg-[#090a0f] border border-white/[0.08] overflow-hidden">
-          <div className="flex flex-wrap gap-1 items-center justify-between px-2.5 py-1.5 border-b border-white/[0.08] bg-[#12141c]">
+        <div className="rounded-lg bg-[#08080a] border border-white/[0.08] overflow-hidden">
+          <div className="flex flex-wrap gap-1 items-center justify-between px-2.5 py-1.5 border-b border-white/[0.08] bg-[#0f0f13]">
             <div className="flex items-center gap-1">
               <button
                 type="button"
                 onClick={() => setCliTab('windows')}
                 aria-pressed={cliTab === 'windows'}
-                className={`min-h-10 px-2 py-1 rounded-md text-xs font-medium cursor-pointer transition ${
-                  cliTab === 'windows' ? 'bg-indigo-500 text-white' : 'text-zinc-400 hover:text-white'
+                className={`min-h-10 px-2.5 py-1 rounded text-xs font-medium cursor-pointer transition ${
+                  cliTab === 'windows' ? 'bg-zinc-100 text-zinc-950 font-semibold' : 'text-zinc-400 hover:text-white'
                 }`}
               >
                 Windows
@@ -422,8 +458,8 @@ export const DownloadsSection: React.FC<{ manifest: ReleasesManifest }> = ({ man
                 type="button"
                 onClick={() => setCliTab('unix')}
                 aria-pressed={cliTab === 'unix'}
-                className={`min-h-10 px-2 py-1 rounded-md text-xs font-medium cursor-pointer transition ${
-                  cliTab === 'unix' ? 'bg-indigo-500 text-white' : 'text-zinc-400 hover:text-white'
+                className={`min-h-10 px-2.5 py-1 rounded text-xs font-medium cursor-pointer transition ${
+                  cliTab === 'unix' ? 'bg-zinc-100 text-zinc-950 font-semibold' : 'text-zinc-400 hover:text-white'
                 }`}
               >
                 macOS / Linux
@@ -432,20 +468,24 @@ export const DownloadsSection: React.FC<{ manifest: ReleasesManifest }> = ({ man
             <button
               type="button"
               onClick={() => void copyValue(commandKey, cliSnippet)}
-              className="inline-flex items-center gap-1 min-h-10 px-2 py-1 rounded-md text-xs text-zinc-300 hover:text-white hover:bg-white/[0.08] cursor-pointer"
+              className="inline-flex items-center gap-1 min-h-10 px-2 py-1 rounded text-xs text-zinc-300 hover:text-white hover:bg-white/[0.08] cursor-pointer"
             >
               {copiedKey === commandKey ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
               <span role="status">{copyLabel(commandKey)}</span>
             </button>
           </div>
-          <pre className="p-3 text-[11px] font-mono text-sky-200 whitespace-pre-wrap break-all leading-relaxed">
+          <pre className="p-3 text-[11px] font-mono text-zinc-100 whitespace-pre-wrap break-all leading-relaxed">
             <code>{cliSnippet}</code>
           </pre>
         </div>
         <p className="mt-3 leading-relaxed">
           This command downloads and runs a script.{' '}
-          <a className="text-indigo-300 underline underline-offset-2" target="_blank" rel="noopener noreferrer"
-            href={'https://github.com/tatheer583/nexora.ai/blob/main/public/install.' + (cliTab === 'windows' ? 'ps1' : 'sh')}>
+          <a
+            className="text-zinc-100 underline underline-offset-2 hover:text-white"
+            target="_blank"
+            rel="noopener noreferrer"
+            href={'https://github.com/tatheer583/nexora.ai/blob/main/public/install.' + (cliTab === 'windows' ? 'ps1' : 'sh')}
+          >
             Inspect the {cliTab === 'windows' ? 'PowerShell' : 'shell'} script
           </a>{' '}before running it, or choose an archive below.
         </p>
@@ -454,21 +494,21 @@ export const DownloadsSection: React.FC<{ manifest: ReleasesManifest }> = ({ man
       <div className="grid grid-cols-2 gap-2.5">
         <a
           href={cli.windowsZip.downloadUrl}
-          className="flex items-center justify-between gap-2 p-3 rounded-xl bg-[#0c0e13] border border-white/[0.08] hover:border-white/25 transition text-xs"
+          className="flex items-center justify-between gap-2 p-3 rounded-lg bg-[#08080a] border border-white/[0.08] hover:border-white/25 transition text-xs"
         >
           <div>
             <div className="text-white font-medium">Windows .zip</div>
-            <div className="text-[11px] text-zinc-500">{cli.windowsZip.sizeLabel}</div>
+            <div className="text-[11px] font-mono text-zinc-500">{cli.windowsZip.sizeLabel}</div>
           </div>
           <Download className="w-3.5 h-3.5 text-zinc-300 shrink-0" />
         </a>
         <a
           href={cli.unixTarball.downloadUrl}
-          className="flex items-center justify-between gap-2 p-3 rounded-xl bg-[#0c0e13] border border-white/[0.08] hover:border-white/25 transition text-xs"
+          className="flex items-center justify-between gap-2 p-3 rounded-lg bg-[#08080a] border border-white/[0.08] hover:border-white/25 transition text-xs"
         >
           <div>
             <div className="text-white font-medium">macOS / Linux .tar.gz</div>
-            <div className="text-[11px] text-zinc-500">{cli.unixTarball.sizeLabel}</div>
+            <div className="text-[11px] font-mono text-zinc-500">{cli.unixTarball.sizeLabel}</div>
           </div>
           <Download className="w-3.5 h-3.5 text-zinc-300 shrink-0" />
         </a>
@@ -484,7 +524,7 @@ export const DownloadsSection: React.FC<{ manifest: ReleasesManifest }> = ({ man
           <ChevronDown className="w-4 h-4 text-zinc-500 transition-transform group-open:rotate-180" />
         </summary>
         <div className="mt-3 space-y-3">
-          <div className="space-y-1.5 p-2.5 rounded-lg bg-[#090a0f] border border-white/[0.08] font-mono text-[11px]">
+          <div className="space-y-1.5 p-2.5 rounded-lg bg-[#08080a] border border-white/[0.08] font-mono text-[11px]">
             <div className="flex items-center justify-between">
               <span className="text-emerald-400">Windows .zip SHA-256</span>
               <button type="button" onClick={() => void copyValue('cli-zip', cli.windowsZip.sha256)} className="text-zinc-400 hover:text-white cursor-pointer">
@@ -503,14 +543,17 @@ export const DownloadsSection: React.FC<{ manifest: ReleasesManifest }> = ({ man
 
           <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
             {CLI_COMMANDS.map((item) => (
-              <div key={item.cmd} className="p-2 rounded-lg bg-[#090a0f] border border-white/[0.06]">
+              <div key={item.cmd} className="p-2 rounded-lg bg-[#08080a] border border-white/[0.06]">
                 <code className="text-[11px] font-mono text-zinc-100 block break-words">{item.cmd}</code>
                 <p className="text-[11px] text-zinc-400 mt-0.5">{item.summary}</p>
               </div>
             ))}
           </div>
-          <a href={`${import.meta.env.BASE_URL}community-manifest.json`} download="community-manifest.json"
-            className="inline-flex py-2 text-xs text-zinc-200 underline underline-offset-2 hover:text-white">
+          <a
+            href={`${import.meta.env.BASE_URL}community-manifest.json`}
+            download="community-manifest.json"
+            className="inline-flex py-2 text-xs text-zinc-200 underline underline-offset-2 hover:text-white"
+          >
             Download community-manifest.json for offline checks
           </a>
         </div>
@@ -527,9 +570,9 @@ export const DownloadsSection: React.FC<{ manifest: ReleasesManifest }> = ({ man
       <div className="max-w-6xl mx-auto px-4 sm:px-6">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-indigo-400">Download · v{manifest.latestVersion}</p>
-            <h2 className="text-2xl sm:text-4xl font-bold tracking-[-0.03em] mt-1 text-white">
-              Ready to try Nexora?
+            <p className="section-kicker">04 / Downloads · v{manifest.latestVersion}</p>
+            <h2 className="text-2xl sm:text-4xl font-semibold tracking-[-0.035em] mt-2 text-white">
+              Install Nexora on your machine
             </h2>
             <p className="text-zinc-400 mt-2 max-w-2xl text-sm sm:text-base">
               Pick your platform below. Every download includes a SHA-256 checksum to verify your file. Updates are manual — please back up your closed workspace before upgrading.
@@ -541,7 +584,7 @@ export const DownloadsSection: React.FC<{ manifest: ReleasesManifest }> = ({ man
               href={manifest.releaseTagUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg studio-surface text-zinc-200 hover:text-white hover:border-white/20 transition font-medium"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg studio-surface text-zinc-200 hover:text-white hover:border-white/25 transition font-medium"
             >
               <ExternalLink className="w-3.5 h-3.5 text-zinc-400" />
               Release {manifest.tag}
@@ -550,19 +593,19 @@ export const DownloadsSection: React.FC<{ manifest: ReleasesManifest }> = ({ man
               href={manifest.checksumsUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg studio-surface text-zinc-200 hover:text-white hover:border-white/20 transition font-mono"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg studio-surface text-zinc-200 hover:text-white hover:border-white/25 transition font-mono"
             >
               SHA256SUMS.txt
             </a>
           </div>
         </div>
 
-        {/* 3 Clean Platform Cards: Windows, Linux, CLI */}
+        {/* 3 Clean Monochrome Platform Cards */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-stretch">
           {orderedCards}
         </div>
 
-        {/* Calm, Plain-English Good-to-Know Strip (Licenses, FFmpeg Source & Honest Scope) */}
+        {/* Licenses, FFmpeg Source & Honest Scope */}
         <div className="mt-5 grid md:grid-cols-2 gap-4 text-xs">
           <div className="p-4 rounded-xl studio-surface space-y-1.5">
             <div className="font-semibold text-zinc-100">Open-Source License &amp; FFmpeg Source</div>

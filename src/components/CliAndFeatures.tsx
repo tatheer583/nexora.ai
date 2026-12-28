@@ -21,49 +21,48 @@ const PILLAR_ICONS: Record<ProductPillar['id'], React.ComponentType<{ className?
   devtools: Terminal,
 };
 
-const PILLAR_ICON_STYLES: Record<ProductPillar['id'], string> = {
-  workflows: 'bg-indigo-500/15 border-indigo-400/25 text-indigo-300',
-  agents: 'bg-sky-500/15 border-sky-400/25 text-sky-300',
-  approvals: 'bg-emerald-500/15 border-emerald-400/25 text-emerald-300',
-  local: 'bg-violet-500/15 border-violet-400/25 text-violet-300',
-  tokens: 'bg-cyan-500/15 border-cyan-400/25 text-cyan-300',
-  devtools: 'bg-amber-500/15 border-amber-400/25 text-amber-300',
-};
+const WORKFLOW_CHAIN = [
+  { role: 'Owner', detail: 'Sets goal & limits' },
+  { role: 'Manager', detail: 'Builds DAG plan' },
+  { role: 'Specialists', detail: 'Scoped roles draft' },
+  { role: 'Policy Guards', detail: 'Live tool checks' },
+  { role: 'Approval Gate', detail: 'Version-locked review', gate: true },
+] as const;
 
 const MiniVisual: React.FC<{ id: ProductPillar['id'] }> = ({ id }) => {
   if (id === 'workflows') {
     return (
-      <div className="mt-3 p-3 rounded-xl bg-[#090a0f] border border-white/[0.07] flex flex-wrap items-center gap-2 text-[11px]">
-        <span className="px-2.5 py-1 rounded-lg bg-white/[0.06] text-zinc-200 font-medium">1. Research</span>
-        <ArrowRight className="w-3.5 h-3.5 text-zinc-600" />
-        <span className="px-2.5 py-1 rounded-lg bg-white/[0.06] text-zinc-200 font-medium">2. Plan Scope</span>
-        <ArrowRight className="w-3.5 h-3.5 text-zinc-600" />
-        <span className="px-2.5 py-1 rounded-lg bg-white/[0.06] text-zinc-200 font-medium">3. QA Check</span>
-        <ArrowRight className="w-3.5 h-3.5 text-zinc-600" />
-        <span className="px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-400/30 text-amber-200 font-medium">
-          4. Your Approval
+      <div className="mt-3 p-3 rounded-lg bg-[#08080a] border border-white/[0.07] flex flex-wrap items-center gap-2 text-[11px] font-mono">
+        <span className="px-2 py-1 rounded bg-white/[0.05] text-zinc-200">01 Research</span>
+        <ArrowRight className="w-3 h-3 text-zinc-600" />
+        <span className="px-2 py-1 rounded bg-white/[0.05] text-zinc-200">02 Plan Scope</span>
+        <ArrowRight className="w-3 h-3 text-zinc-600" />
+        <span className="px-2 py-1 rounded bg-white/[0.05] text-zinc-200">03 QA Check</span>
+        <ArrowRight className="w-3 h-3 text-zinc-600" />
+        <span className="px-2 py-1 rounded bg-amber-500/12 border border-amber-400/25 text-amber-200">
+          04 Approval
         </span>
       </div>
     );
   }
   if (id === 'approvals') {
     return (
-      <div className="mt-3 p-3 rounded-xl bg-[#090a0f] border border-emerald-500/20 flex flex-wrap items-center justify-between gap-2 text-xs">
+      <div className="mt-3 p-3 rounded-lg bg-[#08080a] border border-white/[0.08] flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-          <span className="text-zinc-200 font-medium">Proposal v1 · Ready for review</span>
+          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+          <span className="text-zinc-200 font-mono text-[11.5px]">proposal@v1 · awaiting owner</span>
         </div>
-        <span className="px-2.5 py-1 rounded-md bg-emerald-500/15 text-emerald-300 text-[11px] font-medium">
-          0 sent automatically
+        <span className="px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/20 text-emerald-300 font-mono text-[10.5px]">
+          0 auto-sent
         </span>
       </div>
     );
   }
   if (id === 'agents') {
     return (
-      <div className="mt-3 flex flex-wrap gap-1.5 text-[11px]">
-        {['Manager', 'Researcher', 'Writer', 'QA', '+9 templates'].map((role) => (
-          <span key={role} className="px-2.5 py-1 rounded-full bg-white/[0.05] border border-white/[0.08] text-zinc-300">
+      <div className="mt-3 flex flex-wrap gap-1.5 text-[11px] font-mono">
+        {['Manager', 'Researcher', 'Writer', 'QA', '+9 inactive'].map((role) => (
+          <span key={role} className="px-2 py-0.5 rounded bg-white/[0.04] border border-white/[0.08] text-zinc-300">
             {role}
           </span>
         ))}
@@ -72,31 +71,31 @@ const MiniVisual: React.FC<{ id: ProductPillar['id'] }> = ({ id }) => {
   }
   if (id === 'local') {
     return (
-      <div className="mt-3 p-2.5 rounded-xl bg-[#090a0f] border border-white/[0.07] flex items-center justify-between text-[11px] text-zinc-400">
-        <span>Local SQLite + OS Keychain</span>
-        <span className="text-emerald-400 font-medium">On device</span>
+      <div className="mt-3 p-2.5 rounded-lg bg-[#08080a] border border-white/[0.07] flex items-center justify-between text-[11px] font-mono text-zinc-400">
+        <span>WAL SQLite + OS Keychain</span>
+        <span className="text-emerald-400">local</span>
       </div>
     );
   }
   if (id === 'tokens') {
     return (
-      <div className="mt-3 space-y-1.5 p-2.5 rounded-xl bg-[#090a0f] border border-white/[0.07]">
-        <div className="flex items-center justify-between text-[11px] text-zinc-400">
-          <span>Local runs · Budgets · Colab mins</span>
-          <span className="text-cyan-300 font-medium">Separated</span>
+      <div className="mt-3 space-y-1.5 p-2.5 rounded-lg bg-[#08080a] border border-white/[0.07]">
+        <div className="flex items-center justify-between text-[11px] font-mono text-zinc-400">
+          <span>Runs · Budgets · Colab mins</span>
+          <span className="text-zinc-200">isolated</span>
         </div>
-        <div className="h-1.5 rounded-full bg-white/[0.08] overflow-hidden flex gap-0.5">
-          <span className="w-1/2 bg-indigo-400 rounded-l-full" />
-          <span className="w-1/4 bg-cyan-400" />
+        <div className="h-1 rounded-full bg-white/[0.08] overflow-hidden flex gap-0.5">
+          <span className="w-1/2 bg-zinc-200 rounded-l-full" />
+          <span className="w-1/4 bg-zinc-500" />
           <span className="w-1/6 bg-emerald-400 rounded-r-full" />
         </div>
       </div>
     );
   }
   return (
-    <div className="mt-3 p-2.5 rounded-xl bg-[#090a0f] border border-white/[0.07] font-mono text-[11px] text-sky-200 flex items-center justify-between gap-2">
+    <div className="mt-3 p-2.5 rounded-lg bg-[#08080a] border border-white/[0.07] font-mono text-[11px] text-zinc-200 flex items-center justify-between gap-2">
       <span>$ nexora run --demo</span>
-      <span className="text-amber-300 font-sans text-[10px]">External APIs: HOLD</span>
+      <span className="text-amber-300 text-[10px]">external: HOLD</span>
     </div>
   );
 };
@@ -106,18 +105,51 @@ export const FeaturesSection: React.FC = () => {
 
   return (
     <section id="features" className="py-16 sm:py-20 max-w-6xl mx-auto px-4 sm:px-6 border-b border-white/[0.08]">
-      <div className="max-w-2xl mb-10">
-        <p className="text-xs font-semibold uppercase tracking-wider text-indigo-400">What Nexora does</p>
-        <h2 className="text-2xl sm:text-4xl font-bold tracking-[-0.03em] mt-1 text-white">
-          AI teamwork you can actually see and trust
-        </h2>
-        <p className="text-zinc-400 mt-2 text-sm sm:text-base">
-          Designed for everyday clarity — turn on only the helpers you want, review every draft before it goes out, and keep your files private.
-        </p>
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 mb-10">
+        <div className="max-w-2xl">
+          <p className="section-kicker">01 / Overview</p>
+          <h2 className="text-2xl sm:text-4xl font-semibold tracking-[-0.035em] mt-2 text-white">
+            Local control over every role and draft
+          </h2>
+          <p className="text-zinc-400 mt-2.5 text-sm sm:text-base leading-relaxed">
+            Built for transparent daily work — enable only the roles you want, inspect every output before sharing, and keep workspace records on your own machine.
+          </p>
+        </div>
       </div>
 
-      {/* Asymmetric Bento Grid (4+2, 2+4, 3+3) — Engaging Visual Rhythm */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-6 gap-4">
+      {/* Crisp Monochrome Architecture Strip */}
+      <div className="mb-6 rounded-xl studio-surface p-3.5 sm:p-4">
+        <div className="flex items-center justify-between gap-2 mb-3">
+          <span className="font-mono text-[11px] uppercase tracking-wider text-zinc-400">
+            Workspace execution chain
+          </span>
+          <span className="font-mono text-[11px] text-zinc-500">
+            Manual trigger · Zero auto-send
+          </span>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+          {WORKFLOW_CHAIN.map((node, i) => (
+            <div
+              key={node.role}
+              className={`px-3 py-2.5 rounded-lg border flex flex-col justify-between gap-1 ${
+                'gate' in node && node.gate
+                  ? 'bg-amber-500/[0.07] border-amber-400/30'
+                  : 'bg-[#08080a] border-white/[0.08]'
+              }`}
+            >
+              <div className="flex items-center justify-between text-[10.5px] font-mono text-zinc-500">
+                <span>0{i + 1}</span>
+                {'gate' in node && node.gate && <span className="text-amber-300">GATE</span>}
+              </div>
+              <div className="text-xs font-semibold text-zinc-100">{node.role}</div>
+              <div className="text-[11px] text-zinc-400">{node.detail}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Clean Monochrome Bento Grid */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-6 gap-3.5">
         {(['workflows', 'agents', 'local', 'approvals', 'tokens', 'devtools'] as const).map((pillarId) => {
           const pillar = PRODUCT_PILLARS.find((p) => p.id === pillarId)!;
           const Icon = PILLAR_ICONS[pillar.id];
@@ -133,27 +165,27 @@ export const FeaturesSection: React.FC = () => {
           const spanClass = spanMap[pillar.id];
           const badgeClass =
             pillar.badgeTone === 'ready'
-              ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/25'
+              ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20'
               : pillar.badgeTone === 'local'
-                ? 'bg-violet-500/10 text-violet-300 border-violet-500/25'
+                ? 'bg-white/[0.05] text-zinc-300 border-white/[0.12]'
                 : 'bg-amber-500/10 text-amber-300 border-amber-500/25';
 
           return (
             <article
               key={pillar.id}
-              className={`min-w-0 ${spanClass} p-5 sm:p-6 rounded-2xl studio-card studio-card-interactive flex flex-col justify-between gap-4`}
+              className={`min-w-0 ${spanClass} p-5 rounded-xl studio-card studio-card-interactive flex flex-col justify-between gap-4`}
             >
               <div>
                 <div className="flex items-center justify-between gap-2 mb-3">
-                  <span className={`p-2 rounded-xl border ${PILLAR_ICON_STYLES[pillar.id]}`}>
+                  <span className="p-2 rounded-lg bg-white/[0.04] border border-white/[0.1] text-zinc-200">
                     <Icon className="w-4 h-4" />
                   </span>
-                  <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${badgeClass}`}>
+                  <span className={`px-2 py-0.5 rounded font-mono text-[10.5px] border ${badgeClass}`}>
                     {pillar.badge}
                   </span>
                 </div>
-                <h3 className="text-lg font-semibold text-white">{pillar.title}</h3>
-                <p className="text-sm text-zinc-300 mt-1 leading-relaxed">{pillar.summary}</p>
+                <h3 className="text-[16.5px] font-semibold tracking-[-0.015em] text-white">{pillar.title}</h3>
+                <p className="text-sm text-zinc-400 mt-1 leading-relaxed">{pillar.summary}</p>
                 <MiniVisual id={pillar.id} />
               </div>
 
@@ -170,7 +202,7 @@ export const FeaturesSection: React.FC = () => {
                     <ChevronDown className={`w-3.5 h-3.5 text-zinc-500 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
                   </button>
                   {pillar.actionHref && pillar.actionLabel && (
-                    <a href={pillar.actionHref} className="text-xs font-medium text-indigo-300 hover:text-indigo-200">
+                    <a href={pillar.actionHref} className="text-xs font-medium text-zinc-200 hover:text-white underline underline-offset-4 decoration-white/25 hover:decoration-white">
                       {pillar.actionLabel} →
                     </a>
                   )}
@@ -193,9 +225,9 @@ export const FeaturesSection: React.FC = () => {
       </div>
 
       {/* Expandable Full 17-Item Feature & Honest Preview Status Matrix */}
-      <details className="mt-5 rounded-xl studio-surface p-4 group">
+      <details className="mt-4 rounded-xl studio-surface p-4 group">
         <summary className="flex items-center justify-between gap-3 cursor-pointer text-xs sm:text-sm font-medium text-zinc-200 hover:text-white select-none">
-          <span>See all {PRODUCT_FEATURES.length} features &amp; honest preview status</span>
+          <span>See all {PRODUCT_FEATURES.length} modules &amp; honest preview status</span>
           <ChevronDown className="w-4 h-4 text-zinc-500 transition-transform group-open:rotate-180 shrink-0" />
         </summary>
         <div className="mt-4 pt-4 border-t border-white/[0.08] grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -203,16 +235,16 @@ export const FeaturesSection: React.FC = () => {
             const isReady = feat.status === 'Implemented';
             const isHeld = feat.status === 'On HOLD (Community Source)';
             return (
-              <div key={feat.title} className="p-3.5 rounded-xl bg-[#090a0f] border border-white/[0.07] space-y-1.5">
+              <div key={feat.title} className="p-3.5 rounded-lg bg-[#08080a] border border-white/[0.07] space-y-1.5">
                 <div className="flex items-start justify-between gap-2">
                   <div className="text-xs font-semibold text-zinc-100">{feat.title}</div>
                   <span
                     className={`px-1.5 py-0.5 rounded text-[10px] font-mono shrink-0 border ${
                       isReady
-                        ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/25'
+                        ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20'
                         : isHeld
                           ? 'bg-amber-500/10 text-amber-300 border-amber-500/25'
-                          : 'bg-white/[0.05] text-zinc-300 border-white/[0.12]'
+                          : 'bg-white/[0.04] text-zinc-300 border-white/[0.12]'
                     }`}
                   >
                     {feat.status}
