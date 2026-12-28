@@ -28,35 +28,59 @@ export const EmployeesView: React.FC<{
   const [newRoleLabel, setNewRoleLabel] = useState('Specialist');
   const [newResp, setNewResp] = useState('');
   const [msg, setMsg] = useState('');
+  const [errMsg, setErrMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [confirmRevokeId, setConfirmRevokeId] = useState<string | null>(null);
 
   const active = employees.find((e) => e.id === selectedId) || employees[0] || null;
+  const activeCount = employees.filter((e) => e.active && !e.revoked).length;
+
+  const runEmployeeAction = async (fn: () => Promise<void>, okMessage: string, failMessage: string) => {
+    if (busy) return;
+    setBusy(true);
+    setMsg('');
+    setErrMsg('');
+    try {
+      await fn();
+      setMsg(okMessage);
+    } catch (err) {
+      setErrMsg(String((err as Error)?.message || failMessage));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const toggleTool = async (emp: EmployeeProfile, tool: string) => {
     const nextTools = emp.allowedTools.includes(tool)
       ? emp.allowedTools.filter((t) => t !== tool)
       : [...emp.allowedTools, tool];
-    await onUpdate(emp.id, { allowedTools: nextTools }, `Updated tools (${tool})`);
-    setMsg(`Updated ${emp.name} (v${emp.version + 1}).`);
+    await runEmployeeAction(
+      () => onUpdate(emp.id, { allowedTools: nextTools }, `Updated tools (${tool})`),
+      `Updated ${emp.name} (v${emp.version + 1}).`,
+      `Could not update tools for ${emp.name}.`,
+    );
   };
 
   return (
     <div>
       <div className="card-header">
         <div>
-          <h2 className="card-title">AI Employee Studio ({employees.length} profiles)</h2>
+          <h2 className="card-title">AI Employee Studio ({activeCount} active / {employees.length} profiles)</h2>
           <p className="muted" style={{ margin: '2px 0 0' }}>
             New employees start inactive with minimal permissions. A custom role label never grants permissions beyond explicit system role and checked tools.
           </p>
         </div>
       </div>
 
-      {msg && <div className="banner banner-ok">{msg}</div>}
+      {errMsg && <div role="alert" className="banner banner-danger">{errMsg}</div>}
+      {msg && <div role="status" className="banner banner-ok">{msg}</div>}
 
       <div className="grid-2">
         <div className="card">
           <h3 className="card-title" style={{ marginBottom: 8 }}>Create Employee from Plain Language</h3>
           <div style={{ display: 'flex', gap: 8 }}>
             <input
+              aria-label="Plain-language employee brief"
               className="input"
               placeholder='e.g. Create an employee called "UAE Booking Scout" to verify Dubai restaurant RFPs'
               value={plainText}
@@ -64,12 +88,17 @@ export const EmployeesView: React.FC<{
             />
             <button
               className="btn btn-primary"
-              disabled={!plainText.trim()}
-              onClick={async () => {
-                await onCreateFromText(plainText.trim());
-                setPlainText('');
-                setMsg('Created inactive employee profile from plain-language brief. Review permissions before activating.');
-              }}
+              disabled={busy || !plainText.trim()}
+              onClick={() =>
+                void runEmployeeAction(
+                  async () => {
+                    await onCreateFromText(plainText.trim());
+                    setPlainText('');
+                  },
+                  'Created inactive employee profile from plain-language brief. Review permissions before activating.',
+                  'Could not create employee from brief.',
+                )
+              }
             >
               Create
             </button>
@@ -78,27 +107,32 @@ export const EmployeesView: React.FC<{
 
         <div className="card">
           <h3 className="card-title" style={{ marginBottom: 8 }}>Quick Form Create (Starts Inactive)</h3>
-          <div style={{ display: 'flex', gap: 6 }}>
-            <input className="input" placeholder="Name" value={newName} onChange={(e) => setNewName(e.target.value)} />
-            <input className="input" placeholder="Display Role Label" value={newRoleLabel} onChange={(e) => setNewRoleLabel(e.target.value)} />
-            <input className="input" placeholder="Responsibilities" value={newResp} onChange={(e) => setNewResp(e.target.value)} />
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <input aria-label="Employee name" className="input" style={{ flex: '1 1 120px' }} placeholder="Name" value={newName} onChange={(e) => setNewName(e.target.value)} />
+            <input aria-label="Display role label" className="input" style={{ flex: '1 1 120px' }} placeholder="Display Role Label" value={newRoleLabel} onChange={(e) => setNewRoleLabel(e.target.value)} />
+            <input aria-label="Employee responsibilities" className="input" style={{ flex: '1 1 150px' }} placeholder="Responsibilities" value={newResp} onChange={(e) => setNewResp(e.target.value)} />
             <button
               className="btn btn-primary"
-              disabled={!newName.trim()}
-              onClick={async () => {
-                await onCreate({
-                  name: newName,
-                  roleLabel: newRoleLabel,
-                  systemRole: 'member',
-                  responsibilities: newResp || 'Scoped assistant',
-                  instructions: 'Wait for owner approval before external actions.',
-                  allowedTools: ['research.verify_evidence'],
-                  active: false,
-                });
-                setNewName('');
-                setNewResp('');
-                setMsg('Created new employee (inactive, minimal permissions).');
-              }}
+              disabled={busy || !newName.trim()}
+              onClick={() =>
+                void runEmployeeAction(
+                  async () => {
+                    await onCreate({
+                      name: newName.trim(),
+                      roleLabel: newRoleLabel.trim() || 'Specialist',
+                      systemRole: 'member',
+                      responsibilities: newResp.trim() || 'Scoped assistant',
+                      instructions: 'Wait for owner approval before external actions.',
+                      allowedTools: ['research.verify_evidence'],
+                      active: false,
+                    });
+                    setNewName('');
+                    setNewResp('');
+                  },
+                  'Created new employee (inactive, minimal permissions).',
+                  'Could not create employee profile.',
+                )
+              }
             >
               Add
             </button>
@@ -118,10 +152,32 @@ export const EmployeesView: React.FC<{
                 {employees.map((e) => (
                   <tr
                     key={e.id}
-                    onClick={() => setSelectedId(e.id)}
-                    style={{ cursor: 'pointer', background: e.id === active?.id ? 'var(--surface-2)' : 'transparent' }}
+                    style={{ background: e.id === active?.id ? 'var(--surface-2)' : 'transparent' }}
                   >
-                    <td><strong>{e.name}</strong><div className="muted">{e.roleLabel} · v{e.version}</div></td>
+                    <td>
+                      <button
+                        type="button"
+                        aria-pressed={e.id === active?.id}
+                        onClick={() => {
+                          setSelectedId(e.id);
+                          setConfirmRevokeId(null);
+                        }}
+                        style={{
+                          background: 'none',
+                          border: 0,
+                          padding: 0,
+                          margin: 0,
+                          color: 'inherit',
+                          font: 'inherit',
+                          textAlign: 'left',
+                          cursor: 'pointer',
+                          width: '100%',
+                        }}
+                      >
+                        <strong>{e.name}</strong>
+                        <div className="muted">{e.roleLabel} · v{e.version}</div>
+                      </button>
+                    </td>
                     <td className="mono">{e.systemRole}</td>
                     <td className="mono">{e.allowedTools.length}</td>
                     <td>
@@ -146,18 +202,76 @@ export const EmployeesView: React.FC<{
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 <button
                   className="btn btn-primary btn-sm"
-                  disabled={active.revoked}
-                  onClick={() => void onUpdate(active.id, { active: !active.active }, active.active ? 'Paused by owner' : 'Activated by owner')}
+                  disabled={busy || active.revoked}
+                  onClick={() =>
+                    void runEmployeeAction(
+                      () => onUpdate(active.id, { active: !active.active }, active.active ? 'Paused by owner' : 'Activated by owner'),
+                      active.active ? `Paused ${active.name}.` : `Activated ${active.name}.`,
+                      `Could not change status for ${active.name}.`,
+                    )
+                  }
                 >
                   {active.active ? 'Pause' : 'Activate'}
                 </button>
-                <button className="btn btn-sm" onClick={() => void onDuplicate(active.id)}>Duplicate</button>
+                <button
+                  className="btn btn-sm"
+                  disabled={busy}
+                  onClick={() =>
+                    void runEmployeeAction(
+                      () => onDuplicate(active.id),
+                      `Duplicated ${active.name} as an inactive copy.`,
+                      `Could not duplicate ${active.name}.`,
+                    )
+                  }
+                >
+                  Duplicate
+                </button>
                 {active.version > 1 && (
-                  <button className="btn btn-sm" onClick={() => void onRollback(active.id, active.version - 1)}>
+                  <button
+                    className="btn btn-sm"
+                    disabled={busy}
+                    onClick={() =>
+                      void runEmployeeAction(
+                        () => onRollback(active.id, active.version - 1),
+                        `Rolled back ${active.name} to v${active.version - 1}.`,
+                        `Could not roll back ${active.name}.`,
+                      )
+                    }
+                  >
                     Rollback to v{active.version - 1}
                   </button>
                 )}
-                <button className="btn btn-danger btn-sm" onClick={() => void onRevoke(active.id)}>Revoke Now</button>
+                {confirmRevokeId === active.id ? (
+                  <>
+                    <button
+                      className="btn btn-danger btn-sm"
+                      disabled={busy}
+                      onClick={() =>
+                        void runEmployeeAction(
+                          async () => {
+                            await onRevoke(active.id);
+                            setConfirmRevokeId(null);
+                          },
+                          `Revoked ${active.name} immediately.`,
+                          `Could not revoke ${active.name}.`,
+                        )
+                      }
+                    >
+                      Confirm Revoke
+                    </button>
+                    <button className="btn btn-sm" disabled={busy} onClick={() => setConfirmRevokeId(null)}>
+                      Cancel
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    className="btn btn-danger btn-sm"
+                    disabled={busy || active.revoked}
+                    onClick={() => setConfirmRevokeId(active.id)}
+                  >
+                    Revoke Now
+                  </button>
+                )}
               </div>
             </div>
 
@@ -172,6 +286,9 @@ export const EmployeesView: React.FC<{
                   return (
                     <button
                       key={tool}
+                      type="button"
+                      aria-pressed={has}
+                      disabled={busy || active.revoked}
                       className={`btn btn-sm ${has ? 'btn-primary' : ''}`}
                       onClick={() => void toggleTool(active, tool)}
                     >
