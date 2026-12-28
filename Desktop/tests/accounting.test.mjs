@@ -183,3 +183,28 @@ test('Transactional concurrent budget reservations & strict cost mode blocking u
   assert.equal(r3.allowed, true);
   db.close();
 });
+
+test('Budget reservations reject negative amounts, enforce cumulative employee caps, and guard released rows', (t) => {
+  const db = new DesktopDatabase(':memory:');
+  t.after(() => db.close());
+  const ws = db.ensureDefaultWorkspace();
+  db.updateWorkspace(ws.id, { monthlyBudgetUsd: 100, dailyTokenBudget: 100000, strictCostMode: true });
+  const usage = new UsageService(db);
+
+  assert.equal(usage.reserveBudget({ workspaceId: ws.id, estimatedTokens: -500, estimatedUsd: 1 }).allowed, false);
+  assert.equal(usage.reserveBudget({ workspaceId: ws.id, estimatedTokens: 100, estimatedUsd: -1 }).allowed, false);
+  assert.equal(usage.reserveBudget({ workspaceId: ws.id, estimatedTokens: 100, estimatedUsd: Number.NaN }).allowed, false);
+
+  const e1 = usage.reserveBudget({ workspaceId: ws.id, employeeId: 'emp_a', estimatedTokens: 1000, estimatedUsd: 6, employeeMaxUsd: 10 });
+  const e2 = usage.reserveBudget({ workspaceId: ws.id, employeeId: 'emp_a', estimatedTokens: 1000, estimatedUsd: 5, employeeMaxUsd: 10 });
+  assert.equal(e1.allowed, true);
+  assert.equal(e2.allowed, false);
+
+  // Release e1 -> cannot be resurrected via reconcileBudget, freeing employee budget
+  usage.releaseBudget(e1.reservationId);
+  usage.reconcileBudget(e1.reservationId, 9999, 99);
+  const e3 = usage.reserveBudget({ workspaceId: ws.id, employeeId: 'emp_a', estimatedTokens: 1000, estimatedUsd: 9, employeeMaxUsd: 10 });
+  assert.equal(e3.allowed, true);
+  assert.throws(() => usage.reconcileBudget(e3.reservationId, -1, 1), /tokens/i);
+  assert.throws(() => usage.reconcileBudget(e3.reservationId, 10, -0.5), /USD/i);
+});

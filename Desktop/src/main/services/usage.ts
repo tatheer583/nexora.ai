@@ -334,6 +334,15 @@ export class UsageService {
     estimatedUsd: number | null;
     employeeMaxUsd?: number | null;
   }): { allowed: boolean; reservationId?: string; reason: string } {
+    if (!Number.isSafeInteger(input.estimatedTokens) || input.estimatedTokens < 0) {
+      return { allowed: false, reason: 'Estimated tokens must be a non-negative whole number.' };
+    }
+    if (input.estimatedUsd !== null && (!Number.isFinite(input.estimatedUsd) || input.estimatedUsd < 0)) {
+      return { allowed: false, reason: 'Estimated USD must be null or a non-negative finite amount.' };
+    }
+    if (input.employeeMaxUsd != null && (!Number.isFinite(input.employeeMaxUsd) || input.employeeMaxUsd < 0)) {
+      return { allowed: false, reason: 'Per-employee spend limit must be a non-negative amount.' };
+    }
     return this.db.transaction(() => {
       const ws = this.db.getWorkspace(input.workspaceId);
       if (!ws) return { allowed: false, reason: 'Workspace not found.' };
@@ -377,11 +386,20 @@ export class UsageService {
         };
       }
 
-      if (input.employeeId && input.employeeMaxUsd != null && reqUsd > input.employeeMaxUsd + 1e-9) {
-        return {
-          allowed: false,
-          reason: `Per-employee spend limit exceeded ($${reqUsd.toFixed(4)} > $${input.employeeMaxUsd.toFixed(2)}).`,
-        };
+      if (input.employeeId && input.employeeMaxUsd != null) {
+        const empUsedMonth = this.db.conn
+          .prepare(
+            `SELECT COALESCE(SUM(CASE WHEN status='reconciled' THEN actual_usd ELSE reserved_usd END), 0) AS usd
+             FROM budget_reservations WHERE workspace_id = ? AND employee_id = ? AND created_at LIKE ? AND status IN ('reserved','reconciled')`,
+          )
+          .get(input.workspaceId, input.employeeId, `${monthPrefix}%`);
+        const empCurrentUsd = Number(empUsedMonth?.usd ?? 0);
+        if (empCurrentUsd + reqUsd > input.employeeMaxUsd + 1e-9) {
+          return {
+            allowed: false,
+            reason: `Per-employee spend limit exceeded ($${(empCurrentUsd + reqUsd).toFixed(4)} > $${input.employeeMaxUsd.toFixed(2)}).`,
+          };
+        }
       }
 
       const reservationId = `bres_${randomUUID().slice(0, 12)}`;
@@ -406,16 +424,22 @@ export class UsageService {
   }
 
   public reconcileBudget(reservationId: string, actualTokens: number, actualUsd: number): void {
+    if (!Number.isSafeInteger(actualTokens) || actualTokens < 0) {
+      throw new Error('Actual tokens must be a non-negative whole number.');
+    }
+    if (!Number.isFinite(actualUsd) || actualUsd < 0) {
+      throw new Error('Actual USD must be a non-negative finite amount.');
+    }
     this.db.conn
       .prepare(
-        "UPDATE budget_reservations SET actual_tokens = ?, actual_usd = ?, status = 'reconciled', reconciled_at = ? WHERE id = ?",
+        "UPDATE budget_reservations SET actual_tokens = ?, actual_usd = ?, status = 'reconciled', reconciled_at = ? WHERE id = ? AND status = 'reserved'",
       )
       .run(actualTokens, actualUsd, new Date().toISOString(), reservationId);
   }
 
   public releaseBudget(reservationId: string): void {
     this.db.conn
-      .prepare("UPDATE budget_reservations SET status = 'released', reconciled_at = ? WHERE id = ?")
+      .prepare("UPDATE budget_reservations SET status = 'released', reconciled_at = ? WHERE id = ? AND status = 'reserved'")
       .run(new Date().toISOString(), reservationId);
   }
 
