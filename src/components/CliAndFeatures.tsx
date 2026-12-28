@@ -162,6 +162,7 @@ export const FeaturesSection: React.FC = () => {
                   <button
                     type="button"
                     aria-expanded={isOpen}
+                    aria-controls={`pillar-details-${pillar.id}`}
                     onClick={() => setExpandedId(isOpen ? null : pillar.id)}
                     className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-300 hover:text-white transition cursor-pointer"
                   >
@@ -176,7 +177,7 @@ export const FeaturesSection: React.FC = () => {
                 </div>
 
                 {isOpen && (
-                  <div className="mt-3 space-y-2 text-xs text-zinc-400 leading-relaxed">
+                  <div id={`pillar-details-${pillar.id}`} className="mt-3 space-y-2 text-xs text-zinc-400 leading-relaxed">
                     {pillar.details.map((line, i) => (
                       <p key={i}>{line}</p>
                     ))}

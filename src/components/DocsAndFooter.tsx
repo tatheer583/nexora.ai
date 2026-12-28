@@ -124,11 +124,13 @@ export const ResourcesHubSection: React.FC<{ manifest: ReleasesManifest }> = ({ 
         <div className="max-w-3xl space-y-2.5">
           {FAQ_ITEMS.map((item, idx) => {
             const isOpen = openFaq === idx;
+            const panelId = `faq-panel-${idx}`;
             return (
               <div key={item.q} className="rounded-xl studio-card overflow-hidden">
                 <button
                   type="button"
                   aria-expanded={isOpen}
+                  aria-controls={panelId}
                   onClick={() => setOpenFaq(isOpen ? null : idx)}
                   className="w-full flex items-center justify-between gap-4 p-4 text-left cursor-pointer hover:bg-white/[0.02]"
                 >
@@ -136,7 +138,7 @@ export const ResourcesHubSection: React.FC<{ manifest: ReleasesManifest }> = ({ 
                   <ChevronDown className={`w-4 h-4 text-zinc-400 transition-transform shrink-0 ${isOpen ? 'rotate-180' : ''}`} />
                 </button>
                 {isOpen && (
-                  <div className="px-4 pb-4 text-sm text-zinc-300 leading-relaxed border-t border-white/[0.06] pt-3">
+                  <div id={panelId} className="px-4 pb-4 text-sm text-zinc-300 leading-relaxed border-t border-white/[0.06] pt-3">
                     {item.a}
                   </div>
                 )}
@@ -162,14 +164,21 @@ export const ResourcesHubSection: React.FC<{ manifest: ReleasesManifest }> = ({ 
               />
             </div>
 
+            {query.trim() && (
+              <p role="status" className="text-[11px] text-zinc-400 px-1">
+                {filteredDocs.length} matching {filteredDocs.length === 1 ? 'guide' : 'guides'}
+              </p>
+            )}
+
             <div className="space-y-1 max-h-[360px] overflow-y-auto pr-1">
               {filteredDocs.map((topic) => (
                 <button
                   key={topic.id}
                   type="button"
+                  aria-current={activeDoc?.id === topic.id ? 'true' : undefined}
                   onClick={() => setSelectedDocId(topic.id)}
                   className={`w-full text-left px-3 py-2.5 rounded-xl border transition cursor-pointer ${
-                    activeDoc.id === topic.id
+                    activeDoc?.id === topic.id
                       ? 'bg-indigo-500/15 border-indigo-400/45 text-white'
                       : 'bg-[#111319] border-white/[0.06] text-zinc-400 hover:text-white hover:border-white/15'
                   }`}
