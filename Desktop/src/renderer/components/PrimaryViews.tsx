@@ -1031,6 +1031,7 @@ export const ApprovalsView: React.FC<{
   const [statusMsg, setStatusMsg] = useState('');
 
   React.useEffect(() => {
+    setNote('');
     if (active) {
       setEditBody(active.body);
       setEditPrice(String(active.estimatedPriceUsd));
@@ -1063,8 +1064,13 @@ export const ApprovalsView: React.FC<{
               {active?.isDemoFixture && <span className="pill pill-warn">Demo Fixture</span>}
             </div>
             <div className="field">
-              <label>Proposal Draft ({proposals.length})</label>
-              <select className="select" value={active?.id || ''} onChange={(e) => setSelectedId(e.target.value)}>
+              <label htmlFor="proposal-select">Proposal Draft ({proposals.length})</label>
+              <select id="proposal-select" className="select" value={active?.id || ''} onChange={(e) => {
+                if ((dirty || note.trim()) && !window.confirm('Discard unsaved changes and the review note?')) return;
+                setNote('');
+                setStatusMsg('');
+                setSelectedId(e.target.value);
+              }}>
                 {proposals.map((p) => (
                   <option key={p.id} value={p.id}>
                     v{p.version} · [{p.status}] {p.title}
@@ -1102,8 +1108,8 @@ export const ApprovalsView: React.FC<{
                 {invalidDraft && <div role="alert" className="banner banner-warn">
                   {invalidPrice ? 'Enter a price of zero or more.' : 'Enter proposal text before saving.'}
                 </div>}
-                <label>Note (optional)</label>
-                <input className="input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Approval note..." />
+                <label htmlFor="proposal-note">Note for this decision (optional)</label>
+                <input id="proposal-note" className="input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Approval note..." />
               </div>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <button
@@ -1136,8 +1142,8 @@ export const ApprovalsView: React.FC<{
                 >
                   Copy Approved
                 </button>
-                <button className="btn" onClick={() => void onDecide(active.id, active.version, 'snoozed', note)}>Snooze</button>
-                <button className="btn btn-danger" onClick={() => void onDecide(active.id, active.version, 'rejected', note)}>Reject</button>
+                <button className="btn" disabled={dirty} onClick={() => void onDecide(active.id, active.version, 'snoozed', note)}>Snooze</button>
+                <button className="btn btn-danger" disabled={dirty} onClick={() => void onDecide(active.id, active.version, 'rejected', note)}>Reject</button>
               </div>
             </div>
           )}
