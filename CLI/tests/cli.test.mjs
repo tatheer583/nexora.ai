@@ -456,3 +456,17 @@ test('models CLI returns structured errors for held defaults, bad URLs, and ambi
   assert.equal(amb.code, 1);
   assert.match(amb.stderr, /ambiguous/i);
 });
+
+test('colab export returns a structured error and records no job when target file exists', async (t) => {
+  const { db } = isolatedCli(t);
+  const { runCli } = await import('../dist/nexora.mjs');
+  const existing = db + '-existing.json';
+  fs.writeFileSync(existing, '{"keep":true}\n', 'utf8');
+  const res = await runCli(['colab', 'export', '--out', existing, '--title', 'Retry', '--db', db]);
+  assert.equal(res.code, 1);
+  assert.match(res.stderr, /already exists/i);
+  assert.equal(fs.readFileSync(existing, 'utf8'), '{"keep":true}\n');
+  const status = await runCli(['colab', 'status', '--db', db, '--json']);
+  assert.equal(status.code, 0);
+  assert.equal(JSON.parse(status.stdout).recentJobsCount, 0);
+});

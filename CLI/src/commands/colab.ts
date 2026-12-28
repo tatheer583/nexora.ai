@@ -63,8 +63,17 @@ export function handleColabExport(
   if (!targetPath.toLowerCase().endsWith('.json')) {
     return { code: 1, stdout: '', stderr: 'Choose a new .json file. This export contains data only.\n' };
   }
-  fs.mkdirSync(path.dirname(targetPath), { recursive: true });
-  fs.writeFileSync(targetPath, pkg.jobJson, { flag: 'wx', mode: 0o600 });
+  try {
+    fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+    fs.writeFileSync(targetPath, pkg.jobJson, { flag: 'wx', mode: 0o600 });
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException)?.code;
+    const msg =
+      code === 'EEXIST'
+        ? `Target JSON file already exists: ${targetPath}. Choose a new filename.`
+        : `Could not write Colab job JSON to ${targetPath}. Check directory permissions.`;
+    return { code: 1, stdout: '', stderr: `${msg}\n` };
+  }
   colab.recordExport(pkg.job);
   const payload = { exported: true, jobId: pkg.job.jobId, runtime: rt, filePath: targetPath };
   if (asJson) {
