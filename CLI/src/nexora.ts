@@ -25,13 +25,20 @@ import {
   type UpdateManifest,
 } from '../../Desktop/src/main/core-exports';
 import { handleActivityCommand } from './commands/activity';
-import { handleApprovalsDecide, handleApprovalsExport, handleApprovalsList } from './commands/approvals';
+import {
+  handleApprovalsDecide,
+  handleApprovalsExport,
+  handleApprovalsList,
+  handleApprovalsShow,
+} from './commands/approvals';
 import { handleBackupCommand } from './commands/backup';
 import { handleColabExport, handleColabImport, handleColabStatus } from './commands/colab';
 import { handleCompanyCommand } from './commands/company';
 import { handleFinanceAdd, handleFinanceSummary } from './commands/finance';
+import { handleInboxCommand } from './commands/inbox';
 import { handleKnowledgeAdd, handleKnowledgeList, handleKnowledgeRevoke } from './commands/knowledge';
 import { handleModelsAdd, handleModelsList, handleModelsRemove, handleModelsToggle } from './commands/models';
+import { assertSafeLocalPath } from './commands/pathGuard';
 import { handleProjectsExport, handleProjectsList, handleProjectsUpdate, handleProjectsWin } from './commands/projects';
 import { handleReportCommand } from './commands/report';
 import { handleRunsCancel, handleRunsExport, handleRunsList } from './commands/runs';
@@ -43,8 +50,8 @@ declare const __NEXORA_CLI_VERSION__: string;
 export const CLI_VERSION = __NEXORA_CLI_VERSION__;
 
 export function resolveDbPath(overridePath?: string): string {
-  if (overridePath) return path.resolve(overridePath);
-  if (process.env.NEXORA_DB_PATH) return path.resolve(process.env.NEXORA_DB_PATH);
+  if (overridePath) return assertSafeLocalPath(overridePath, '--db');
+  if (process.env.NEXORA_DB_PATH) return assertSafeLocalPath(process.env.NEXORA_DB_PATH, 'NEXORA_DB_PATH');
   if (process.platform === 'win32') {
     const appData = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
     return path.join(appData, 'Nexora AI Desktop', 'nexora-desktop.db');
@@ -65,6 +72,7 @@ const commands: Record<string, string[]> = {
   workflows: ['input', 'model-id', 'note'],
   runs: ['limit', 'out'],
   approvals: ['version', 'note', 'out'],
+  inbox: [],
   sales: ['kind', 'title', 'buyer', 'country', 'industry', 'url', 'budget', 'deadline', 'eligibility', 'evidence'],
   projects: ['status', 'add-milestone', 'due', 'qa-note', 'out'],
   finance: ['kind', 'amount', 'currency', 'ref', 'note', 'project-id'],
@@ -142,13 +150,15 @@ function parseCommand(argv: string[]) {
     }
   } else if (cmd === 'approvals') {
     if (!sub || sub === 'list') {
-      if (rest.length > 1 || commands.approvals.some(f => flags.has(f))) throw new Error('Use approvals [list], approve|reject|snooze ID --version N, or export ID [--out FILE].');
+      if (rest.length > 1 || commands.approvals.some(f => flags.has(f))) throw new Error('Use approvals [list], show ID, approve|reject|snooze ID --version N, or export ID [--out FILE].');
+    } else if (sub === 'show') {
+      if (rest.length !== 2 || !rest[1].trim() || commands.approvals.some(f => flags.has(f))) throw new Error('Use approvals show ID.');
     } else if (['approve', 'reject', 'snooze'].includes(sub)) {
       if (rest.length !== 2 || !rest[1].trim() || flags.has('out')) throw new Error('Use approvals approve|reject|snooze ID --version N [--note TEXT].');
     } else if (sub === 'export') {
       if (rest.length !== 2 || !rest[1].trim() || flags.has('version') || flags.has('note')) throw new Error('Use approvals export ID [--out FILE].');
     } else {
-      throw new Error('Use approvals [list], approve|reject|snooze ID --version N, or export ID [--out FILE].');
+      throw new Error('Use approvals [list], show ID, approve|reject|snooze ID --version N, or export ID [--out FILE].');
     }
   } else if (cmd === 'sales') {
     if (!sub || sub === 'list') {
@@ -226,7 +236,9 @@ export function printHelp(): string {
     '  nexora workflows run [ID] --input "TASK"  Offline workflow or --model-id ID for local Ollama',
     '  nexora workflows resume <RUN_ID> [--note TEXT]  Approve gate & continue paused run',
     '  nexora runs [list|export <ID>|cancel <ID>]  Inspect, export, or cancel runs',
+    '  nexora inbox [--json]            Show Owner Review Inbox (pending approvals, gates, Colab, projects)',
     '  nexora approvals [list] [--json] List drafts waiting for manual owner approval',
+    '  nexora approvals show <ID> [--json]  Inspect full proposal draft text and canonical price',
     '  nexora approvals approve|reject|snooze <ID> --version <N> [--note TEXT]',
     '  nexora approvals export <ID> [--out FILE]  Export an approved proposal as Markdown',
     '  nexora sales [list] [--json]     List posted opportunities, prospects, and inbound leads',
@@ -289,6 +301,21 @@ export async function runCli(argv: string[]): Promise<{ code: number; stdout: st
   }
   const { cmd, rest, flags } = parsed;
   const asJson = flags.has('json');
+  // Pure local metadata commands must never open, create, or seed a SQLite profile.
+  if (cmd === 'license') {
+    const result = communityStatus();
+    if (asJson) {
+      return { code: 0, stdout: JSON.stringify(result, null, 2) + '\n', stderr: '' };
+    }
+    const lines = [
+      `Nexora local edition (${result.tier})`,
+      `  Mode:                 ${result.mode}`,
+      `  Status:               ${result.reason}`,
+      `  Seats / Employees:    ${result.seats} seat · up to ${result.maxActiveEmployees} active employees`,
+    ];
+    return { code: 0, stdout: lines.join('\n') + '\n', stderr: '' };
+  }
+
   // Local metadata inspection must not open a profile, contact a feed or install files.
   if (cmd === 'update') {
     const source = flags.get('manifest');
@@ -317,7 +344,19 @@ export async function runCli(argv: string[]): Promise<{ code: number; stdout: st
     }
   }
   const fixture = cmd === 'usage' && flags.has('fixture');
-  const dbPath = fixture ? ':memory:' : resolveDbPath(flags.get('db'));
+  let dbPath: string;
+  try {
+    dbPath = fixture ? ':memory:' : resolveDbPath(flags.get('db'));
+  } catch (err) {
+    return { code: 1, stdout: '', stderr: `${String((err as Error)?.message || err)}\n` };
+  }
+  if (cmd === 'backup' && !fs.existsSync(dbPath)) {
+    return {
+      code: 1,
+      stdout: '',
+      stderr: 'Source workspace database does not exist. Specify an existing --db path or run "nexora init" first.\n',
+    };
+  }
   const db = new DesktopDatabase(dbPath, true);
   const secrets = new SecretStore(db, null);
   const usage = new UsageService(db);
@@ -388,7 +427,7 @@ export async function runCli(argv: string[]): Promise<{ code: number; stdout: st
         ),
       };
       if (asJson) {
-        return { code: 0, stdout: JSON.stringify(payload, null, 2) + '\n', stderr: '' };
+        return { code: integrity ? 0 : 1, stdout: JSON.stringify(payload, null, 2) + '\n', stderr: '' };
       }
       const lines = [
         `Nexora Doctor (CLI v${CLI_VERSION} · Node ${process.version} · ${process.platform}/${process.arch})`,
@@ -401,7 +440,7 @@ export async function runCli(argv: string[]): Promise<{ code: number; stdout: st
           `  - ${id.padEnd(16)} installed=${String(info.installed).padEnd(5)} signedIn=${info.signedIn.padEnd(8)} ready=${String(info.ready).padEnd(5)} status=${info.status}${info.version ? ` (${info.version})` : ''}`,
         );
       }
-      return { code: 0, stdout: lines.join('\n') + '\n', stderr: '' };
+      return { code: integrity ? 0 : 1, stdout: lines.join('\n') + '\n', stderr: '' };
     }
 
     if (cmd === 'agents') {
@@ -422,6 +461,13 @@ export async function runCli(argv: string[]): Promise<{ code: number; stdout: st
             ? JSON.stringify(revoked, null, 2)
             : `Revoked employee "${revoked.name}" (v${revoked.version}, all tool access halted).`;
           return { code: 0, stdout: out + '\n', stderr: '' };
+        }
+        if (action === 'activate' && match.revoked) {
+          return {
+            code: 1,
+            stdout: '',
+            stderr: `Cannot activate revoked employee "${match.name}". Review or restore first.\n`,
+          };
         }
         const active = action === 'activate';
         const updated = business.updateEmployee(ws.id, match.id, { active }, `${active ? 'Activated' : 'Deactivated'} via nexora CLI`);
@@ -496,20 +542,34 @@ export async function runCli(argv: string[]): Promise<{ code: number; stdout: st
       const emps = business.listEmployees(ws.id);
       const opps = business.listOpportunities(ws.id);
       const props = business.listProposals(ws.id);
+      const realOpps = opps.filter((o) => !o.isDemoFixture);
+      const demoOpps = opps.filter((o) => o.isDemoFixture);
+      const realProps = props.filter((p) => !p.isDemoFixture);
+      const demoProps = props.filter((p) => p.isDemoFixture);
       const runs = orchestrator.listRuns(ws.id, 5);
       const sched = business.getScheduleStatus(ws.id);
       const fin = business.getFinanceSummaryByCurrency(ws.id);
+      const summarizeOpps = (list: typeof opps) => ({
+        postedOpen: list.filter((o) => o.kind === 'posted' && o.status === 'open').length,
+        prospects: list.filter((o) => o.kind === 'prospect').length,
+        closedRejected: list.filter((o) => o.status === 'closed_rejected').length,
+      });
+      const summarizeProps = (list: typeof props) => ({
+        pendingApproval: list.filter((p) => p.status === 'pending_approval').length,
+        approvedManualOnly: list.filter((p) => p.status === 'approved_manual_only').length,
+      });
       const payload = {
         workspace: { id: ws.id, companyName: ws.companyName, timezone: ws.timezone, globalPaused: ws.globalPaused },
-        employees: { total: emps.length, active: emps.filter((e) => e.active).length },
-        opportunities: {
-          postedOpen: opps.filter((o) => o.kind === 'posted' && o.status === 'open').length,
-          prospects: opps.filter((o) => o.kind === 'prospect').length,
-          closedRejected: opps.filter((o) => o.status === 'closed_rejected').length,
+        employees: { total: emps.length, active: emps.filter((e) => e.active && !e.revoked).length, revoked: emps.filter((e) => e.revoked).length },
+        opportunities: summarizeOpps(opps),
+        proposals: summarizeProps(props),
+        real: {
+          opportunities: summarizeOpps(realOpps),
+          proposals: summarizeProps(realProps),
         },
-        proposals: {
-          pendingApproval: props.filter((p) => p.status === 'pending_approval').length,
-          approvedManualOnly: props.filter((p) => p.status === 'approved_manual_only').length,
+        demoFixtures: {
+          opportunities: summarizeOpps(demoOpps),
+          proposals: summarizeProps(demoProps),
         },
         recentRuns: runs.length,
         schedule: sched,
@@ -518,12 +578,14 @@ export async function runCli(argv: string[]): Promise<{ code: number; stdout: st
       if (asJson) {
         return { code: 0, stdout: JSON.stringify(payload, null, 2) + '\n', stderr: '' };
       }
+      const demoNote = demoOpps.length || demoProps.length
+        ? ` (separate demo fixtures: ${demoOpps.length} opp, ${demoProps.length} proposal)`
+        : '';
       const lines = [
         `Nexora Workspace Status — ${ws.companyName} (${ws.timezone})`,
         `  Emergency Pause:  ${ws.globalPaused ? 'PAUSED' : 'Active'}`,
-        `  AI Employees:     ${payload.employees.active} active / ${payload.employees.total} total`,
-        `  Opportunities:    ${payload.opportunities.postedOpen} posted open · ${payload.opportunities.prospects} separate prospects · ${payload.opportunities.closedRejected} closed rejected`,
-        `  Proposals:        ${payload.proposals.pendingApproval} pending approval · ${payload.proposals.approvedManualOnly} approved (manual only)`,
+        `  AI Employees:     ${payload.employees.active} active / ${payload.employees.total} total${payload.employees.revoked ? ` (${payload.employees.revoked} revoked)` : ''}`,
+        `  Real Pipeline:    ${payload.real.opportunities.postedOpen} posted open · ${payload.real.opportunities.prospects} prospects · ${payload.real.proposals.pendingApproval} pending approval · ${payload.real.proposals.approvedManualOnly} approved${demoNote}`,
         `  Recent Runs:      ${payload.recentRuns}`,
         `  Scheduler:        ${sched.activeScheduler} (Next: ${sched.nextRunLabel})`,
       ];
@@ -655,10 +717,17 @@ export async function runCli(argv: string[]): Promise<{ code: number; stdout: st
       return { code: 1, stdout: '', stderr: `Unknown runs subcommand "${sub}". Try: list, export, cancel.\n` };
     }
 
+    if (cmd === 'inbox') {
+      return handleInboxCommand(business, ws.id, asJson);
+    }
+
     if (cmd === 'approvals') {
       const sub = rest[0] || 'list';
       if (sub === 'list') {
         return handleApprovalsList(business, ws.id, asJson);
+      }
+      if (sub === 'show') {
+        return handleApprovalsShow(business, ws.id, rest[1], asJson);
       }
       if (sub === 'approve' || sub === 'reject' || sub === 'snooze') {
         const decision = sub === 'approve' ? 'approved' : sub === 'reject' ? 'rejected' : 'snoozed';
@@ -813,20 +882,6 @@ export async function runCli(argv: string[]): Promise<{ code: number; stdout: st
 
     if (cmd === 'activity') {
       return handleActivityCommand(db, ws.id, flags.get('limit'), asJson);
-    }
-
-    if (cmd === 'license') {
-      const result = communityStatus();
-      if (asJson) {
-        return { code: 0, stdout: JSON.stringify(result, null, 2) + '\n', stderr: '' };
-      }
-      const lines = [
-        `Nexora local edition (${result.tier})`,
-        `  Mode:                 ${result.mode}`,
-        `  Status:               ${result.reason}`,
-        `  Seats / Employees:    ${result.seats} seat · up to ${result.maxActiveEmployees} active employees`,
-      ];
-      return { code: 0, stdout: lines.join('\n') + '\n', stderr: '' };
     }
 
     return {

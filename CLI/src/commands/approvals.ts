@@ -36,6 +36,32 @@ export function handleApprovalsList(
   return { code: 0, stdout: lines.join('\n') + '\n', stderr: '' };
 }
 
+export function handleApprovalsShow(
+  business: BusinessService,
+  workspaceId: string,
+  proposalId: string,
+  asJson: boolean,
+): CliResult {
+  const prop = business.listProposals(workspaceId).find((p) => p.id === proposalId);
+  if (!prop) {
+    return { code: 1, stdout: '', stderr: `Proposal not found: ${proposalId}\n` };
+  }
+  if (asJson) {
+    return { code: 0, stdout: JSON.stringify(prop, null, 2) + '\n', stderr: '' };
+  }
+  const lines = [
+    `Proposal ${prop.id} (v${prop.version} · ${prop.status})${prop.isDemoFixture ? ' [DEMO]' : ''}`,
+    `  Title:  ${prop.title}`,
+    `  Buyer:  ${prop.targetBuyer}`,
+    `  Source: ${prop.targetUrl}`,
+    `  Price:  ${prop.currency} ${prop.estimatedPriceUsd}`,
+    `  Scope:  ${prop.scopeSummary}`,
+    '',
+    prop.body,
+  ];
+  return { code: 0, stdout: lines.join('\n') + '\n', stderr: '' };
+}
+
 export function handleApprovalsDecide(
   business: BusinessService,
   workspaceId: string,

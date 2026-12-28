@@ -661,3 +661,68 @@ test('CLI supports agents deactivate/revoke, workflow approval resume, runs expo
   const promptWithFlag = json('run', 'Explain what -h means in CLI');
   assert.ok(promptWithFlag.runId);
 });
+
+test('CLI audit regressions: read-only license, UNC --db guard, missing-DB backup, revoked agent activation, inbox & approvals show', (t) => {
+  const { db, invoke, json } = isolatedCli(t);
+
+  // 1. license must not create or seed SQLite DB (M16)
+  const licRes = invoke('license', '--db', db, '--json');
+  assert.equal(licRes.status, 0, licRes.stderr);
+  assert.equal(JSON.parse(licRes.stdout).tier, 'community_preview');
+  assert.equal(fs.existsSync(db), false);
+
+  // 2. --db UNC path rejected without network probe or file creation (M17)
+  const uncDb = invoke('status', '--db', '\\\\127.0.0.1\\share\\evil.db');
+  assert.equal(uncDb.status, 1);
+  assert.match(uncDb.stderr, /UNC|network/i);
+
+  // 3. backup refuses missing source DB without creating an empty workspace (M16)
+  const missingOut = db + '-missing-backup.db';
+  const bkpMissing = invoke('backup', '--out', missingOut, '--db', db);
+  assert.equal(bkpMissing.status, 1);
+  assert.match(bkpMissing.stderr, /does not exist/i);
+  assert.equal(fs.existsSync(db), false);
+  assert.equal(fs.existsSync(missingOut), false);
+
+  // 4. Initialize workspace, revoke an employee, verify agents activate refuses revoked employee (M18)
+  json('init', '--company', 'Inbox Studio', '--timezone', 'UTC');
+  const rev = json('agents', 'revoke', 'QA Engineer');
+  assert.equal(rev.revoked, true);
+  const reactivate = invoke('agents', 'activate', 'QA Engineer', '--db', db);
+  assert.equal(reactivate.status, 1);
+  assert.match(reactivate.stderr, /revoked/i);
+
+  // 5. Status separates real vs demo counts (M18)
+  json('run', '--demo');
+  const stAfterDemo = json('status');
+  assert.equal(stAfterDemo.real.opportunities.postedOpen, 0);
+  assert.equal(stAfterDemo.demoFixtures.opportunities.postedOpen, 1);
+  assert.equal(stAfterDemo.real.proposals.pendingApproval, 0);
+  assert.equal(stAfterDemo.demoFixtures.proposals.pendingApproval, 1);
+
+  // 6. Owner Review Inbox + approvals show (Top Capability #1)
+  const opp = json(
+    'sales', 'add',
+    '--kind', 'posted',
+    '--title', 'Audit Portal MVP',
+    '--buyer', 'Meridian Ops',
+    '--country', 'UK',
+    '--evidence', 'Verified tender brief',
+  );
+  const draft = json('sales', 'draft', opp.record.id);
+  const wfs = json('workflows');
+  const pausedRun = json('workflows', 'run', wfs[0].id, '--input', 'Prepare launch checklist');
+  assert.equal(pausedRun.status, 'waiting_for_owner');
+
+  const shown = json('approvals', 'show', draft.draft.id);
+  assert.equal(shown.id, draft.draft.id);
+  assert.equal(shown.title, 'Audit Portal MVP');
+  assert.match(shown.body, /Meridian Ops/);
+
+  const inbox = json('inbox');
+  assert.equal(inbox.pendingProposals.length, 1);
+  assert.equal(inbox.pendingProposals[0].id, draft.draft.id);
+  assert.equal(inbox.waitingWorkflowGates.length, 1);
+  assert.equal(inbox.waitingWorkflowGates[0].runId, pausedRun.id);
+  assert.equal(inbox.totalActionable, 2);
+});
