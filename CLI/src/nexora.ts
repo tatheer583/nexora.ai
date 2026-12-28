@@ -346,16 +346,23 @@ export async function runCli(argv: string[]): Promise<{ code: number; stdout: st
       }
       if (ws.globalPaused) return { code: 1, stdout: '', stderr: 'Emergency pause is active.\n' };
       const conv = orchestrator.createConversation(ws.id, {
-        title: instruction.slice(0, 48), connector: profile?.connector ?? 'offline_fixture', model: profile?.modelId ?? 'offline-template',
+        firstMessage: instruction,
+        connector: profile?.connector ?? 'offline_fixture',
+        model: profile?.modelId ?? 'offline-template',
       });
-      const res = await orchestrator.sendChatInstruction({
-        workspaceId: ws.id, conversationId: conv.id, content: instruction, userModelId,
-        connector: 'offline_fixture', model: 'offline-template',
-      });
-      const out = asJson
-        ? JSON.stringify({ runId: res.run.id, status: res.run.status, reply: res.assistantMessage.content }, null, 2)
-        : `Run ${res.run.id} (${res.run.status} · ${res.run.executionHost})\n\n${res.assistantMessage.content}`;
-      return { code: res.run.status === 'completed' ? 0 : 1, stdout: out + '\n', stderr: '' };
+      try {
+        const res = await orchestrator.sendChatInstruction({
+          workspaceId: ws.id, conversationId: conv.id, content: instruction, userModelId,
+          connector: 'offline_fixture', model: 'offline-template',
+        });
+        const out = asJson
+          ? JSON.stringify({ runId: res.run.id, status: res.run.status, reply: res.assistantMessage.content }, null, 2)
+          : `Run ${res.run.id} (${res.run.status} · ${res.run.executionHost})\n\n${res.assistantMessage.content}`;
+        return { code: res.run.status === 'completed' ? 0 : 1, stdout: out + '\n', stderr: '' };
+      } catch (err) {
+        orchestrator.deleteConversation(ws.id, conv.id);
+        throw err;
+      }
     }
 
     if (cmd === 'status') {

@@ -424,3 +424,19 @@ test('CLI and Desktop share a single company profile and keep revoked knowledge 
     storage.close();
   }
 });
+
+test('CLI run redacts secrets crossing the title boundary before storing conversation history', (t) => {
+  const { db, invoke } = isolatedCli(t);
+  const fakeToken = 'sk-' + 'abcdefghijklmnopqrstuvwxyz1234567890';
+  const prompt = 'Check integration config ' + fakeToken + ' safely';
+  const res = invoke('run', prompt, '--db', db, '--json');
+  assert.equal(res.status, 0, res.stderr);
+  const storage = new DatabaseSync(db, { readOnly: true });
+  try {
+    const conv = storage.prepare('SELECT title FROM conversations LIMIT 1').get();
+    assert.ok(conv && !String(conv.title).includes('sk-abc'));
+    assert.match(String(conv.title), /\[REDACTED/);
+  } finally {
+    storage.close();
+  }
+});
