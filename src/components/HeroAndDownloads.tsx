@@ -78,6 +78,7 @@ function ProductGallery() {
   };
   const toggleZoom = () => {
     if (zoomed) viewport.current?.scrollTo(0, 0);
+    else viewport.current?.focus({ preventScroll: true });
     setZoomed(value => !value);
   };
 
@@ -110,8 +111,14 @@ function ProductGallery() {
         <span className="gallery-version">Reference image · Preview 8</span>
       </figcaption>
       <dialog ref={dialog} className="gallery-viewer" aria-labelledby="viewer-title"
-        onClose={() => { setZoomed(false); opener.current?.focus({ preventScroll: true }); }}
+        onClose={() => {
+          setZoomed(false);
+          viewport.current?.scrollTo(0, 0);
+          opener.current?.focus({ preventScroll: true });
+        }}
         onKeyDown={event => {
+          if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+          if (zoomed && event.target === viewport.current) return;
           if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
           event.preventDefault();
           move(event.key === 'ArrowRight' ? 1 : -1);
@@ -125,7 +132,8 @@ function ProductGallery() {
           </button>
           <button type="button" onClick={() => dialog.current?.close()} aria-label="Close screenshot"><X size={20} /></button>
         </div>
-        <div ref={viewport} className="viewer-image" data-zoomed={zoomed} tabIndex={0} role="region" aria-label="Screenshot">
+        <div ref={viewport} className="viewer-image" data-zoomed={zoomed} tabIndex={0} role="region"
+          aria-label={zoomed ? "Zoomed screenshot. Use the arrow keys to pan." : "Screenshot"}>
           <img src={src} width={1280} height={800} alt={shot.alt} />
         </div>
         <p><strong>Preview 8 reference.</strong> {shot.caption}</p>
