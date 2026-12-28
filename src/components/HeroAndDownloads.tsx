@@ -500,6 +500,9 @@ export const DownloadsSection: React.FC<{ manifest: ReleasesManifest }> = ({ man
           </div>
 
           <div className="space-y-1 max-h-56 overflow-y-auto pr-1">
+            <p className="text-[11px] text-zinc-400 px-1 pb-1">
+              Commands marked &ldquo;source build&rdquo; are available on <code className="text-zinc-300">main</code> and scheduled for the next preview release.
+            </p>
             {CLI_COMMANDS.map((item) => (
               <div key={item.cmd} className="p-2 rounded bg-[#08080a] border border-white/[0.06]">
                 <code className="text-[10.5px] font-mono text-zinc-100 block break-words">{item.cmd}</code>
