@@ -38,6 +38,7 @@ export default function Mobile() {
   const [filter, setFilter] = useState<(typeof filters)[number]>('All');
   const [importing, setImporting] = useState(false);
   const session = useRef(0);
+  const copyRequest = useRef(0);
   const focusReturn = useRef<HTMLButtonElement | null>(null);
   const editorTitle = useRef<HTMLHeadingElement>(null);
   const returnTo = useRef<number | null>(null);
@@ -126,11 +127,13 @@ export default function Mobile() {
   }
 
   function change(update: Partial<Task>) {
+    copyRequest.current++;
     setDraft(old => ({ ...old, ...update }));
     notify('');
   }
 
   async function importNotes(file: File) {
+    copyRequest.current++;
     if (file.size > 65536 || !/\.(md|txt)$/i.test(file.name)) {
       notify('Choose a Markdown or text file up to 64 KB.');
       return;
@@ -153,11 +156,14 @@ export default function Mobile() {
 
   async function copyBrief() {
     const editor = session.current;
+    const request = ++copyRequest.current;
+    const current = () => editor === session.current && copyRequest.current === request;
+    notify('Copying brief…');
     try {
       await navigator.clipboard.writeText('Use only the supplied evidence. Flag unknowns and do not invent details.\n' + taskMarkdown(draft));
-      if (editor === session.current) notify('Brief copied.');
+      if (current()) notify('Brief copied.');
     } catch {
-      if (editor === session.current) notify('Clipboard unavailable. Use Export instead.');
+      if (current()) notify('Clipboard unavailable. Use Export instead.');
     }
   }
 
