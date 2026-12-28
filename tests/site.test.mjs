@@ -228,3 +228,22 @@ test('no private data, secrets, or sensitive references exist in public/ or dist
     }
   }
 });
+
+test('platform hints keep phones, unsupported CPUs and unknown visitors off the Windows installer', async () => {
+  const { detectVisitorPlatform } = await import('../src/platform.ts');
+  for (const [userAgent, platform, maxTouchPoints, expected] of [
+    ['Windows NT 10.0; Win64; x64', 'Win32', 0, 'windows-x64'],
+    ['Windows NT 10.0; ARM64', 'Win32', 0, 'windows-arm64'],
+    ['Linux x86_64', 'Linux x86_64', 0, 'linux'],
+    ['Linux; Android 14', 'Linux armv8', 5, 'mobile'],
+    ['iPhone; CPU iPhone OS 17 like Mac OS X', 'iPhone', 5, 'mobile'],
+    ['Macintosh; Intel Mac OS X', 'MacIntel', 5, 'mobile'],
+    ['Macintosh; Intel Mac OS X', 'MacIntel', 0, 'macos'],
+    ['CrOS x86_64', 'Linux x86_64', 0, 'other'],
+    ['Linux aarch64', 'Linux aarch64', 0, 'other'],
+    ['Windows NT 10.0', 'Win32', 0, 'other'],
+    ['', '', 0, 'other'],
+  ]) {
+    assert.equal(detectVisitorPlatform({ userAgent, platform, maxTouchPoints }), expected, userAgent);
+  }
+});

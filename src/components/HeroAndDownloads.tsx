@@ -18,16 +18,7 @@ import {
 } from 'lucide-react';
 import { CLI_COMMANDS, type ReleasesManifest } from '../data/siteData';
 
-export type PlatformKey = 'windows-x64' | 'linux' | 'windows-arm64' | 'macos';
-
-export function detectVisitorPlatform(): PlatformKey {
-  if (typeof navigator === 'undefined') return 'windows-x64';
-  const ua = `${navigator.userAgent} ${(navigator as unknown as { platform?: string }).platform || ''}`.toLowerCase();
-  if (ua.includes('mac')) return 'macos';
-  if (ua.includes('linux') && !ua.includes('android')) return 'linux';
-  if (ua.includes('arm64') || ua.includes('aarch64')) return 'windows-arm64';
-  return 'windows-x64';
-}
+import { detectVisitorPlatform } from '../platform';
 
 const PREVIEW_TABS = [
   {
