@@ -93,7 +93,20 @@ export default function Mobile() {
   const count = tasks.filter(task => task.done).length;
   const visible = tasks.map((task, i) => ({ task, i }))
     .filter(({ task }) => filter === 'All' || task.done === (filter === 'Done'));
-  const text = taskMarkdown(draft);
+  function exportTask() {
+    // Keep the draft out of link URLs and avoid encoding the notes on every keystroke.
+    const blob = new Blob([taskMarkdown(draft)], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'nexora-task.md';
+    try {
+      link.click();
+    } finally {
+      // Let the browser claim the download before revoking its object URL.
+      window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+    }
+  }
 
   function edit(i: number, task: Task) {
     session.current++;
@@ -141,7 +154,7 @@ export default function Mobile() {
   async function copyBrief() {
     const editor = session.current;
     try {
-      await navigator.clipboard.writeText('Use only the supplied evidence. Flag unknowns and do not invent details.\n' + text);
+      await navigator.clipboard.writeText('Use only the supplied evidence. Flag unknowns and do not invent details.\n' + taskMarkdown(draft));
       if (editor === session.current) notify('Brief copied.');
     } catch {
       if (editor === session.current) notify('Clipboard unavailable. Use Export instead.');
@@ -258,8 +271,8 @@ export default function Mobile() {
                 if (file) void importNotes(file);
               }} />
             </label>
-            <a className="phone-button" href={'data:text/markdown;charset=utf-8,' + encodeURIComponent(text.replace(/[\uD800-\uDFFF]/gu, '\uFFFD'))}
-              download="nexora-task.md"><Download size={17} /> Export</a>
+            <button className="phone-button" disabled={importing || !(draft.title.trim() || draft.notes)}
+              onClick={exportTask}><Download size={17} /> Export</button>
           </div>
           <p className="phone-hint">Import .md or .txt up to 64 KB. Export saves a Markdown copy.</p>
           <section className="phone-handoff">
