@@ -393,11 +393,12 @@ export const ChatView: React.FC<{
                       style={{ padding: '2px 7px', fontSize: 11 }}
                       onClick={async () => {
                         try {
+                          setError('');
                           await navigator.clipboard.writeText(m.content);
                           setCopiedMsgId(m.id);
                           setTimeout(() => setCopiedMsgId((prev) => (prev === m.id ? null : prev)), 1500);
                         } catch {
-                          // ignore clipboard fallback
+                          setError('Clipboard unavailable. Select the reply text and copy it manually.');
                         }
                       }}
                     >
@@ -437,7 +438,7 @@ export const ChatView: React.FC<{
         </div>
 
         <form className="chat-composer" onSubmit={handleSubmit}>
-          {error && <div className="banner banner-danger" style={{ marginBottom: 8 }}>{error}</div>}
+          {error && <div role="alert" className="banner banner-danger" style={{ marginBottom: 8 }}>{error}</div>}
           <div className="composer-box">
             {attachments.length > 0 && (
               <div className="tag-strip" style={{ marginBottom: 0 }}>
