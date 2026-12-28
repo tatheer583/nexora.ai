@@ -707,6 +707,7 @@ export class DesktopDatabase {
     // Examples belong in the setup UI. Only owner-supplied values are workspace facts.
     const serviceAreas = input.serviceAreas ?? [];
     const preferredMarkets = input.preferredMarkets ?? [];
+    const tz = checkedTimeZone(input.timezone ?? 'Asia/Karachi');
     this.conn
       .prepare(
         `INSERT INTO workspaces(
@@ -728,16 +729,16 @@ export class DesktopDatabase {
         (input.companyWebsite ?? '').trim(),
         (input.companyContact ?? '').trim(),
         input.language ?? 'en',
-        checkedTimeZone(input.timezone ?? 'Asia/Karachi'),
+        tz,
         JSON.stringify(serviceAreas),
         JSON.stringify(preferredMarkets),
         input.approvedProjectDir ?? '',
         input.role ?? 'owner',
-        input.timezone?.trim() ?? 'Asia/Karachi',
+        tz,
         now,
         now,
       );
-    this.logActivity(id, 'system', 'info', 'Workspace created', `${input.companyName} (${input.timezone ?? 'Asia/Karachi'})`);
+    this.logActivity(id, 'system', 'info', 'Workspace created', `${input.companyName} (${tz})`);
     return this.getWorkspace(id)!;
   }
 
@@ -764,6 +765,18 @@ export class DesktopDatabase {
     }
     if ('hourlyRateUsd' in patch && (!Number.isFinite(next.hourlyRateUsd) || next.hourlyRateUsd < 0)) {
       throw new Error('Use a non-negative hourly rate.');
+    }
+    if ('dailyTokenBudget' in patch && (!Number.isSafeInteger(next.dailyTokenBudget) || next.dailyTokenBudget < 0)) {
+      throw new Error('Use a non-negative whole daily token budget.');
+    }
+    if ('monthlyBudgetUsd' in patch && (!Number.isFinite(next.monthlyBudgetUsd) || next.monthlyBudgetUsd < 0)) {
+      throw new Error('Use a non-negative monthly USD budget.');
+    }
+    if ('maxDelegationDepth' in patch && (!Number.isInteger(next.maxDelegationDepth) || next.maxDelegationDepth < 1 || next.maxDelegationDepth > 20)) {
+      throw new Error('Use a delegation depth between 1 and 20.');
+    }
+    if ('maxRetries' in patch && (!Number.isInteger(next.maxRetries) || next.maxRetries < 0 || next.maxRetries > 10)) {
+      throw new Error('Use a retry count between 0 and 10.');
     }
     this.conn
       .prepare(
@@ -901,7 +914,17 @@ export class DesktopDatabase {
   public deleteUserModel(workspaceId: string, id: string): UserModelProfile | null {
     const existing = this.getUserModel(workspaceId, id);
     if (!existing) return null;
-    this.conn.prepare('DELETE FROM user_ai_models WHERE id = ? AND workspace_id = ?').run(id, workspaceId);
+    const now = new Date().toISOString();
+    this.transaction(() => {
+      this.conn.prepare('DELETE FROM user_ai_models WHERE id = ? AND workspace_id = ?').run(id, workspaceId);
+      if (existing.isDefault) {
+        this.conn
+          .prepare(
+            "UPDATE workspaces SET default_connector='offline_fixture', default_model='offline-template', updated_at=? WHERE id=? AND default_connector=? AND default_model=?",
+          )
+          .run(now, workspaceId, existing.connector, existing.modelId);
+      }
+    });
     return existing;
   }
 

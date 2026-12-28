@@ -250,3 +250,32 @@ test('Company profile knowledge upsert matches v1-v4 schema (F-IPC-01) and works
     db.close();
   }
 });
+
+test('Workspace limits reject invalid bounds and deleting the default model resets workspace route', (t) => {
+  const db = new DesktopDatabase(':memory:');
+  t.after(() => db.close());
+  const ws = db.createWorkspace({ name: 'Bounds', companyName: 'Bounds Studio', timezone: 'UTC' });
+  assert.equal(ws.scheduleTimezone, 'UTC');
+
+  assert.throws(() => db.updateWorkspace(ws.id, { dailyTokenBudget: -10 }), /daily token budget/i);
+  assert.throws(() => db.updateWorkspace(ws.id, { dailyTokenBudget: 12.5 }), /daily token budget/i);
+  assert.throws(() => db.updateWorkspace(ws.id, { monthlyBudgetUsd: -1 }), /monthly/i);
+  assert.throws(() => db.updateWorkspace(ws.id, { maxDelegationDepth: 0 }), /delegation depth/i);
+  assert.throws(() => db.updateWorkspace(ws.id, { maxRetries: 15 }), /retry count/i);
+
+  const model = db.upsertUserModel(ws.id, {
+    label: 'Local Qwen',
+    connector: 'local_ollama',
+    modelId: 'qwen2.5:7b',
+    baseUrl: 'http://127.0.0.1:11434',
+    authMode: 'local',
+    enabled: true,
+    isDefault: true,
+  });
+  assert.equal(db.getWorkspace(ws.id).defaultConnector, 'local_ollama');
+  assert.equal(db.getWorkspace(ws.id).defaultModel, 'qwen2.5:7b');
+
+  db.deleteUserModel(ws.id, model.id);
+  assert.equal(db.getWorkspace(ws.id).defaultConnector, 'offline_fixture');
+  assert.equal(db.getWorkspace(ws.id).defaultModel, 'offline-template');
+});
