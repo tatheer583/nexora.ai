@@ -26,7 +26,24 @@ nexora models remove <id-or-label>
 
 In the repaired source build, `run` and `workflows run` use offline templates unless you explicitly pass `--model-id` with an enabled local Ollama profile ID from `nexora models list --json`. Use the profile ID, not the model tag. For example, replace `PROFILE_ID` in `nexora run "Summarize this task" --model-id PROFILE_ID`. `nexora run` redacts secrets from the full prompt before generating the saved conversation title and cleans up the thread if dispatch fails. Local Ollama requires a running loopback server and an installed model. Live inference remains uncertified. The existing Preview 9 binaries predate this CLI fix.
 
-## Google Colab (Data-Only JSON), Workflows, Approvals & Offline Manifest Inspection
+## Sales, Approvals, Projects, Finance & Company Memory
+```bash
+nexora sales [list] [--json]
+nexora sales add --kind posted --title "Clinic Booking App" --buyer "Al Noor" --country UAE --eligibility confirmed --evidence "Verified RFP"
+nexora sales draft <opportunity-id> [--json]
+nexora approvals [list] [--json]
+nexora approvals approve <proposal-id> --version 1 --note "Reviewed"
+nexora approvals export <proposal-id> --out ./approved-proposal.md
+nexora projects [list] [--json]
+nexora projects win <opportunity-id> [--json]
+nexora finance [summary] [--json]
+nexora finance add --kind invoice_draft --amount 2500.00 --currency USD --ref INV-001
+nexora knowledge [list|search "booking"] [--scope owner_fact] [--json]
+nexora knowledge add --scope owner_fact --title "Delivery Terms" --content "Milestone sign-off"
+nexora knowledge revoke <doc-id>
+```
+
+## Google Colab (Data-Only JSON), Workflows, Usage & Offline Manifest Inspection
 ```bash
 nexora colab status [--json]
 nexora colab export --runtime cpu --title "Synthetic job" --out ./job.json

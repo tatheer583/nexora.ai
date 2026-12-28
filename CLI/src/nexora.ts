@@ -25,10 +25,14 @@ import {
   type UpdateManifest,
 } from '../../Desktop/src/main/core-exports';
 import { handleActivityCommand } from './commands/activity';
-import { handleApprovalsList } from './commands/approvals';
+import { handleApprovalsDecide, handleApprovalsExport, handleApprovalsList } from './commands/approvals';
 import { handleColabExport, handleColabStatus } from './commands/colab';
 import { handleCompanyCommand } from './commands/company';
+import { handleFinanceAdd, handleFinanceSummary } from './commands/finance';
+import { handleKnowledgeAdd, handleKnowledgeList, handleKnowledgeRevoke } from './commands/knowledge';
 import { handleModelsAdd, handleModelsList, handleModelsRemove, handleModelsToggle } from './commands/models';
+import { handleProjectsList, handleProjectsWin } from './commands/projects';
+import { handleSalesAdd, handleSalesDraft, handleSalesList } from './commands/sales';
 import { handleWorkflowRun, handleWorkflowsList } from './commands/workflows';
 
 // scripts/build.mjs injects the package version or the explicit release override.
@@ -55,7 +59,12 @@ const commands: Record<string, string[]> = {
   init: ['company', 'timezone'], doctor: [], agents: [],
   models: ['connector', 'model', 'label', 'base-url', 'default'],
   colab: ['title', 'objective', 'runtime', 'out'],
-  workflows: ['input', 'model-id'], approvals: [],
+  workflows: ['input', 'model-id'],
+  approvals: ['version', 'note', 'out'],
+  sales: ['kind', 'title', 'buyer', 'country', 'industry', 'url', 'budget', 'deadline', 'eligibility', 'evidence'],
+  projects: [],
+  finance: ['kind', 'amount', 'currency', 'ref', 'note', 'project-id'],
+  knowledge: ['scope', 'title', 'content', 'source'],
   company: ['name', 'description', 'industry', 'website', 'auto-fill'],
   activity: ['limit'], run: ['demo', 'model-id'], status: [],
   usage: ['fixture'], license: [], update: ['check', 'manifest'],
@@ -99,6 +108,54 @@ function parseCommand(argv: string[]) {
   } else if (cmd === 'workflows') {
     if (sub !== 'run' ? (rest.length > 1 || (sub && sub !== 'list') || flags.has('input') || flags.has('model-id')) : rest.length > 2)
       throw new Error('Use workflows list or workflows run [ID] --input TASK.');
+  } else if (cmd === 'approvals') {
+    if (!sub || sub === 'list') {
+      if (rest.length > 1 || commands.approvals.some(f => flags.has(f))) throw new Error('Use approvals [list], approve|reject|snooze ID --version N, or export ID [--out FILE].');
+    } else if (['approve', 'reject', 'snooze'].includes(sub)) {
+      if (rest.length !== 2 || !rest[1].trim() || flags.has('out')) throw new Error('Use approvals approve|reject|snooze ID --version N [--note TEXT].');
+    } else if (sub === 'export') {
+      if (rest.length !== 2 || !rest[1].trim() || flags.has('version') || flags.has('note')) throw new Error('Use approvals export ID [--out FILE].');
+    } else {
+      throw new Error('Use approvals [list], approve|reject|snooze ID --version N, or export ID [--out FILE].');
+    }
+  } else if (cmd === 'sales') {
+    if (!sub || sub === 'list') {
+      if (rest.length > 1 || commands.sales.some(f => flags.has(f))) throw new Error('Use sales [list], sales add ..., or sales draft OPP_ID.');
+    } else if (sub === 'add') {
+      if (rest.length !== 1) throw new Error('Use sales add --kind posted|prospect|inbound --title ... --buyer ... --country ... --evidence ....');
+    } else if (sub === 'draft') {
+      if (rest.length !== 2 || !rest[1].trim() || commands.sales.some(f => flags.has(f))) throw new Error('Use sales draft OPP_ID.');
+    } else {
+      throw new Error('Use sales [list], sales add ..., or sales draft OPP_ID.');
+    }
+  } else if (cmd === 'projects') {
+    if (!sub || sub === 'list') {
+      if (rest.length > 1) throw new Error('Use projects [list] or projects win OPP_ID.');
+    } else if (sub === 'win') {
+      if (rest.length !== 2 || !rest[1].trim()) throw new Error('Use projects win OPP_ID.');
+    } else {
+      throw new Error('Use projects [list] or projects win OPP_ID.');
+    }
+  } else if (cmd === 'finance') {
+    if (!sub || sub === 'summary') {
+      if (rest.length > 1 || commands.finance.some(f => flags.has(f))) throw new Error('Use finance [summary] or finance add --kind ... --amount ... --ref ....');
+    } else if (sub === 'add') {
+      if (rest.length !== 1) throw new Error('Use finance add --kind receipt|expense|model_cost|invoice_draft --amount N --currency USD --ref R.');
+    } else {
+      throw new Error('Use finance [summary] or finance add --kind ... --amount ... --ref ....');
+    }
+  } else if (cmd === 'knowledge') {
+    if (!sub || sub === 'list') {
+      if (rest.length > 1 || ['title', 'content', 'source'].some(f => flags.has(f))) throw new Error('Use knowledge [list|search QUERY] [--scope S], knowledge add ..., or knowledge revoke DOC_ID.');
+    } else if (sub === 'search') {
+      if (rest.length < 2 || !rest.slice(1).join(' ').trim() || ['title', 'content', 'source'].some(f => flags.has(f))) throw new Error('Use knowledge search QUERY [--scope S].');
+    } else if (sub === 'add') {
+      if (rest.length !== 1) throw new Error('Use knowledge add --scope S --title T --content C [--source REF].');
+    } else if (sub === 'revoke') {
+      if (rest.length !== 2 || !rest[1].trim() || commands.knowledge.some(f => flags.has(f))) throw new Error('Use knowledge revoke DOC_ID.');
+    } else {
+      throw new Error('Use knowledge [list|search QUERY], knowledge add ..., or knowledge revoke DOC_ID.');
+    }
   } else if (cmd === 'run') {
     if (flags.has('demo') && (rest.length || flags.has('model-id'))) throw new Error('Run --demo separately from an instruction or model.');
     if (!flags.has('demo') && !rest.join(' ').trim()) throw new Error('Provide an instruction or pass --demo.');
@@ -130,7 +187,19 @@ export function printHelp(): string {
     '  nexora colab export [--out FILE] Export job JSON for a separate runner',
     '  nexora workflows [--json]        List configured multi-agent workflows',
     '  nexora workflows run [ID] --input "TASK"  Offline workflow or --model-id ID for local Ollama',
-    '  nexora approvals [--json]        List drafts waiting for manual owner approval',
+    '  nexora approvals [list] [--json] List drafts waiting for manual owner approval',
+    '  nexora approvals approve|reject|snooze <ID> --version <N> [--note TEXT]',
+    '  nexora approvals export <ID> [--out FILE]  Export an approved proposal as Markdown',
+    '  nexora sales [list] [--json]     List posted opportunities, prospects, and inbound leads',
+    '  nexora sales add --kind posted --title T --buyer B --country C --evidence E',
+    '  nexora sales draft <OPP_ID>      Create or open a proposal draft for an opportunity',
+    '  nexora projects [list] [--json]  List confirmed client delivery projects',
+    '  nexora projects win <OPP_ID>     Confirm an open posted opportunity as a won project',
+    '  nexora finance [summary] [--json] Show multi-currency ledger totals (demo excluded)',
+    '  nexora finance add --kind receipt|expense|model_cost|invoice_draft --amount N --currency USD --ref R',
+    '  nexora knowledge [list|search Q] [--scope S]  Search scoped Company Memory',
+    '  nexora knowledge add --scope S --title T --content C [--source REF]',
+    '  nexora knowledge revoke <DOC_ID> Revoke a knowledge document',
     '  nexora company [--name N] [--description D] [--auto-fill]  View or update company profile',
     '  nexora activity [--limit N]      Show recent local workspace audit log entries',
     '  nexora run --demo                Run the labeled offline Dubai restaurant fixture workflow',
@@ -154,7 +223,7 @@ export async function runCli(argv: string[]): Promise<{ code: number; stdout: st
   if (argv.length === 0 || argv.includes('--help') || argv.includes('-h') || argv[0] === 'help') {
     return { code: 0, stdout: printHelp() + '\n', stderr: '' };
   }
-  if (argv.includes('--version') || argv.includes('-v') || argv[0] === 'version') {
+  if ((argv.length === 1 && (argv[0] === '--version' || argv[0] === '-v')) || argv[0] === 'version') {
     return { code: 0, stdout: `nexora ${CLI_VERSION}\n`, stderr: '' };
   }
 
@@ -503,7 +572,117 @@ export async function runCli(argv: string[]): Promise<{ code: number; stdout: st
     }
 
     if (cmd === 'approvals') {
-      return handleApprovalsList(business, ws.id, asJson);
+      const sub = rest[0] || 'list';
+      if (sub === 'list') {
+        return handleApprovalsList(business, ws.id, asJson);
+      }
+      if (sub === 'approve' || sub === 'reject' || sub === 'snooze') {
+        const decision = sub === 'approve' ? 'approved' : sub === 'reject' ? 'rejected' : 'snoozed';
+        return handleApprovalsDecide(
+          business,
+          ws.id,
+          ws.role,
+          { proposalId: rest[1], versionRaw: flags.get('version'), decision, note: flags.get('note') },
+          asJson,
+        );
+      }
+      if (sub === 'export') {
+        return handleApprovalsExport(business, ws.id, { proposalId: rest[1], outPath: flags.get('out') }, asJson);
+      }
+      return { code: 1, stdout: '', stderr: `Unknown approvals subcommand "${sub}".\n` };
+    }
+
+    if (cmd === 'sales') {
+      const sub = rest[0] || 'list';
+      if (sub === 'list') {
+        return handleSalesList(business, ws.id, asJson);
+      }
+      if (sub === 'add') {
+        return handleSalesAdd(
+          business,
+          ws.id,
+          ws.role,
+          {
+            kind: flags.get('kind'),
+            title: flags.get('title'),
+            buyer: flags.get('buyer'),
+            country: flags.get('country'),
+            industry: flags.get('industry'),
+            url: flags.get('url'),
+            budget: flags.get('budget'),
+            deadline: flags.get('deadline'),
+            eligibility: flags.get('eligibility'),
+            evidence: flags.get('evidence'),
+          },
+          asJson,
+        );
+      }
+      if (sub === 'draft') {
+        return handleSalesDraft(business, ws.id, rest[1], asJson);
+      }
+      return { code: 1, stdout: '', stderr: `Unknown sales subcommand "${sub}".\n` };
+    }
+
+    if (cmd === 'projects') {
+      const sub = rest[0] || 'list';
+      if (sub === 'list') {
+        return handleProjectsList(business, ws.id, asJson);
+      }
+      if (sub === 'win') {
+        return handleProjectsWin(business, ws.id, rest[1], ws.role, asJson);
+      }
+      return { code: 1, stdout: '', stderr: `Unknown projects subcommand "${sub}".\n` };
+    }
+
+    if (cmd === 'finance') {
+      const sub = rest[0] || 'summary';
+      if (sub === 'summary') {
+        return handleFinanceSummary(business, ws.id, asJson);
+      }
+      if (sub === 'add') {
+        return handleFinanceAdd(
+          business,
+          ws.id,
+          ws.role,
+          {
+            kind: flags.get('kind'),
+            amount: flags.get('amount'),
+            currency: flags.get('currency'),
+            ref: flags.get('ref'),
+            note: flags.get('note'),
+            projectId: flags.get('project-id'),
+          },
+          asJson,
+        );
+      }
+      return { code: 1, stdout: '', stderr: `Unknown finance subcommand "${sub}".\n` };
+    }
+
+    if (cmd === 'knowledge') {
+      const sub = rest[0] || 'list';
+      if (sub === 'list') {
+        return handleKnowledgeList(business, ws.id, { scope: flags.get('scope') }, asJson);
+      }
+      if (sub === 'search') {
+        return handleKnowledgeList(business, ws.id, { query: rest.slice(1).join(' ').trim(), scope: flags.get('scope') }, asJson);
+      }
+      if (sub === 'add') {
+        return handleKnowledgeAdd(
+          business,
+          ws.id,
+          {
+            scope: flags.get('scope'),
+            title: flags.get('title'),
+            content: flags.get('content'),
+            source: flags.get('source'),
+          },
+          asJson,
+        );
+      }
+      if (sub === 'revoke') {
+        return handleKnowledgeRevoke(business, ws.id, rest[1], asJson);
+      }
+      return { code: 1, stdout: '', stderr: `Unknown knowledge subcommand "${sub}".\n` };
     }
 
     if (cmd === 'company') {
