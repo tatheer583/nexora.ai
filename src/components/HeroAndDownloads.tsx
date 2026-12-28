@@ -191,7 +191,7 @@ export const HeroSection: React.FC<{ manifest: ReleasesManifest }> = ({ manifest
             v{manifest.latestVersion} <ArrowUpRight size={12} />
           </a>
         </div>
-        <h1 id="home-heading">Local AI workforce.<br /><span>You approve every step.</span></h1>
+        <h1 id="home-heading">Local AI workforce.<br /><span>You control approvals.</span></h1>
         <p className="hero-lead">
           Run multi-role workflows in local SQLite — offline-first, with optional local Ollama.
         </p>

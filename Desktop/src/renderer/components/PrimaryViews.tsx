@@ -1073,14 +1073,22 @@ export const ApprovalsView: React.FC<{
   proposals: ProposalDraft[];
   opportunities: OpportunityRecord[];
   audit: ApprovalAuditRecord[];
+  initialSelectedId?: string | null;
   onEditProposal: (id: string, patch: { body: string; estimatedPriceUsd: number; expectedVersion: number }) => Promise<void>;
   onDecide: (id: string, version: number, decision: 'approved' | 'rejected' | 'snoozed', note: string) => Promise<void>;
   onCopyApproved: (id: string) => Promise<void>;
   onExportApproved?: (id: string) => Promise<string | null>;
-}> = ({ proposals, opportunities, audit, onEditProposal, onDecide, onCopyApproved, onExportApproved }) => {
+}> = ({ proposals, opportunities, audit, initialSelectedId, onEditProposal, onDecide, onCopyApproved, onExportApproved }) => {
   const [selectedId, setSelectedId] = useState(() =>
-    proposals.find(p => p.status === 'pending_approval' && !p.isDemoFixture)?.id ?? proposals[0]?.id ?? '',
+    (initialSelectedId && proposals.some((p) => p.id === initialSelectedId) ? initialSelectedId : null) ??
+    proposals.find(p => p.status === 'pending_approval' && !p.isDemoFixture)?.id ??
+    proposals[0]?.id ?? '',
   );
+  React.useEffect(() => {
+    if (initialSelectedId && proposals.some((p) => p.id === initialSelectedId)) {
+      setSelectedId(initialSelectedId);
+    }
+  }, [initialSelectedId, proposals]);
   const active = proposals.find((p) => p.id === selectedId) || proposals[0] || null;
   const opp = active ? opportunities.find((o) => o.id === active.opportunityId) || null : null;
 

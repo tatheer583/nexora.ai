@@ -89,7 +89,7 @@
   font-weight: 400;
 }
 .phone-field textarea { resize: vertical; min-height: 88px; }
-.phone-field :is(input, textarea)::placeholder { color: #71717a; }
+.phone-field :is(input, textarea)::placeholder { color: #a1a1aa; }
 .phone-tools { flex-wrap: wrap; }
 .phone-tools > * { flex: 1 1 auto; padding-inline: 10px; font-size: 13px; }
 .phone-hint { margin-block: 11px; color: #a1a1aa; font-size: 12px; }

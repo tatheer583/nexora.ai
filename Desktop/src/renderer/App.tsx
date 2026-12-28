@@ -74,6 +74,7 @@ export const App: React.FC = () => {
   const [workflows, setWorkflows] = useState<WorkflowDefinition[]>([]);
   const [runs, setRuns] = useState<RunRecord[]>([]);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
+  const [selectedProposalId, setSelectedProposalId] = useState<string | null>(null);
   const [opportunities, setOpportunities] = useState<OpportunityRecord[]>([]);
   const [proposals, setProposals] = useState<ProposalDraft[]>([]);
   const [approvalAudit, setApprovalAudit] = useState<ApprovalAuditRecord[]>([]);
@@ -665,6 +666,7 @@ export const App: React.FC = () => {
               proposals={proposals}
               opportunities={opportunities}
               audit={approvalAudit}
+              initialSelectedId={selectedProposalId}
               onEditProposal={async (id, patch) => {
                 await window.nexora.proposals.edit(workspace.id, id, patch);
                 await loadWorkspaceData(workspace.id);
@@ -801,8 +803,9 @@ export const App: React.FC = () => {
                 await loadWorkspaceData(workspace.id);
               }}
               onDraftProposal={async (oppId) => {
-                await window.nexora.sales.draftProposal(workspace.id, oppId);
+                const res = (await window.nexora.sales.draftProposal(workspace.id, oppId)) as { draft?: { id?: string } };
                 await loadWorkspaceData(workspace.id);
+                if (res?.draft?.id) setSelectedProposalId(res.draft.id);
                 setToast('Proposal draft ready for owner review in Approvals.');
                 navigateTo('approvals');
               }}

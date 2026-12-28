@@ -270,7 +270,7 @@ export const InteractiveDemoSection: React.FC = () => {
             </div>
             <div className="p-4 flex-1 flex items-center">
               <div className="w-full p-3 rounded-lg bg-[#0d0d11] border border-white/[0.07] font-mono text-xs text-emerald-300 leading-relaxed">
-                &gt; {current.output}
+                &gt; {current.needsApproval && approved ? 'Proposal v1 approved (manual export unlocked) · Automatic messages sent: 0.' : current.output}
               </div>
             </div>
           </div>

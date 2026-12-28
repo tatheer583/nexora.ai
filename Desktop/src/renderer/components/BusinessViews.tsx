@@ -47,7 +47,7 @@ export const SalesView: React.FC<{
   const [sourceUrl, setSourceUrl] = useState('');
   const [budgetText, setBudgetText] = useState('');
   const [deadline, setDeadline] = useState('');
-  const [eligibility, setEligibility] = useState<OpportunityRecord['eligibility']>('confirmed');
+  const [eligibility, setEligibility] = useState<OpportunityRecord['eligibility']>('unclear');
   const [evidence, setEvidence] = useState('');
   const [savingNew, setSavingNew] = useState(false);
 
@@ -183,6 +183,7 @@ export const SalesView: React.FC<{
                   setSourceUrl('');
                   setBudgetText('');
                   setDeadline('');
+                  setEligibility('unclear');
                   setEvidence('');
                   setShowAdd(false);
                   setSalesStatus('Opportunity saved to your local pipeline.');
@@ -245,7 +246,7 @@ export const SalesView: React.FC<{
                   <td><span className={`pill ${statusPillClass(o.status)}`}>{o.status}</span></td>
                   <td>
                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                      {o.status !== 'closed_rejected' && o.status !== 'suppressed' && o.status !== 'lost' && (
+                      {o.status !== 'closed_rejected' && o.status !== 'suppressed' && o.status !== 'lost' && o.status !== 'won' && (
                         <button
                           className="btn btn-sm"
                           disabled={busyId === o.id}
