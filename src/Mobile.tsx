@@ -39,6 +39,18 @@ export default function Mobile() {
   const [importing, setImporting] = useState(false);
   const session = useRef(0);
   const focusReturn = useRef<HTMLButtonElement | null>(null);
+  const editorTitle = useRef<HTMLHeadingElement>(null);
+  const returnTo = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (index !== null) {
+      editorTitle.current?.focus({ preventScroll: true });
+    } else if (returnTo.current !== null) {
+      const row = document.getElementById('task-row-' + returnTo.current);
+      (row ?? focusReturn.current)?.focus();
+      returnTo.current = null;
+    }
+  }, [index]);
   const dirty = index !== null && JSON.stringify(tasks?.[index] ?? blank) !== JSON.stringify(draft);
 
   useEffect(() => {
@@ -94,10 +106,10 @@ export default function Mobile() {
   function closeEditor() {
     session.current++;
     setImporting(false);
+    returnTo.current = index;
     setIndex(null);
     setDraft(blank);
     notify('');
-    requestAnimationFrame(() => focusReturn.current?.focus({ preventScroll: true }));
   }
 
   function change(update: Partial<Task>) {
@@ -191,7 +203,7 @@ export default function Mobile() {
                       task.done ? 'Task reopened.' : 'Task completed.')}>
                     {task.done ? <Check className="text-emerald-400" /> : <Circle size={21} />}
                   </button>
-                  <button className="phone-title" onClick={() => edit(i, task)}>
+                  <button id={'task-row-' + i} className="phone-title" onClick={() => edit(i, task)}>
                     <span>
                       <strong className={task.done ? 'line-through text-zinc-400' : ''}>{task.title}</strong>
                       <small>{task.done ? 'Done' : 'Open'} · {task.app}</small>
@@ -230,7 +242,7 @@ export default function Mobile() {
               save(next, 'Saved in this browser.');
             }}><Check size={17} /> Save task</button>
           </div>
-          <h1>{isNew ? 'New task' : 'Edit task'}</h1>
+          <h1 tabIndex={-1} ref={editorTitle}>{isNew ? 'New task' : 'Edit task'}</h1>
           <label className="phone-field">Task
             <input maxLength={140} value={draft.title} placeholder="e.g. Review a project brief" onChange={e => change({ title: e.target.value })} />
           </label>
