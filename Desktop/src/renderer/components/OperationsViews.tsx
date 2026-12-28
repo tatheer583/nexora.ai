@@ -723,6 +723,7 @@ export const ConnectionsView: React.FC<{
   onToggleModel: (id: string, enabled: boolean) => Promise<void>;
   onRemoveModel: (id: string) => Promise<void>;
   onTestModel: (id: string) => Promise<ConnectionChecks>;
+  onDiscoverOllama?: (baseUrl: string) => Promise<ConnectionChecks>;
   onUpdateWorkspace: (patch: Partial<WorkspaceRecord>) => Promise<void>;
   onExportColabJob: (title: string, objective: string, runtime: 'cpu' | 't4' | 'l4') => Promise<string>;
   onImportColabResult: (rawJson: string) => Promise<{ accepted: boolean; reason: string }>;
@@ -739,6 +740,7 @@ export const ConnectionsView: React.FC<{
   onToggleModel,
   onRemoveModel,
   onTestModel,
+  onDiscoverOllama,
   onUpdateWorkspace,
   onExportColabJob,
   onImportColabResult,
@@ -755,6 +757,8 @@ export const ConnectionsView: React.FC<{
   const [baseUrl, setBaseUrl] = useState(tpl.defaultBaseUrl);
   const [makeDefault, setMakeDefault] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [scanningOllama, setScanningOllama] = useState(false);
+  const [discoveredOllama, setDiscoveredOllama] = useState<string[]>([]);
   const [feedback, setFeedback] = useState('');
 
   // Local file exchange only. A new visit must not reuse a previous chat's text.
@@ -904,7 +908,52 @@ export const ConnectionsView: React.FC<{
             {tpl.needsBaseUrl && (
               <div className="field">
                 <label htmlFor="profile-server">{isSelectedHeld ? 'Base URL (no credentials)' : 'Local server address'}</label>
-                <input id="profile-server" className="input mono" value={baseUrl} onChange={e => setBaseUrl(e.target.value)} placeholder={tpl.defaultBaseUrl} />
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <input id="profile-server" className="input mono" value={baseUrl} onChange={e => setBaseUrl(e.target.value)} placeholder={tpl.defaultBaseUrl} />
+                  {!isSelectedHeld && onDiscoverOllama && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      disabled={scanningOllama || busy}
+                      onClick={async () => {
+                        setScanningOllama(true);
+                        setFeedback('');
+                        try {
+                          const res = await onDiscoverOllama(baseUrl.trim() || 'http://127.0.0.1:11434');
+                          const found = (res.models || []).map((m) => m.id);
+                          setDiscoveredOllama(found);
+                          setFeedback(
+                            found.length > 0
+                              ? `Found ${found.length} local Ollama model(s). Select one below, then click Add model.`
+                              : res.detail || 'No local Ollama models detected on that loopback address.',
+                          );
+                        } catch (err) {
+                          setDiscoveredOllama([]);
+                          setFeedback(String((err as Error)?.message || 'Could not scan local Ollama.'));
+                        } finally {
+                          setScanningOllama(false);
+                        }
+                      }}
+                    >
+                      {scanningOllama ? 'Scanning…' : 'Scan Local Ollama'}
+                    </button>
+                  )}
+                </div>
+                {!isSelectedHeld && discoveredOllama.length > 0 && (
+                  <div className="tag-strip" style={{ marginTop: 8 }}>
+                    {discoveredOllama.map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        className="tag-chip"
+                        style={{ cursor: 'pointer', color: modelId === m ? 'var(--text)' : undefined, borderColor: modelId === m ? 'var(--ok)' : undefined }}
+                        onClick={() => setModelId(m)}
+                      >
+                        ✓ {m}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
 

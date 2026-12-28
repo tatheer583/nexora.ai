@@ -13,23 +13,50 @@ import { statusPillClass } from './PrimaryViews';
 // ==================== 7. OPPORTUNITIES / SALES VIEW ====================
 export const SalesView: React.FC<{
   opportunities: OpportunityRecord[];
+  onCreateOpportunity: (input: {
+    kind: OpportunityRecord['kind'];
+    title: string;
+    buyer: string;
+    country: string;
+    industry?: string;
+    sourceUrl?: string;
+    deadline?: string | null;
+    eligibility?: OpportunityRecord['eligibility'];
+    budgetText?: string;
+    evidence: string;
+  }) => Promise<void>;
+  onUpdateStatus: (oppId: string, status: OpportunityRecord['status']) => Promise<void>;
+  onDraftProposal: (oppId: string) => Promise<void>;
   onConfirmWin: (oppId: string) => Promise<void>;
   onExportCrm: () => Promise<string>;
   onOpenExternal: (url: string) => void;
-}> = ({ opportunities, onConfirmWin, onExportCrm, onOpenExternal }) => {
+}> = ({ opportunities, onCreateOpportunity, onUpdateStatus, onDraftProposal, onConfirmWin, onExportCrm, onOpenExternal }) => {
   const [tab, setTab] = useState<'posted' | 'prospect' | 'inbound' | 'closed'>('posted');
   const [crmJsonPreview, setCrmJsonPreview] = useState('');
   const [salesError, setSalesError] = useState('');
+  const [salesStatus, setSalesStatus] = useState('');
   const [exportingCrm, setExportingCrm] = useState(false);
-  const [confirmingId, setConfirmingId] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [showAdd, setShowAdd] = useState(false);
+
+  const [kind, setKind] = useState<OpportunityRecord['kind']>('posted');
+  const [title, setTitle] = useState('');
+  const [buyer, setBuyer] = useState('');
+  const [country, setCountry] = useState('');
+  const [industry, setIndustry] = useState('');
+  const [sourceUrl, setSourceUrl] = useState('');
+  const [budgetText, setBudgetText] = useState('');
+  const [deadline, setDeadline] = useState('');
+  const [eligibility, setEligibility] = useState<OpportunityRecord['eligibility']>('confirmed');
+  const [evidence, setEvidence] = useState('');
+  const [savingNew, setSavingNew] = useState(false);
 
   const filtered = opportunities.filter((o) => {
-    if (tab === 'closed') return o.status === 'closed_rejected' || o.status === 'suppressed';
-    return o.kind === tab && o.status !== 'closed_rejected' && o.status !== 'suppressed';
+    if (tab === 'closed') return o.status === 'closed_rejected' || o.status === 'suppressed' || o.status === 'lost';
+    return o.kind === tab && o.status !== 'closed_rejected' && o.status !== 'suppressed' && o.status !== 'lost';
   });
-  const categoryCount = (kind: OpportunityRecord['kind']) => opportunities.filter(o =>
-    o.kind === kind && o.status !== 'closed_rejected' && o.status !== 'suppressed',
-  ).length;
+  const categoryCount = (k: OpportunityRecord['kind']) =>
+    opportunities.filter((o) => o.kind === k && o.status !== 'closed_rejected' && o.status !== 'suppressed' && o.status !== 'lost').length;
 
   return (
     <div>
@@ -40,25 +67,137 @@ export const SalesView: React.FC<{
             Real posted opportunities and speculative business prospects are kept strictly separate. Local previews omit demo records, evidence and drafts.
           </p>
         </div>
-        <button
-          className="btn btn-sm"
-          disabled={exportingCrm}
-          onClick={async () => {
-            setSalesError('');
-            setExportingCrm(true);
-            try {
-              const out = await onExportCrm();
-              setCrmJsonPreview(out);
-            } catch {
-              setSalesError('Could not build the local opportunity summary.');
-            } finally {
-              setExportingCrm(false);
-            }
-          }}
-        >
-          {exportingCrm ? 'Loading…' : 'Preview summary'}
-        </button>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          <button className="btn btn-primary btn-sm" onClick={() => setShowAdd((v) => !v)}>
+            {showAdd ? 'Close Form' : '+ Add Opportunity'}
+          </button>
+          <button
+            className="btn btn-sm"
+            disabled={exportingCrm}
+            onClick={async () => {
+              setSalesError('');
+              setExportingCrm(true);
+              try {
+                const out = await onExportCrm();
+                setCrmJsonPreview(out);
+              } catch {
+                setSalesError('Could not build the local opportunity summary.');
+              } finally {
+                setExportingCrm(false);
+              }
+            }}
+          >
+            {exportingCrm ? 'Loading…' : 'Preview summary'}
+          </button>
+        </div>
       </div>
+
+      {salesStatus && <div role="status" className="banner banner-ok">{salesStatus}</div>}
+      {salesError && <div role="alert" className="banner banner-danger">{salesError}</div>}
+
+      {showAdd && (
+        <div className="card">
+          <h3 className="card-title" style={{ marginBottom: 10 }}>Record Verified Opportunity or Lead</h3>
+          <div className="grid-3">
+            <div className="field">
+              <label htmlFor="opp-kind">Category</label>
+              <select id="opp-kind" className="select" value={kind} onChange={(e) => setKind(e.target.value as OpportunityRecord['kind'])}>
+                <option value="posted">Posted Project / RFP</option>
+                <option value="prospect">Speculative Prospect</option>
+                <option value="inbound">Inbound Enquiry</option>
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="opp-title">Title</label>
+              <input id="opp-title" className="input" placeholder="e.g. Clinic Booking & Intake Web App" value={title} onChange={(e) => setTitle(e.target.value)} />
+            </div>
+            <div className="field">
+              <label htmlFor="opp-buyer">Client / Buyer</label>
+              <input id="opp-buyer" className="input" placeholder="e.g. Al Noor Medical" value={buyer} onChange={(e) => setBuyer(e.target.value)} />
+            </div>
+          </div>
+          <div className="grid-4" style={{ marginTop: 8 }}>
+            <div className="field">
+              <label htmlFor="opp-country">Country / Market</label>
+              <input id="opp-country" className="input" placeholder="UAE / UK / USA" value={country} onChange={(e) => setCountry(e.target.value)} />
+            </div>
+            <div className="field">
+              <label htmlFor="opp-industry">Industry</label>
+              <input id="opp-industry" className="input" placeholder="Healthcare / Retail" value={industry} onChange={(e) => setIndustry(e.target.value)} />
+            </div>
+            <div className="field">
+              <label htmlFor="opp-budget">Budget</label>
+              <input id="opp-budget" className="input" placeholder="e.g. $3,500" value={budgetText} onChange={(e) => setBudgetText(e.target.value)} />
+            </div>
+            <div className="field">
+              <label htmlFor="opp-deadline">Deadline (YYYY-MM-DD)</label>
+              <input id="opp-deadline" className="input" placeholder="2027-02-15" value={deadline} onChange={(e) => setDeadline(e.target.value)} />
+            </div>
+          </div>
+          <div className="grid-2" style={{ marginTop: 8 }}>
+            <div className="field">
+              <label htmlFor="opp-url">Official HTTPS Source URL (optional)</label>
+              <input id="opp-url" className="input" placeholder="https://..." value={sourceUrl} onChange={(e) => setSourceUrl(e.target.value)} />
+            </div>
+            <div className="field">
+              <label htmlFor="opp-elig">Remote Eligibility</label>
+              <select id="opp-elig" className="select" value={eligibility} onChange={(e) => setEligibility(e.target.value as OpportunityRecord['eligibility'])}>
+                <option value="confirmed">Confirmed remote eligible</option>
+                <option value="unclear">Needs verification</option>
+                <option value="not_applicable">Not applicable (prospect)</option>
+                <option value="ineligible">Ineligible</option>
+              </select>
+            </div>
+          </div>
+          <div className="field" style={{ marginTop: 8 }}>
+            <label htmlFor="opp-evidence">Verified Evidence / Notes</label>
+            <textarea id="opp-evidence" className="textarea" style={{ minHeight: 68 }} placeholder="Key verified requirements, pain points, and source context..." value={evidence} onChange={(e) => setEvidence(e.target.value)} />
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 8 }}>
+            <button className="btn btn-sm" onClick={() => setShowAdd(false)}>Cancel</button>
+            <button
+              className="btn btn-primary btn-sm"
+              disabled={savingNew || !title.trim() || !buyer.trim() || !country.trim() || !evidence.trim()}
+              onClick={async () => {
+                setSalesError('');
+                setSalesStatus('');
+                setSavingNew(true);
+                try {
+                  await onCreateOpportunity({
+                    kind,
+                    title: title.trim(),
+                    buyer: buyer.trim(),
+                    country: country.trim(),
+                    industry: industry.trim(),
+                    sourceUrl: sourceUrl.trim() || undefined,
+                    budgetText: budgetText.trim(),
+                    deadline: deadline.trim() || null,
+                    eligibility,
+                    evidence: evidence.trim(),
+                  });
+                  setTab(eligibility === 'ineligible' ? 'closed' : kind);
+                  setTitle('');
+                  setBuyer('');
+                  setCountry('');
+                  setIndustry('');
+                  setSourceUrl('');
+                  setBudgetText('');
+                  setDeadline('');
+                  setEvidence('');
+                  setShowAdd(false);
+                  setSalesStatus('Opportunity saved to your local pipeline.');
+                } catch (err) {
+                  setSalesError(String((err as Error)?.message || 'Could not save opportunity.'));
+                } finally {
+                  setSavingNew(false);
+                }
+              }}
+            >
+              {savingNew ? 'Saving…' : 'Save Opportunity'}
+            </button>
+          </div>
+        </div>
+      )}
 
       <div style={{ display: 'flex', gap: 6, marginBottom: 12, flexWrap: 'wrap' }}>
         <button className={`btn btn-sm ${tab === 'posted' ? 'btn-primary' : ''}`} onClick={() => setTab('posted')}>
@@ -71,11 +210,10 @@ export const SalesView: React.FC<{
           Inbound ({categoryCount('inbound')})
         </button>
         <button className={`btn btn-sm ${tab === 'closed' ? 'btn-primary' : ''}`} onClick={() => setTab('closed')}>
-          Closed / Rejected ({opportunities.filter((o) => o.status === 'closed_rejected' || o.status === 'suppressed').length})
+          Closed / Rejected ({opportunities.filter((o) => o.status === 'closed_rejected' || o.status === 'suppressed' || o.status === 'lost').length})
         </button>
       </div>
 
-      {salesError && <div role="alert" className="banner banner-danger">{salesError}</div>}
       <div className="card">
         <div className="table-wrap">
           <table>
@@ -84,13 +222,20 @@ export const SalesView: React.FC<{
             </thead>
             <tbody>
               {filtered.length === 0 && (
-                <tr><td colSpan={7} className="muted">No items in this category yet.</td></tr>
+                <tr><td colSpan={7} className="muted">No items in this category yet. Click &ldquo;+ Add Opportunity&rdquo; to record one.</td></tr>
               )}
               {filtered.map((o) => (
                 <tr key={o.id}>
                   <td>
                     <strong>{o.title}</strong> {o.isDemoFixture && <span className="pill pill-warn">Fixture</span>}
-                    <div className="muted">{o.buyer} · <a href="#" style={{ color: 'var(--accent)' }} onClick={(e) => { e.preventDefault(); onOpenExternal(o.sourceUrl); }}>{o.sourceUrl}</a></div>
+                    <div className="muted">
+                      {o.buyer} ·{' '}
+                      {o.sourceUrl.startsWith('https://') ? (
+                        <a href="#" style={{ color: 'var(--accent)' }} onClick={(e) => { e.preventDefault(); onOpenExternal(o.sourceUrl); }}>{o.sourceUrl}</a>
+                      ) : (
+                        <span className="mono">{o.sourceUrl}</span>
+                      )}
+                    </div>
                     <div className="muted" style={{ marginTop: 3 }}>{o.evidence}</div>
                   </td>
                   <td>{o.country}</td>
@@ -99,22 +244,62 @@ export const SalesView: React.FC<{
                   <td className="mono">{o.deadline ? o.deadline.slice(0, 10) : '—'}</td>
                   <td><span className={`pill ${statusPillClass(o.status)}`}>{o.status}</span></td>
                   <td>
-                    {o.kind === 'posted' && o.status === 'open' && (
-                      <button
-                        className="btn btn-primary btn-sm"
-                        disabled={confirmingId === o.id}
-                        onClick={async () => {
-                          if (confirmingId) return;
-                          setSalesError('');
-                          setConfirmingId(o.id);
-                          try { await onConfirmWin(o.id); }
-                          catch { setSalesError('Could not create a project. Check owner access and opportunity status.'); }
-                          finally { setConfirmingId(null); }
-                        }}
-                      >
-                        {confirmingId === o.id ? 'Creating…' : o.isDemoFixture ? 'Create demo project' : 'Confirm Win → Project'}
-                      </button>
-                    )}
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      {o.status !== 'closed_rejected' && o.status !== 'suppressed' && o.status !== 'lost' && (
+                        <button
+                          className="btn btn-sm"
+                          disabled={busyId === o.id}
+                          onClick={async () => {
+                            if (busyId) return;
+                            setSalesError('');
+                            setBusyId(o.id);
+                            try { await onDraftProposal(o.id); }
+                            catch (err) { setSalesError(String((err as Error)?.message || 'Could not draft proposal.')); }
+                            finally { setBusyId(null); }
+                          }}
+                        >
+                          Draft Proposal
+                        </button>
+                      )}
+                      {o.kind === 'posted' && o.status === 'open' && (
+                        <button
+                          className="btn btn-primary btn-sm"
+                          disabled={busyId === o.id}
+                          onClick={async () => {
+                            if (busyId) return;
+                            setSalesError('');
+                            setBusyId(o.id);
+                            try { await onConfirmWin(o.id); }
+                            catch { setSalesError('Could not create a project. Check owner access and opportunity status.'); }
+                            finally { setBusyId(null); }
+                          }}
+                        >
+                          {busyId === o.id ? 'Working…' : o.isDemoFixture ? 'Create demo project' : 'Confirm Win → Project'}
+                        </button>
+                      )}
+                      {o.status !== 'won' && (
+                        <button
+                          className="btn btn-sm"
+                          disabled={busyId === o.id}
+                          onClick={async () => {
+                            if (busyId) return;
+                            setSalesError('');
+                            setBusyId(o.id);
+                            const nextStatus = o.status === 'suppressed' || o.status === 'closed_rejected' || o.status === 'lost' ? 'open' : 'suppressed';
+                            try {
+                              await onUpdateStatus(o.id, nextStatus);
+                              setSalesStatus(nextStatus === 'open' ? 'Reopened opportunity.' : 'Archived opportunity.');
+                            } catch (err) {
+                              setSalesError(String((err as Error)?.message || 'Could not update status.'));
+                            } finally {
+                              setBusyId(null);
+                            }
+                          }}
+                        >
+                          {o.status === 'suppressed' || o.status === 'closed_rejected' || o.status === 'lost' ? 'Reopen' : 'Archive'}
+                        </button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -137,36 +322,274 @@ export const SalesView: React.FC<{
 };
 
 // ==================== 8. PROJECTS VIEW ====================
-export const ProjectsView: React.FC<{ projects: ProjectRecord[] }> = ({ projects }) => (
-  <div>
-    <h2 className="card-title" style={{ marginBottom: 10 }}>Delivery Projects (Founder-Confirmed Wins Only)</h2>
-    {projects.length === 0 ? (
-      <div className="card">
-        <p className="muted" style={{ margin: 0 }}>
-          No active client projects yet. Only an opportunity explicitly confirmed as Won by the owner in Opportunities creates a linked delivery workspace.
-        </p>
-      </div>
-    ) : (
-      projects.map((p) => (
-        <div key={p.id} className="card">
-          <div className="card-header">
-            <div>
-              <h3 className="card-title">{p.name} {p.isDemoFixture && <span className="pill pill-warn">Demo project</span>}</h3>
-              <div className="muted">Client: {p.client} · Invoice Draft: <span className="mono">{p.invoiceDraftRef}</span></div>
-            </div>
-            <span className={`pill ${statusPillClass(p.status)}`}>{p.status}</span>
-          </div>
-          <p>{p.scope}</p>
-          <div className="grid-3">
-            <div className="stat-card"><strong>Design Preview</strong><p className="muted">{p.designPreviewNote}</p></div>
-            <div className="stat-card"><strong>Code Review</strong><p className="muted">{p.codeReviewNote}</p></div>
-            <div className="stat-card"><strong>QA Evidence</strong><p className="muted">{p.qaEvidence}</p></div>
-          </div>
+export const ProjectsView: React.FC<{
+  projects: ProjectRecord[];
+  onUpdateProject: (
+    projectId: string,
+    patch: Partial<Pick<ProjectRecord, 'status' | 'scope' | 'designPreviewNote' | 'codeReviewNote' | 'qaEvidence' | 'milestones' | 'deliveryChecklist'>>,
+  ) => Promise<void>;
+  onCreateDraftInvoice: (projectId: string, amountCents: number, currency: string, reference: string, note: string) => Promise<void>;
+}> = ({ projects, onUpdateProject, onCreateDraftInvoice }) => {
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [projError, setProjError] = useState('');
+  const [projStatus, setProjStatus] = useState('');
+  const [newMilestone, setNewMilestone] = useState<Record<string, { title: string; due: string }>>({});
+  const [invoiceProjectId, setInvoiceProjectId] = useState<string | null>(null);
+  const [invoiceAmount, setInvoiceAmount] = useState('');
+  const [invoiceCurrency, setInvoiceCurrency] = useState('USD');
+
+  const savePatch = async (
+    projectId: string,
+    patch: Parameters<typeof onUpdateProject>[1],
+    okMsg: string,
+  ) => {
+    if (busyId) return;
+    setBusyId(projectId);
+    setProjError('');
+    setProjStatus('');
+    try {
+      await onUpdateProject(projectId, patch);
+      setProjStatus(okMsg);
+    } catch (err) {
+      setProjError(String((err as Error)?.message || 'Could not update project.'));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  return (
+    <div>
+      <h2 className="card-title" style={{ marginBottom: 10 }}>Delivery Projects (Founder-Confirmed Wins Only)</h2>
+      {projError && <div role="alert" className="banner banner-danger">{projError}</div>}
+      {projStatus && <div role="status" className="banner banner-ok">{projStatus}</div>}
+
+      {projects.length === 0 ? (
+        <div className="card">
+          <p className="muted" style={{ margin: 0 }}>
+            No active client projects yet. Only an opportunity explicitly confirmed as Won by the owner in Opportunities creates a linked delivery workspace.
+          </p>
         </div>
-      ))
-    )}
-  </div>
-);
+      ) : (
+        projects.map((p) => {
+          const doneMilestones = p.milestones.filter((m) => m.done).length;
+          const draft = newMilestone[p.id] ?? { title: '', due: '' };
+          return (
+            <div key={p.id} className="card">
+              <div className="card-header">
+                <div>
+                  <h3 className="card-title">{p.name} {p.isDemoFixture && <span className="pill pill-warn">Demo project</span>}</h3>
+                  <div className="muted">
+                    Client: {p.client} · Invoice Ref: <span className="mono">{p.invoiceDraftRef}</span> · Milestones: <span className="mono">{doneMilestones}/{p.milestones.length}</span>
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <select
+                    aria-label={`Status for ${p.name}`}
+                    className="select"
+                    style={{ width: 'auto', minWidth: 130 }}
+                    disabled={busyId === p.id}
+                    value={p.status}
+                    onChange={(e) => void savePatch(p.id, { status: e.target.value as ProjectRecord['status'] }, `Updated status for ${p.name}.`)}
+                  >
+                    <option value="active">active</option>
+                    <option value="qa_review">qa_review</option>
+                    <option value="completed">completed</option>
+                    <option value="paused">paused</option>
+                  </select>
+                  <button
+                    className="btn btn-sm"
+                    disabled={busyId === p.id}
+                    onClick={() => {
+                      setInvoiceProjectId(invoiceProjectId === p.id ? null : p.id);
+                      setInvoiceAmount('');
+                    }}
+                  >
+                    + Draft Invoice
+                  </button>
+                </div>
+              </div>
+
+              {invoiceProjectId === p.id && (
+                <div className="stat-card" style={{ marginBottom: 12 }}>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                    <input
+                      aria-label="Draft invoice amount"
+                      className="input"
+                      style={{ width: 150 }}
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      placeholder="Amount (e.g. 2500)"
+                      value={invoiceAmount}
+                      onChange={(e) => setInvoiceAmount(e.target.value)}
+                    />
+                    <input
+                      aria-label="Draft invoice currency"
+                      className="input"
+                      style={{ width: 90 }}
+                      value={invoiceCurrency}
+                      onChange={(e) => setInvoiceCurrency(e.target.value)}
+                      placeholder="USD"
+                    />
+                    <button
+                      className="btn btn-primary btn-sm"
+                      disabled={busyId === p.id || !invoiceAmount.trim()}
+                      onClick={async () => {
+                        const cleanAmt = invoiceAmount.trim();
+                        const cleanCur = invoiceCurrency.trim().toUpperCase();
+                        const [w, f = ''] = cleanAmt.split('.');
+                        const cents = Number(w + f.padEnd(2, '0'));
+                        if (!/^(?:\d+|\d*\.\d{1,2})$/.test(cleanAmt) || !Number.isSafeInteger(cents)) {
+                          setProjError('Enter a valid non-negative invoice amount.');
+                          return;
+                        }
+                        if (!/^[A-Z]{3}$/.test(cleanCur)) {
+                          setProjError('Enter a 3-letter currency code.');
+                          return;
+                        }
+                        setBusyId(p.id);
+                        setProjError('');
+                        try {
+                          const ref = `${p.invoiceDraftRef}-${Date.now().toString(36).slice(-4).toUpperCase()}`;
+                          await onCreateDraftInvoice(p.id, cents, cleanCur, ref, `Draft invoice for ${p.name}`);
+                          setInvoiceProjectId(null);
+                          setInvoiceAmount('');
+                          setProjStatus(`Created non-revenue draft invoice ${ref} in Finance.`);
+                        } catch (err) {
+                          setProjError(String((err as Error)?.message || 'Could not create draft invoice.'));
+                        } finally {
+                          setBusyId(null);
+                        }
+                      }}
+                    >
+                      Save Non-Revenue Draft
+                    </button>
+                    <button className="btn btn-sm" onClick={() => setInvoiceProjectId(null)}>Cancel</button>
+                  </div>
+                </div>
+              )}
+
+              <p>{p.scope}</p>
+
+              <div className="grid-2" style={{ marginBottom: 12 }}>
+                <div className="stat-card">
+                  <strong>Milestones ({doneMilestones}/{p.milestones.length})</strong>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8 }}>
+                    {p.milestones.map((m, idx) => (
+                      <label key={idx} style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13 }}>
+                        <input
+                          type="checkbox"
+                          disabled={busyId === p.id}
+                          checked={m.done}
+                          onChange={(e) => {
+                            const next = p.milestones.map((item, i) => (i === idx ? { ...item, done: e.target.checked } : item));
+                            void savePatch(p.id, { milestones: next }, `Updated milestone "${m.title}".`);
+                          }}
+                        />
+                        <span style={{ textDecoration: m.done ? 'line-through' : 'none', opacity: m.done ? 0.65 : 1 }}>{m.title}</span>
+                        <span className="mono muted" style={{ marginLeft: 'auto', fontSize: 11 }}>{m.due}</span>
+                      </label>
+                    ))}
+                    <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
+                      <input
+                        aria-label={`Add milestone for ${p.name}`}
+                        className="input"
+                        placeholder="Add milestone..."
+                        value={draft.title}
+                        onChange={(e) => setNewMilestone((prev) => ({ ...prev, [p.id]: { ...draft, title: e.target.value } }))}
+                      />
+                      <input
+                        aria-label={`Milestone due date for ${p.name}`}
+                        className="input"
+                        style={{ width: 96 }}
+                        placeholder="Day 12"
+                        value={draft.due}
+                        onChange={(e) => setNewMilestone((prev) => ({ ...prev, [p.id]: { ...draft, due: e.target.value } }))}
+                      />
+                      <button
+                        className="btn btn-sm"
+                        disabled={busyId === p.id || !draft.title.trim()}
+                        onClick={() => {
+                          const next = [...p.milestones, { title: draft.title.trim(), due: draft.due.trim() || 'TBD', done: false }];
+                          setNewMilestone((prev) => ({ ...prev, [p.id]: { title: '', due: '' } }));
+                          void savePatch(p.id, { milestones: next }, 'Added project milestone.');
+                        }}
+                      >
+                        Add
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="stat-card">
+                  <strong>Delivery Checklist ({p.deliveryChecklist.filter((c) => c.done).length}/{p.deliveryChecklist.length})</strong>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8 }}>
+                    {p.deliveryChecklist.map((c, idx) => (
+                      <label key={idx} style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13 }}>
+                        <input
+                          type="checkbox"
+                          disabled={busyId === p.id}
+                          checked={c.done}
+                          onChange={(e) => {
+                            const next = p.deliveryChecklist.map((item, i) => (i === idx ? { ...item, done: e.target.checked } : item));
+                            void savePatch(p.id, { deliveryChecklist: next }, `Updated checklist item.`);
+                          }}
+                        />
+                        <span style={{ textDecoration: c.done ? 'line-through' : 'none', opacity: c.done ? 0.65 : 1 }}>{c.item}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid-3" key={`${p.id}:${p.updatedAt}`}>
+                <div className="stat-card">
+                  <label><strong>Design Preview</strong></label>
+                  <textarea
+                    className="textarea"
+                    style={{ minHeight: 62, marginTop: 6 }}
+                    defaultValue={p.designPreviewNote}
+                    onBlur={(e) => {
+                      if (e.target.value.trim() !== p.designPreviewNote) {
+                        void savePatch(p.id, { designPreviewNote: e.target.value }, 'Saved design preview note.');
+                      }
+                    }}
+                  />
+                </div>
+                <div className="stat-card">
+                  <label><strong>Code Review</strong></label>
+                  <textarea
+                    className="textarea"
+                    style={{ minHeight: 62, marginTop: 6 }}
+                    defaultValue={p.codeReviewNote}
+                    onBlur={(e) => {
+                      if (e.target.value.trim() !== p.codeReviewNote) {
+                        void savePatch(p.id, { codeReviewNote: e.target.value }, 'Saved code review note.');
+                      }
+                    }}
+                  />
+                </div>
+                <div className="stat-card">
+                  <label><strong>QA Evidence</strong></label>
+                  <textarea
+                    className="textarea"
+                    style={{ minHeight: 62, marginTop: 6 }}
+                    defaultValue={p.qaEvidence}
+                    onBlur={(e) => {
+                      if (e.target.value.trim() !== p.qaEvidence) {
+                        void savePatch(p.id, { qaEvidence: e.target.value }, 'Saved QA evidence.');
+                      }
+                    }}
+                  />
+                </div>
+              </div>
+            </div>
+          );
+        })
+      )}
+    </div>
+  );
+};
 
 // ==================== 9. FINANCE VIEW ====================
 export const FinanceView: React.FC<{
@@ -298,9 +721,10 @@ export const KnowledgeView: React.FC<{
   docs: Array<KnowledgeDocument & { injectionFlagged?: boolean }>;
   onSearch: (q: string) => Promise<void>;
   onAdd: (doc: { scope: KnowledgeDocument['scope']; title: string; sourceRef: string; content: string }) => Promise<void>;
+  onUpdate: (id: string, patch: { title: string; sourceRef: string; content: string }) => Promise<void>;
   onRevoke: (id: string) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
-}> = ({ docs, onSearch, onAdd, onRevoke, onDelete }) => {
+}> = ({ docs, onSearch, onAdd, onUpdate, onRevoke, onDelete }) => {
   const [q, setQ] = useState('');
   const [scopeFilter, setScopeFilter] = useState<'all' | KnowledgeDocument['scope']>('all');
   const [scope, setScope] = useState<KnowledgeDocument['scope']>('owner_fact');
@@ -308,6 +732,7 @@ export const KnowledgeView: React.FC<{
   const [sourceRef, setSourceRef] = useState('');
   const [content, setContent] = useState('');
   const [busy, setBusy] = useState(false);
+  const [editingDoc, setEditingDoc] = useState<{ id: string; title: string; sourceRef: string; content: string } | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [knowledgeError, setKnowledgeError] = useState('');
   const [knowledgeStatus, setKnowledgeStatus] = useState('');
@@ -451,46 +876,104 @@ export const KnowledgeView: React.FC<{
               )}
               {visibleDocs.map((d) => (
                 <tr key={d.id}>
-                  <td><strong>{d.title}</strong> {d.injectionFlagged && <span className="pill pill-danger">Injection Stripped</span>}</td>
-                  <td><span className={`pill ${d.scope === 'owner_fact' ? 'pill-ok' : d.scope === 'restricted_client' ? 'pill-danger' : 'pill-warn'}`}>{d.scope}</span></td>
-                  <td className="mono muted">{d.sourceRef}</td>
-                  <td>{d.content.slice(0, 180)}</td>
-                  <td style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    <button
-                      className="btn btn-sm"
-                      disabled={busy}
-                      onClick={() => void runAction(() => onRevoke(d.id), `Revoked "${d.title}".`, 'Could not revoke document.')}
-                    >
-                      Revoke
-                    </button>
-                    {confirmDeleteId === d.id ? (
-                      <>
+                  {editingDoc?.id === d.id ? (
+                    <td colSpan={5}>
+                      <div className="grid-2" style={{ marginBottom: 8 }}>
+                        <input
+                          aria-label="Edit document title"
+                          className="input"
+                          value={editingDoc.title}
+                          onChange={(e) => setEditingDoc({ ...editingDoc, title: e.target.value })}
+                        />
+                        <input
+                          aria-label="Edit document citation"
+                          className="input"
+                          value={editingDoc.sourceRef}
+                          onChange={(e) => setEditingDoc({ ...editingDoc, sourceRef: e.target.value })}
+                        />
+                      </div>
+                      <textarea
+                        aria-label="Edit document content"
+                        className="textarea"
+                        style={{ minHeight: 70, marginBottom: 8 }}
+                        value={editingDoc.content}
+                        onChange={(e) => setEditingDoc({ ...editingDoc, content: e.target.value })}
+                      />
+                      <div style={{ display: 'flex', gap: 6 }}>
                         <button
-                          className="btn btn-danger btn-sm"
-                          disabled={busy}
+                          className="btn btn-primary btn-sm"
+                          disabled={busy || !editingDoc.title.trim() || !editingDoc.content.trim()}
                           onClick={() =>
                             void runAction(
                               async () => {
-                                await onDelete(d.id);
-                                setConfirmDeleteId(null);
+                                await onUpdate(d.id, {
+                                  title: editingDoc.title.trim(),
+                                  sourceRef: editingDoc.sourceRef.trim() || 'owner-manual-entry',
+                                  content: editingDoc.content.trim(),
+                                });
+                                setEditingDoc(null);
                               },
-                              `Deleted "${d.title}".`,
-                              'Could not delete document.',
+                              `Updated "${editingDoc.title.trim()}".`,
+                              'Could not update document.',
                             )
                           }
                         >
-                          Confirm Delete
+                          Save Changes
                         </button>
-                        <button className="btn btn-sm" disabled={busy} onClick={() => setConfirmDeleteId(null)}>
-                          Cancel
+                        <button className="btn btn-sm" disabled={busy} onClick={() => setEditingDoc(null)}>Cancel</button>
+                      </div>
+                    </td>
+                  ) : (
+                    <>
+                      <td><strong>{d.title}</strong> {d.injectionFlagged && <span className="pill pill-danger">Injection Stripped</span>}</td>
+                      <td><span className={`pill ${d.scope === 'owner_fact' ? 'pill-ok' : d.scope === 'restricted_client' ? 'pill-danger' : 'pill-warn'}`}>{d.scope}</span></td>
+                      <td className="mono muted">{d.sourceRef}</td>
+                      <td>{d.content.slice(0, 180)}</td>
+                      <td style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        <button
+                          className="btn btn-sm"
+                          disabled={busy}
+                          onClick={() => setEditingDoc({ id: d.id, title: d.title, sourceRef: d.sourceRef, content: d.content })}
+                        >
+                          Edit
                         </button>
-                      </>
-                    ) : (
-                      <button className="btn btn-danger btn-sm" disabled={busy} onClick={() => setConfirmDeleteId(d.id)}>
-                        Delete
-                      </button>
-                    )}
-                  </td>
+                        <button
+                          className="btn btn-sm"
+                          disabled={busy}
+                          onClick={() => void runAction(() => onRevoke(d.id), `Revoked "${d.title}".`, 'Could not revoke document.')}
+                        >
+                          Revoke
+                        </button>
+                        {confirmDeleteId === d.id ? (
+                          <>
+                            <button
+                              className="btn btn-danger btn-sm"
+                              disabled={busy}
+                              onClick={() =>
+                                void runAction(
+                                  async () => {
+                                    await onDelete(d.id);
+                                    setConfirmDeleteId(null);
+                                  },
+                                  `Deleted "${d.title}".`,
+                                  'Could not delete document.',
+                                )
+                              }
+                            >
+                              Confirm Delete
+                            </button>
+                            <button className="btn btn-sm" disabled={busy} onClick={() => setConfirmDeleteId(null)}>
+                              Cancel
+                            </button>
+                          </>
+                        ) : (
+                          <button className="btn btn-danger btn-sm" disabled={busy} onClick={() => setConfirmDeleteId(d.id)}>
+                            Delete
+                          </button>
+                        )}
+                      </td>
+                    </>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -575,6 +1058,9 @@ export const ActivitySettingsView: React.FC<{
 }) => {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [settingsError, setSettingsError] = useState('');
+  const [actQuery, setActQuery] = useState('');
+  const [actCategory, setActCategory] = useState<'all' | ActivityLogEntry['category']>('all');
+  const [actLevel, setActLevel] = useState<'all' | ActivityLogEntry['level']>('all');
   const onUpdateWorkspace = async (patch: Partial<WorkspaceRecord>) => {
     setSettingsError('');
     try { await saveWorkspace(patch); }
@@ -586,14 +1072,64 @@ export const ActivitySettingsView: React.FC<{
   };
 
   if (mode === 'activity') {
+    const q = actQuery.trim().toLowerCase();
+    const filteredAct = activity.filter((a) => {
+      if (actCategory !== 'all' && a.category !== actCategory) return false;
+      if (actLevel !== 'all' && a.level !== actLevel) return false;
+      if (!q) return true;
+      return `${a.message} ${a.detail} ${a.category}`.toLowerCase().includes(q);
+    });
     return (
       <div className="card">
-        <h2 className="card-title" style={{ marginBottom: 10 }}>Private Audit & Activity Log ({activity.length})</h2>
+        <div className="card-header">
+          <h2 className="card-title">Private Audit &amp; Activity Log ({filteredAct.length} of {activity.length})</h2>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <input
+              aria-label="Filter activity log"
+              className="input"
+              style={{ width: 200 }}
+              placeholder="Search activity..."
+              value={actQuery}
+              onChange={(e) => setActQuery(e.target.value)}
+            />
+            <select
+              aria-label="Filter activity category"
+              className="select"
+              style={{ width: 130 }}
+              value={actCategory}
+              onChange={(e) => setActCategory(e.target.value as 'all' | ActivityLogEntry['category'])}
+            >
+              <option value="all">All categories</option>
+              <option value="system">system</option>
+              <option value="workflow">workflow</option>
+              <option value="approval">approval</option>
+              <option value="connector">connector</option>
+              <option value="colab">colab</option>
+              <option value="usage">usage</option>
+              <option value="security">security</option>
+            </select>
+            <select
+              aria-label="Filter activity level"
+              className="select"
+              style={{ width: 110 }}
+              value={actLevel}
+              onChange={(e) => setActLevel(e.target.value as 'all' | ActivityLogEntry['level'])}
+            >
+              <option value="all">All levels</option>
+              <option value="info">info</option>
+              <option value="warn">warn</option>
+              <option value="error">error</option>
+            </select>
+          </div>
+        </div>
         <div className="table-wrap">
           <table>
             <thead><tr><th>Timestamp</th><th>Category</th><th>Level</th><th>Message</th><th>Detail</th></tr></thead>
             <tbody>
-              {activity.map((a) => (
+              {filteredAct.length === 0 && (
+                <tr><td colSpan={5} className="muted">No matching activity entries.</td></tr>
+              )}
+              {filteredAct.map((a) => (
                 <tr key={a.id}>
                   <td className="mono muted">{a.createdAt.slice(0, 19).replace('T', ' ')}</td>
                   <td><span className="pill">{a.category}</span></td>

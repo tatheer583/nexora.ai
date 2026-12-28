@@ -1069,7 +1069,8 @@ export const ApprovalsView: React.FC<{
   onEditProposal: (id: string, patch: { body: string; estimatedPriceUsd: number; expectedVersion: number }) => Promise<void>;
   onDecide: (id: string, version: number, decision: 'approved' | 'rejected' | 'snoozed', note: string) => Promise<void>;
   onCopyApproved: (id: string) => Promise<void>;
-}> = ({ proposals, opportunities, audit, onEditProposal, onDecide, onCopyApproved }) => {
+  onExportApproved?: (id: string) => Promise<string | null>;
+}> = ({ proposals, opportunities, audit, onEditProposal, onDecide, onCopyApproved, onExportApproved }) => {
   const [selectedId, setSelectedId] = useState(() =>
     proposals.find(p => p.status === 'pending_approval' && !p.isDemoFixture)?.id ?? proposals[0]?.id ?? '',
   );
@@ -1213,6 +1214,20 @@ export const ApprovalsView: React.FC<{
                   onClick={() => void review(() => onCopyApproved(active.id), `Copied v${active.version} to clipboard.`)}>
                   Copy Approved
                 </button>
+                {onExportApproved && (
+                  <button
+                    className="btn"
+                    disabled={!isApprovedCurrent || dirty}
+                    onClick={() =>
+                      void review(async () => {
+                        const savedPath = await onExportApproved(active.id);
+                        if (!savedPath) throw new Error('Export cancelled.');
+                      }, `Exported approved v${active.version} to Markdown.`)
+                    }
+                  >
+                    Export .md
+                  </button>
+                )}
                 <button className="btn" disabled={dirty || active.status === 'snoozed'}
                   onClick={() => void review(() => onDecide(active.id, active.version, 'snoozed', note), 'Review snoozed.', true)}>
                   Snooze

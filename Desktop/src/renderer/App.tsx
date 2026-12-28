@@ -659,6 +659,14 @@ export const App: React.FC = () => {
               onCopyApproved={async (id) => {
                 await window.nexora.proposals.copyApproved(workspace.id, id);
               }}
+              onExportApproved={async (id) => {
+                const res = (await window.nexora.proposals.exportMd(workspace.id, id)) as { savedPath: string | null };
+                if (res.savedPath) {
+                  await loadWorkspaceData(workspace.id);
+                  setToast(`Exported approved proposal to ${res.savedPath}`);
+                }
+                return res.savedPath;
+              }}
             />
           )}
 
@@ -738,6 +746,9 @@ export const App: React.FC = () => {
               onTestModel={async (id) => {
                 return (await window.nexora.models.test(workspace.id, id)) as ConnectionChecks;
               }}
+              onDiscoverOllama={async (baseUrl) => {
+                return (await window.nexora.models.discoverOllama(workspace.id, baseUrl)) as ConnectionChecks;
+              }}
               onUpdateWorkspace={handleSaveWorkspace}
               onExportColabJob={async (title, objective, runtime) => {
                 const res = await window.nexora.colab.exportJob(workspace.id, {
@@ -763,6 +774,21 @@ export const App: React.FC = () => {
           {nav === 'sales' && (
             <SalesView
               opportunities={opportunities}
+              onCreateOpportunity={async (input) => {
+                await window.nexora.sales.create(workspace.id, input);
+                await loadWorkspaceData(workspace.id);
+                setToast('Saved opportunity to your local pipeline.');
+              }}
+              onUpdateStatus={async (oppId, status) => {
+                await window.nexora.sales.updateStatus(workspace.id, oppId, status);
+                await loadWorkspaceData(workspace.id);
+              }}
+              onDraftProposal={async (oppId) => {
+                await window.nexora.sales.draftProposal(workspace.id, oppId);
+                await loadWorkspaceData(workspace.id);
+                setToast('Proposal draft ready for owner review in Approvals.');
+                navigateTo('approvals');
+              }}
               onConfirmWin={async (oppId) => {
                 await window.nexora.projects.confirmWin(workspace.id, oppId);
                 await loadWorkspaceData(workspace.id);
@@ -773,7 +799,26 @@ export const App: React.FC = () => {
             />
           )}
 
-          {nav === 'projects' && <ProjectsView projects={projects} />}
+          {nav === 'projects' && (
+            <ProjectsView
+              projects={projects}
+              onUpdateProject={async (projectId, patch) => {
+                await window.nexora.projects.update(workspace.id, projectId, patch);
+                await loadWorkspaceData(workspace.id);
+              }}
+              onCreateDraftInvoice={async (projectId, amountCents, currency, reference, note) => {
+                await window.nexora.finance.add(workspace.id, {
+                  projectId,
+                  kind: 'invoice_draft',
+                  amountCents,
+                  currency,
+                  reference,
+                  note,
+                });
+                await loadWorkspaceData(workspace.id);
+              }}
+            />
+          )}
 
           {nav === 'finance' && (
             <FinanceView
@@ -795,6 +840,10 @@ export const App: React.FC = () => {
               }}
               onAdd={async (doc) => {
                 await window.nexora.knowledge.add(workspace.id, doc);
+                await loadWorkspaceData(workspace.id);
+              }}
+              onUpdate={async (id, patch) => {
+                await window.nexora.knowledge.update(workspace.id, id, patch);
                 await loadWorkspaceData(workspace.id);
               }}
               onRevoke={async (id) => {
