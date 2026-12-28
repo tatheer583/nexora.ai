@@ -18,5 +18,7 @@ Applied automatically on every database open (`Desktop/src/main/db.ts`):
 | `v3` | `workspace_company_profile_details` | Company description, industry, website, and leadership/contact fields |
 | `v4` | `user_ai_models_and_colab_profile` | Dynamic `user_ai_models` table + Colab account email, default runtime, and MCP command |
 
-## Verified Backups & Restore
-Backups use SQLite `VACUUM INTO` followed immediately by `PRAGMA integrity_check`. Corrupt backups are rejected before touching the live database.
+## Verified Backups, Savepoints & Workspace Defaults
+- Backups use SQLite `VACUUM INTO` followed immediately by `PRAGMA integrity_check`. Corrupt backups are rejected before touching the live database.
+- Outer transactions acquire `BEGIN IMMEDIATE`; nested transactions automatically use SQLite `SAVEPOINT` / `RELEASE` / `ROLLBACK TO SAVEPOINT` so inner failures never corrupt outer work.
+- New workspaces start with empty service areas and target markets until explicitly supplied by the owner, and numeric limits (`dailyTokenBudget`, `monthlyBudgetUsd`, `hourlyRateUsd`, `maxDelegationDepth`, `maxRetries`) are bounds-checked before persisting.

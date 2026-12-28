@@ -22,9 +22,9 @@ nexora models enable <id-or-label>
 nexora models disable <id-or-label>
 nexora models remove <id-or-label>
 ```
-*(External connectors such as `claude_code`, `codex_cli`, `gemini_api`, `openai_api`, `anthropic_api`, `openai_compatible`, `t3`, and `antigravity` may be stored as local profile entries, but execution remains on **`HOLD`** until cleared.)*
+*(External connectors such as `claude_code`, `codex_cli`, `gemini_api`, `openai_api`, `anthropic_api`, `openai_compatible`, `t3`, and `antigravity` may be stored as local profile entries, but `--default` is restricted to `local_ollama` and external execution remains on **`HOLD`** until cleared.)*
 
-In the repaired source build, `run` and `workflows run` use offline templates unless you explicitly pass `--model-id` with an enabled local Ollama profile ID from `nexora models list --json`. Use the profile ID, not the model tag. For example, replace `PROFILE_ID` in `nexora run "Summarize this task" --model-id PROFILE_ID`. Local Ollama requires a running loopback server and an installed model. Live inference remains uncertified. The existing Preview 9 binaries predate this CLI fix.
+In the repaired source build, `run` and `workflows run` use offline templates unless you explicitly pass `--model-id` with an enabled local Ollama profile ID from `nexora models list --json`. Use the profile ID, not the model tag. For example, replace `PROFILE_ID` in `nexora run "Summarize this task" --model-id PROFILE_ID`. `nexora run` redacts secrets from the full prompt before generating the saved conversation title and cleans up the thread if dispatch fails. Local Ollama requires a running loopback server and an installed model. Live inference remains uncertified. The existing Preview 9 binaries predate this CLI fix.
 
 ## Google Colab (Data-Only JSON), Workflows, Approvals & Offline Manifest Inspection
 ```bash
@@ -38,6 +38,6 @@ nexora usage [--fixture] [--json]
 nexora license [--json]
 nexora update --check --manifest ./public/community-manifest.json [--json]
 ```
-*(Live update checks without `--manifest` and `--apply` are disabled in Community Preview.)*
+*(Live update checks without `--manifest` and `--apply` are disabled in Community Preview. `nexora colab export --out` writes with exclusive create (`wx`) so existing JSON files are never overwritten.)*
 
 The manifest example assumes you are in the repository root. Square brackets in the reference indicate optional arguments. Omit the brackets when typing a command. The shipped Preview 9 CLI can write sample readings to your selected database. Run `nexora usage --fixture --db ./disposable-example.db` only with a fresh disposable path. The repaired source build keeps these readings in memory.

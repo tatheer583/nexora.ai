@@ -9,11 +9,11 @@ New users can launch ready-made workflows from **Workflows** without wiring raw 
 - **Daily Operations Brief** — Trigger → compile status summary → owner review gate.
 
 ## Graph & Permission Validation (`Desktop/src/main/services/orchestrator.ts`)
-- **DFS Cycle Detection:** Cyclic workflow dependencies are rejected before saving.
+- **DFS Cycle Detection:** Cyclic workflow dependencies are rejected before saving; removing a step in the visual builder re-links or prunes downstream dependencies automatically.
 - **Live Tool Permission Enforcement:** Every employee step checks `assertEmployeeToolAccess()` live before execution; mid-run revocation halts subsequent steps cleanly (`status: 'revoked'`).
 - **Role Boundaries:** Display role labels never grant elevated privileges beyond explicit `systemRole` and checked tools.
 
 ## Immutable Version-Bound Owner Approvals
-- Approval binds strictly to `(proposalId, version)`.
-- Editing a proposal increments its version and **automatically invalidates** any prior approval, logging an `invalidated` entry to the immutable `approval_audit` table.
+- Both edits (`expectedVersion`) and decisions bind strictly to `(proposalId, version)` so stale tabs or views cannot overwrite or approve a changed draft.
+- Editing a proposal validates text and non-negative pricing first, increments its version, and **automatically invalidates** any prior approval, logging an `invalidated` entry to the immutable `approval_audit` table.
 - Approval unlocks **manual copy / export only** — Nexora never sends emails, DMs, bids, or payments automatically.
