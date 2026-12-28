@@ -1,110 +1,265 @@
-import { useRef, useState } from 'react'
-import { ArrowLeft, Check, Circle, Plus, ArrowUpRight, Copy, FileUp, Download, ChevronRight, ListChecks } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react';
+import './mobile.css';
+import {
+  ArrowLeft, ArrowUpRight, Check, ChevronRight, Circle, Copy, Download,
+  FileUp, ListChecks, Plus, Smartphone, Trash2,
+} from 'lucide-react';
 
-const apps = {ChatGPT:'https://chatgpt.com/', Claude:'https://claude.ai/new', Gemini:'https://gemini.google.com/app'}
-type Task = {title:string; notes:string; done:boolean; app:keyof typeof apps}
-const key = 'nexora:mobile:v1'
-const blank: Task = {title:'', notes:'', done:false, app:'ChatGPT'}
-const button = 'min-h-12 flex items-center justify-center gap-2 rounded-xl bg-white/7 px-4 font-medium active:bg-white/15'
-const primary = button+' bg-white! text-black disabled:opacity-40'
-const input = 'block w-full bg-neutral-950 border border-white/15 rounded-xl mt-2 p-3 text-base text-white focus:border-indigo-400'
+const apps = {
+  ChatGPT: 'https://chatgpt.com/',
+  Claude: 'https://claude.ai/new',
+  Gemini: 'https://gemini.google.com/app',
+};
+type Task = { title: string; notes: string; done: boolean; app: keyof typeof apps };
+const key = 'nexora:mobile:v1';
+const blank: Task = { title: '', notes: '', done: false, app: 'ChatGPT' };
+const filters = ['All', 'Open', 'Done'] as const;
+
 function read(): Task[] {
-  const items = JSON.parse(localStorage.getItem(key) || '[]')
-  if (!Array.isArray(items) || !items.every(t=>t && typeof t.title==='string' && typeof t.notes==='string' && typeof t.done==='boolean' && typeof t.app==='string' && Object.hasOwn(apps,t.app))) throw Error()
-  return items
+  const items: unknown = JSON.parse(localStorage.getItem(key) ?? '[]');
+  if (!Array.isArray(items) || !items.every(t => t && typeof t.title === 'string'
+    && typeof t.notes === 'string' && typeof t.done === 'boolean'
+    && typeof t.app === 'string' && Object.hasOwn(apps, t.app))) {
+    throw new Error('Invalid task data');
+  }
+  return items;
 }
 
-export default function Mobile(){
-  const [tasks,setTasks] = useState<Task[]|null>(()=>{try{return read()}catch{return null}})
-  const [index,setIndex] = useState<number|null>(null)
-  const [draft,setDraft] = useState(blank)
-  const [status,notify] = useState('')
-  const [filter,setFilter] = useState('All')
-  const [dirty,setDirty] = useState(false)
-  const [importing,setImporting] = useState(false)
-  const session = useRef(0)
-  if (!tasks) return <p className="p-8">Cannot read storage. Open this page with site storage enabled. Existing data was left untouched.</p>
-  const count = tasks.filter(t=>t.done).length
-  function edit(i:number,t:Task){session.current++;setDraft(t);setIndex(i);setDirty(false);notify('');window.scrollTo(0,0)}
-  function closeEditor(){
-    session.current++
-    setImporting(false)
-    setIndex(null)
-    setDraft(blank)
-    setDirty(false)
+function loadTasks() {
+  try { return read(); } catch { return null; }
+}
+
+export default function Mobile() {
+  const [tasks, setTasks] = useState(loadTasks);
+  const [index, setIndex] = useState<number | null>(null);
+  const [draft, setDraft] = useState(blank);
+  const [status, notify] = useState('');
+  const [filter, setFilter] = useState<(typeof filters)[number]>('All');
+  const [importing, setImporting] = useState(false);
+  const session = useRef(0);
+  const focusReturn = useRef<HTMLButtonElement | null>(null);
+  const dirty = index !== null && JSON.stringify(tasks?.[index] ?? blank) !== JSON.stringify(draft);
+
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
+
+  if (!tasks) {
+    return (
+      <main className="phone-workspace">
+        <h1>Tasks unavailable</h1>
+        <p role="alert">This browser couldn’t read your tasks. Existing data was left untouched. Check site storage and try again.</p>
+        <button className="phone-button" onClick={() => setTasks(loadTasks())}>Try again</button>
+        <a href="./" className="phone-back"><ArrowLeft size={16} /> Return to Nexora</a>
+      </main>
+    );
   }
-  function change(p:Partial<Task>){setDraft(old=>({...old,...p}));setDirty(true);notify('')}
-  async function importNotes(file: File){
-    if(file.size>65536 || !/\.(md|txt)$/i.test(file.name))return notify('Choose a Markdown or text file up to 64 KB.')
-    const editor = session.current
-    setImporting(true)
-    notify('Reading file…')
-    try{
-      const notes = await file.text()
-      // A new draft can reuse the same array index after Back or Delete.
-      if(editor!==session.current)return
-      setDraft(old=>({...old,notes:[old.notes,notes].filter(Boolean).join('\n\n'),title:old.title||file.name.slice(0,140)}))
-      setDirty(true)
-      notify('Imported. Review before saving.')
-    }catch{
-      if(editor===session.current)notify('Could not read file.')
-    }finally{
-      if(editor===session.current)setImporting(false)
+
+  const count = tasks.filter(task => task.done).length;
+  const visible = tasks.map((task, i) => ({ task, i }))
+    .filter(({ task }) => filter === 'All' || task.done === (filter === 'Done'));
+  const text = '# ' + draft.title.trim() + '\n\n' + draft.notes;
+
+  function edit(i: number, task: Task) {
+    session.current++;
+    setDraft(task);
+    setIndex(i);
+    notify('');
+    window.scrollTo(0, 0);
+  }
+
+  function closeEditor() {
+    session.current++;
+    setImporting(false);
+    setIndex(null);
+    setDraft(blank);
+    notify('');
+    requestAnimationFrame(() => focusReturn.current?.focus({ preventScroll: true }));
+  }
+
+  function change(update: Partial<Task>) {
+    setDraft(old => ({ ...old, ...update }));
+    notify('');
+  }
+
+  async function importNotes(file: File) {
+    if (file.size > 65536 || !/\.(md|txt)$/i.test(file.name)) {
+      notify('Choose a Markdown or text file up to 64 KB.');
+      return;
+    }
+    const editor = session.current;
+    setImporting(true);
+    notify('Reading file…');
+    try {
+      const notes = await file.text();
+      // A new draft can reuse the same index after Back or Delete.
+      if (editor !== session.current) return;
+      setDraft(old => ({
+        ...old,
+        notes: [old.notes, notes].filter(Boolean).join('\n\n'),
+        title: old.title.trim() ? old.title : Array.from(file.name).slice(0, 140).join(''),
+      }));
+      notify('Imported. Review before saving.');
+    } catch {
+      if (editor === session.current) notify('Could not read this file.');
+    } finally {
+      if (editor === session.current) setImporting(false);
     }
   }
-  function save(next:Task[]){
+
+  async function copyBrief() {
+    const editor = session.current;
     try {
-      if(JSON.stringify(read())!==JSON.stringify(tasks)){notify('Tasks changed in another tab. Copy your edits before refreshing.');return}
-      localStorage.setItem(key,JSON.stringify(next)); setTasks(next); closeEditor();notify('Saved on this device')
-    } catch {notify('Could not save. Check storage space or export your notes.')}
+      await navigator.clipboard.writeText('Use only the supplied evidence. Flag unknowns and do not invent details.\n' + text);
+      if (editor === session.current) notify('Brief copied.');
+    } catch {
+      if (editor === session.current) notify('Clipboard unavailable. Use Export instead.');
+    }
   }
-  const text = '# '+draft.title.trim()+'\n\n'+draft.notes
-  const visible = tasks.map((t,i)=>({t,i})).filter(({t})=>filter==='All'||t.done===(filter==='Done'))
-  return <main className="max-w-lg mx-auto px-5 pt-5 pb-16 text-sm [overflow-wrap:anywhere]">
-    <header className="flex items-center gap-3 border-b border-white/10 pb-4 mb-7">
-      <span className="rounded-xl bg-white text-black font-black text-lg w-9 h-9 grid place-items-center">N</span>
-      <strong className="text-base tracking-tight">Nexora AI</strong>
-      <span className="ml-auto text-xs text-neutral-400">Mobile workspace</span>
-    </header>
-    {index===null ? <>
-      <div className="flex items-center justify-between gap-3">
-        <h1 className="text-3xl font-semibold tracking-tight">My tasks</h1>
-        <button className={primary} onClick={()=>edit(tasks.length,blank)}><Plus size={18}/>New task</button>
-      </div>
-      <div className="my-6 rounded-2xl p-5 border border-indigo-400/20 bg-linear-to-br from-indigo-500/20 to-zinc-950">
-        <div className="flex gap-2 items-center text-indigo-200"><ListChecks size={20}/>Progress</div>
-        <p className="my-3 text-2xl font-semibold">{count} of {tasks.length} complete</p>
-        <div className="h-2 rounded bg-white/10 overflow-hidden"><div className="h-full rounded bg-indigo-400" style={{width:100*count/(tasks.length||1)+'%'}}/></div>
-      </div>
-      <div className="flex gap-1 mb-3">{['All','Open','Done'].map(f=><button key={f} aria-pressed={filter===f} className={'min-h-11 px-4 rounded-full '+(filter===f?'bg-white/12':'text-neutral-400')} onClick={()=>setFilter(f)}>{f}</button>)}</div>
-      {visible.map(({t,i})=><article key={i} className="flex items-center border-b border-white/10 py-3">
-        <button aria-label={(t.done?'Reopen ':'Complete ')+t.title} className="min-w-11 min-h-12" onClick={()=>save(tasks.map((x,j)=>i===j?{...t,done:!t.done}:x))}>{t.done?<Check className="text-emerald-400"/>:<Circle className="text-neutral-500" size={21}/>}</button>
-        <button className="flex flex-1 min-w-0 gap-2 items-center text-left min-h-14" onClick={()=>edit(i,t)}><span className="flex-1"><strong className={'text-base font-medium '+(t.done?'text-neutral-400 line-through':'')}>{t.title}</strong><span className="block mt-1 text-xs text-neutral-400">{t.done?'Done':'Open'} · {t.app}</span></span><ChevronRight size={18}/></button>
-      </article>)}
-      {!visible.length && <p className="py-7 text-neutral-400">{tasks.length?'No tasks in this view.':'Start a task or import a Markdown export from Desktop.'}</p>}
-      <p className="mt-7 text-neutral-400 leading-6">Saved in this browser only. No Desktop sync. Keep secrets and private client files out.</p>
-      <a href="./" className="inline-flex gap-2 items-center min-h-12 text-indigo-300"><ArrowLeft size={16}/>Downloads</a>
-    </> : <>
-      <div className="flex justify-between mb-4">
-        <button className={button} onClick={()=>{if(!dirty||confirm('Discard unsaved edits?')){closeEditor();notify('')}}}><ArrowLeft size={16}/>Back</button>
-        <button className={primary} disabled={importing||!draft.title.trim()} onClick={()=>{const next=tasks.slice();next[index]={...draft,title:draft.title.trim()};setFilter('All');save(next)}}>Save task</button>
-      </div>
-      <label>Task<input className={input} maxLength={140} value={draft.title} onChange={e=>change({title:e.target.value})}/></label>
-      <label className="block my-4">Notes and evidence<textarea rows={6} className={input} value={draft.notes} onChange={e=>change({notes:e.target.value})}/></label>
-      <div className="flex gap-2 mb-5">
-        <label className={button+' relative'}><FileUp size={16}/>Import<input className="absolute inset-0 w-full opacity-0" type="file" accept=".md,.txt" disabled={importing} onChange={e=>{
-          const file=e.target.files?.[0];e.target.value=''
-          if(file)void importNotes(file)
-        }}/></label>
-        <a className={button} href={'data:text/markdown;charset=utf-8,'+encodeURIComponent(text.replace(/[\uD800-\uDFFF]/gu,'\uFFFD'))} download="nexora-task.md"><Download size={16}/>Export</a>
-      </div>
-      <label>AI app<select className={input} value={draft.app} onChange={e=>change({app:e.target.value as Task['app']})}>{Object.keys(apps).map(a=><option key={a}>{a}</option>)}</select></label>
-      <p className="my-4 text-neutral-400">Copy the brief, paste it into your AI app, then check the reply against your sources. Nothing is sent automatically.</p>
-      <div className="flex flex-wrap gap-2"><button disabled={!draft.title.trim()} className={button} onClick={async()=>{
-        try{await navigator.clipboard.writeText('Use only the supplied evidence. Flag unknowns and do not invent details.\n'+text);notify('Brief copied.')}catch{notify('Clipboard unavailable. Use Export instead.')}
-      }}><Copy size={16}/>Copy brief</button><a href={apps[draft.app]} target="_blank" rel="noreferrer" className={button}>Open {draft.app}<ArrowUpRight size={16}/></a></div>
-      {tasks[index]&&<button className="mt-5 min-h-12 text-rose-300" onClick={()=>{if(confirm('Delete this task?'))save(tasks.filter((_,i)=>i!==index))}}>Delete task</button>}
-    </>}
-    <p role="status" className="mt-3 text-indigo-200">{status}</p>
-  </main>
+
+  function save(next: Task[], confirmation: string) {
+    try {
+      if (JSON.stringify(read()) !== JSON.stringify(tasks)) {
+        notify('Tasks changed in another tab. Copy or export your edits before refreshing.');
+        return;
+      }
+      localStorage.setItem(key, JSON.stringify(next));
+      setTasks(next);
+      if (index !== null) {
+        setFilter('All');
+        closeEditor();
+      }
+      notify(confirmation);
+    } catch {
+      notify('Could not save. Check storage space or export your notes.');
+    }
+  }
+
+  const isNew = index === tasks.length;
+  return (
+    <main className="phone-workspace">
+      <header className="phone-header">
+        <span className="wordmark-tile" aria-hidden="true">N</span>
+        <strong>Nexora AI</strong>
+        <span><Smartphone size={15} /> Browser only</span>
+      </header>
+      {index === null ? (
+        <>
+          <div className="phone-actions">
+            <h1>My tasks</h1>
+            <button className="phone-button primary" ref={focusReturn} onClick={() => edit(tasks.length, blank)}>
+              <Plus size={18} /> New task
+            </button>
+          </div>
+          {tasks.length > 0 ? (
+            <>
+              <section className="phone-progress" aria-label="Task progress">
+                <div>
+                  <strong>{count} of {tasks.length} complete</strong>
+                  <span>{tasks.length - count} open</span>
+                </div>
+                <progress aria-label="Completed tasks" max={tasks.length} value={count} />
+              </section>
+              <div className="task-filters" role="group" aria-label="Filter tasks">
+                {filters.map(name => (
+                  <button key={name} aria-pressed={filter === name} onClick={() => setFilter(name)}>{name}</button>
+                ))}
+              </div>
+              {visible.map(({ task, i }) => (
+                <article key={i} className="phone-row">
+                  <button aria-label={(task.done ? 'Reopen ' : 'Complete ') + task.title}
+                    onClick={() => save(tasks.map((t, j) => i === j ? { ...t, done: !t.done } : t),
+                      task.done ? 'Task reopened.' : 'Task completed.')}>
+                    {task.done ? <Check className="text-emerald-400" /> : <Circle size={21} />}
+                  </button>
+                  <button className="phone-title" onClick={() => edit(i, task)}>
+                    <span>
+                      <strong className={task.done ? 'line-through text-zinc-400' : ''}>{task.title}</strong>
+                      <small>{task.done ? 'Done' : 'Open'} · {task.app}</small>
+                    </span>
+                    <ChevronRight size={17} />
+                  </button>
+                </article>
+              ))}
+              {visible.length === 0 && (
+                <p className="phone-note">{filter === 'Open' ? 'All caught up. No open tasks.' : 'No completed tasks yet.'}</p>
+              )}
+            </>
+          ) : (
+            <section className="phone-empty">
+              <ListChecks size={34} strokeWidth={1.6} />
+              <h2>Start with one task</h2>
+              <p>Add a title and your notes, or import a Markdown file from Desktop. Then save the task here.</p>
+              <span className="sr-only">0 of 0 complete</span>
+            </section>
+          )}
+          <p className="phone-note">Tasks stay in this browser and don’t sync with Desktop. Export a copy before clearing site data. Keep private client files and secrets out.</p>
+          <a href="./#downloads" className="phone-back"><ArrowLeft size={16} /> Downloads</a>
+        </>
+      ) : (
+        <>
+          <div className="phone-actions sticky-edit">
+            <button className="phone-back" onClick={() => {
+              if (!dirty || confirm('Discard unsaved edits?')) closeEditor();
+            }}><ArrowLeft size={17} /> Back</button>
+            <button className="phone-button primary" disabled={importing || !draft.title.trim()} onClick={() => {
+              const next = tasks.slice();
+              next[index] = { ...draft, title: draft.title.trim() };
+              save(next, 'Saved in this browser.');
+            }}><Check size={17} /> Save task</button>
+          </div>
+          <h1>{isNew ? 'New task' : 'Edit task'}</h1>
+          <label className="phone-field">Task
+            <input maxLength={140} value={draft.title} placeholder="e.g. Review a project brief" onChange={e => change({ title: e.target.value })} />
+          </label>
+          <label className="phone-field">Notes and evidence
+            <textarea rows={5} placeholder="Add context, decisions or source links…" value={draft.notes} onChange={e => change({ notes: e.target.value })} />
+          </label>
+          <div className="phone-tools">
+            <label className="phone-button relative">
+              <FileUp size={17} /> Import
+              <input className="absolute inset-0 w-full opacity-0" type="file" accept=".md,.txt" disabled={importing} onChange={e => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (file) void importNotes(file);
+              }} />
+            </label>
+            <a className="phone-button" href={'data:text/markdown;charset=utf-8,' + encodeURIComponent(text.replace(/[\uD800-\uDFFF]/gu, '\uFFFD'))}
+              download="nexora-task.md"><Download size={17} /> Export</a>
+          </div>
+          <p className="phone-hint">Import .md or .txt up to 64 KB. Export saves a Markdown copy.</p>
+          <section className="phone-handoff">
+            <label className="phone-field">AI app
+              <select value={draft.app} onChange={e => change({ app: e.target.value as Task['app'] })}>
+                {Object.keys(apps).map(app => <option key={app}>{app}</option>)}
+              </select>
+            </label>
+            <p className="phone-note">Copy a brief, open the app and paste it yourself. Nothing is sent automatically. Check replies against your sources.</p>
+            <div className="phone-tools">
+              <button disabled={!draft.title.trim() || importing} className="phone-button" onClick={() => void copyBrief()}>
+                <Copy size={16} /> Copy brief
+              </button>
+              <a href={apps[draft.app]} target="_blank" rel="noopener noreferrer" className="phone-button">
+                Open {draft.app}<ArrowUpRight size={16} />
+              </a>
+            </div>
+          </section>
+          {tasks[index] && (
+            <button className="phone-back text-rose-300" onClick={() => {
+              if (confirm('Delete this task?')) save(tasks.filter((_, i) => i !== index), 'Task deleted.');
+            }}>
+              <Trash2 size={16} /> Delete task
+            </button>
+          )}
+        </>
+      )}
+      <p role="status" className="phone-status">{status}</p>
+    </main>
+  );
 }
