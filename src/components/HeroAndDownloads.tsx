@@ -201,6 +201,7 @@ export const DownloadsSection: React.FC<{ manifest: ReleasesManifest }> = ({ man
   const cli = manifest.cli;
 
   const cliSnippet = cliTab === 'windows' ? cli.installScripts.powershell : cli.installScripts.bash;
+  const commandKey = 'cli-cmd-' + cliTab;
 
   const windowsCard = (
     <article key="windows"
@@ -397,12 +398,13 @@ export const DownloadsSection: React.FC<{ manifest: ReleasesManifest }> = ({ man
           <ChevronDown className="size-4 transition-transform group-open:rotate-180" />
         </summary>
         <div className="rounded-xl bg-[#090a0f] border border-white/[0.08] overflow-hidden">
-          <div className="flex items-center justify-between px-2.5 py-2 border-b border-white/[0.08] bg-[#12141c]">
+          <div className="flex flex-wrap gap-1 items-center justify-between px-2.5 py-1.5 border-b border-white/[0.08] bg-[#12141c]">
             <div className="flex items-center gap-1">
               <button
                 type="button"
                 onClick={() => setCliTab('windows')}
-                className={`px-2.5 py-1 rounded-md text-[11px] font-medium cursor-pointer transition ${
+                aria-pressed={cliTab === 'windows'}
+                className={`min-h-10 px-2 py-1 rounded-md text-xs font-medium cursor-pointer transition ${
                   cliTab === 'windows' ? 'bg-indigo-500 text-white' : 'text-zinc-400 hover:text-white'
                 }`}
               >
@@ -411,7 +413,8 @@ export const DownloadsSection: React.FC<{ manifest: ReleasesManifest }> = ({ man
               <button
                 type="button"
                 onClick={() => setCliTab('unix')}
-                className={`px-2.5 py-1 rounded-md text-[11px] font-medium cursor-pointer transition ${
+                aria-pressed={cliTab === 'unix'}
+                className={`min-h-10 px-2 py-1 rounded-md text-xs font-medium cursor-pointer transition ${
                   cliTab === 'unix' ? 'bg-indigo-500 text-white' : 'text-zinc-400 hover:text-white'
                 }`}
               >
@@ -420,11 +423,11 @@ export const DownloadsSection: React.FC<{ manifest: ReleasesManifest }> = ({ man
             </div>
             <button
               type="button"
-              onClick={() => void copyValue('cli-cmd', cliSnippet)}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] text-zinc-300 hover:text-white hover:bg-white/[0.08] cursor-pointer"
+              onClick={() => void copyValue(commandKey, cliSnippet)}
+              className="inline-flex items-center gap-1 min-h-10 px-2 py-1 rounded-md text-xs text-zinc-300 hover:text-white hover:bg-white/[0.08] cursor-pointer"
             >
-              {copiedKey === 'cli-cmd' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-              {copyLabel('cli-cmd')}
+              {copiedKey === commandKey ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+              <span role="status">{copyLabel(commandKey)}</span>
             </button>
           </div>
           <pre className="p-3 text-[11px] font-mono text-sky-200 whitespace-pre-wrap break-all leading-relaxed">
