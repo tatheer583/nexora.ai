@@ -1,224 +1,189 @@
-import { navigateTabs, useCopyFeedback } from './interaction';
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
-  ArrowUpRight,
-  Check,
-  ChevronDown,
-  Copy,
-  Download,
-  ExternalLink,
-  HardDrive,
-  Laptop,
-  Lock,
-  Monitor,
-  ShieldAlert,
-  ShieldCheck,
-  Sparkles,
-  Terminal,
+  ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronDown, CirclePlay, Copy,
+  Download, ExternalLink, HardDrive, Maximize2, Minus, Plus, ShieldAlert,
+  ShieldCheck, Smartphone, Terminal, X,
 } from 'lucide-react';
 import { CLI_COMMANDS, type ReleasesManifest } from '../data/siteData';
-
-import { detectVisitorPlatform } from '../platform';
+import { detectVisitorPlatform, type VisitorPlatform } from '../platform';
+import { navigateTabs, useCopyFeedback } from './interaction';
 
 const PREVIEW_TABS = [
   {
-    id: 'workflow',
-    label: 'Guided Workflows',
-    file: 'screenshots/desktop-workflow.png',
-    caption: 'Follow every step as your AI roles research, check work, and pause for your approval.',
+    id: 'workflow', label: 'Workflows', file: 'desktop-workflow',
+    alt: 'A proposal run with a sequence of tasks waiting for the owner to review',
+    caption: 'Follow a workflow from the first step to the decision that needs your approval.',
   },
   {
-    id: 'workspace',
-    label: 'Workspace Chat',
-    file: 'screenshots/desktop-workspace-chat.png',
-    caption: 'Chat with specialized roles in one calm workspace with Safe Mode on by default.',
+    id: 'workspace', label: 'Chat', file: 'desktop-workspace-chat',
+    alt: 'Desktop chat with a list of conversations, messages and a composer',
+    caption: 'Keep conversation history on your computer or start a temporary chat.',
   },
   {
-    id: 'onboarding',
-    label: 'Simple Setup',
-    file: 'screenshots/desktop-onboarding.png',
-    caption: 'Set up your workspace locally — works offline right away or with optional local Ollama.',
+    id: 'onboarding', label: 'Setup', file: 'desktop-onboarding',
+    alt: 'The workspace setup form from an earlier preview',
+    caption: 'Set up your business details locally. Built-in templates work without an AI account.',
   },
   {
-    id: 'models',
-    label: 'AI Models',
-    file: 'screenshots/desktop-models-hub.png',
-    caption: 'External cloud APIs & CLI logins are paused (HOLD) in this preview; offline engine and optional uncertified loopback Ollama are available.',
+    id: 'models', label: 'Models', file: 'desktop-models-hub',
+    alt: 'The older model profile screen, including providers now on hold',
+    caption: 'External providers and CLI sign-in are on HOLD. Local Ollama is optional and uncertified.',
   },
   {
-    id: 'colab',
-    label: 'Colab Export',
-    file: 'screenshots/desktop-colab-mcp.png',
-    caption: 'Export and import clean JSON files for Google Colab (live colab-mcp stays on HOLD; zero .ipynb notebooks).',
+    id: 'colab', label: 'Colab', file: 'desktop-colab-mcp',
+    alt: 'Earlier Colab settings, including a live connection that is unavailable in this preview',
+    caption: 'Colab supports JSON file exchange only. Live MCP and notebook execution are unavailable.',
   },
   {
-    id: 'security',
-    label: 'Safety & Privacy',
-    file: 'screenshots/desktop-security-updates.png',
-    caption: 'Sandboxed app, OS-protected secrets, and manual updates only (automatic background updates are off).',
+    id: 'security', label: 'Privacy', file: 'desktop-security-updates',
+    alt: 'Desktop security preferences and manual update options',
+    caption: 'Review credential storage on your system. This preview uses manual updates only.',
   },
 ] as const;
 
-const HERO_HIGHLIGHTS = [
-  { icon: HardDrive, title: '100% local files', sub: 'Your data stays on your device' },
-  { icon: ShieldCheck, title: 'Zero auto-send', sub: 'Nothing goes out without your click' },
-  { icon: Lock, title: 'Free & open source', sub: 'Apache-2.0 community preview' },
-  { icon: Laptop, title: 'Windows, Linux & CLI', sub: 'Works offline from day one' },
-];
+function primaryAction(device: VisitorPlatform, manifest: ReleasesManifest) {
+  const win = manifest.desktop['windows-x64'];
+  if (device === 'windows-x64' && win.available && win.downloadUrl && win.sha256) {
+    return { href: win.downloadUrl, Icon: Download, title: 'Download for Windows',
+      note: `Windows x64 · ${win.sizeLabel} · Unsigned installer` };
+  }
+  if (device === 'mobile') {
+    return { href: '?mobile', Icon: Smartphone, title: 'Open phone tasks',
+      note: 'Tasks stay in this browser. No desktop sync.' };
+  }
+  if (device === 'linux' && manifest.desktop.linux.available) {
+    return { href: '#downloads', Icon: Download, title: 'Linux downloads',
+      note: 'Linux x64 · Debian or portable archive' };
+  }
+  if (device === 'macos') {
+    return { href: '#cli', Icon: Terminal, title: 'Get the macOS CLI',
+      note: 'Terminal only on macOS · Requires Node.js 22.14+' };
+  }
+  return { href: '#downloads', Icon: Download, title: 'See download options',
+    note: device === 'windows-arm64' ? 'Windows ARM64 has no native desktop build.' : 'Windows x64, Linux x64 and CLI' };
+}
 
-export const HeroSection: React.FC<{ manifest: ReleasesManifest }> = ({ manifest }) => {
-  const baseUrl = import.meta.env.BASE_URL;
-  const winAsset = manifest.desktop['windows-x64'];
-  const [activeShot, setActiveShot] = useState<(typeof PREVIEW_TABS)[number]['id']>('workflow');
-  const currentShot = PREVIEW_TABS.find((t) => t.id === activeShot) ?? PREVIEW_TABS[0];
+function ProductGallery() {
+  const [index, setIndex] = useState(0);
+  const [zoomed, setZoomed] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+  const viewport = useRef<HTMLDivElement>(null);
+  const shot = PREVIEW_TABS[index];
+  const src = `${import.meta.env.BASE_URL}screenshots/${shot.file}.png`;
+  const move = (delta: number) => {
+    setZoomed(false);
+    viewport.current?.scrollTo(0, 0);
+    setIndex(current => (current + delta + PREVIEW_TABS.length) % PREVIEW_TABS.length);
+  };
+  const toggleZoom = () => {
+    if (zoomed) viewport.current?.scrollTo(0, 0);
+    setZoomed(value => !value);
+  };
 
   return (
-    <section id="home" className="relative pt-20 pb-12 sm:pt-24 sm:pb-16 border-b border-white/[0.08] studio-hero-bg">
-      <div className="max-w-6xl mx-auto px-4 sm:px-6">
-        <div className="max-w-3xl mx-auto text-center">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-indigo-400/25 bg-indigo-500/10 text-xs text-indigo-200 mb-4">
-            <Sparkles className="w-3.5 h-3.5 text-indigo-300" />
-            <span>Community Preview v{manifest.latestVersion} · Free &amp; Local-First (Unsigned)</span>
+    <figure className="product-gallery">
+      <div className="gallery-shell">
+        <div className="gallery-bar">
+          <div className="gallery-label"><span className="wordmark-tile" aria-hidden="true">N</span> Desktop</div>
+          <div role="tablist" aria-label="Desktop screenshots" className="gallery-tabs" onKeyDown={navigateTabs}>
+            {PREVIEW_TABS.map((item, i) => (
+              <button key={item.id} role="tab" type="button" id={'shot-' + item.id}
+                aria-controls="screenshot-panel" tabIndex={index === i ? 0 : -1}
+                aria-selected={index === i} onClick={() => setIndex(i)}>
+                {item.label}
+              </button>
+            ))}
           </div>
-
-          <h1 className="text-3xl sm:text-5xl lg:text-[54px] font-bold tracking-[-0.035em] leading-[1.06] text-white">
-            Your AI workforce.{' '}
-            <span className="text-indigo-300">One workspace.</span>
-          </h1>
-
-          <p className="mt-3.5 text-base sm:text-lg text-zinc-300 max-w-2xl mx-auto leading-relaxed">
-            Plan projects, draft proposals, and organize specialized AI roles on your own computer — with your approval required before anything ever leaves.
-          </p>
-
-          <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-            {winAsset?.available && winAsset.downloadUrl ? (
-              <a
-                href={winAsset.downloadUrl}
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-xl font-semibold text-sm bg-white text-black hover:bg-zinc-200 transition shadow-sm"
-              >
-                <Download className="w-4 h-4" />
-                Download for Windows
-              </a>
-            ) : (
-              <a
-                href="#downloads"
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-xl font-semibold text-sm bg-white text-black hover:bg-zinc-200 transition shadow-sm"
-              >
-                <Download className="w-4 h-4" />
-                Download for Windows
-              </a>
-            )}
-            <a
-              href="#downloads"
-              className="inline-flex items-center gap-2 px-5 py-3 rounded-xl font-medium text-sm border border-white/[0.14] bg-white/[0.04] text-white hover:bg-white/[0.09] transition"
-            >
-              <Monitor className="w-4 h-4 text-zinc-300" />
-              Other platforms
-            </a>
-            <a
-              href="https://github.com/tatheer583/nexora.ai"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-4 py-3 rounded-xl font-medium text-sm text-zinc-300 hover:text-white hover:bg-white/[0.06] transition"
-            >
-              View GitHub
-              <ArrowUpRight className="w-4 h-4 text-zinc-400" />
-            </a>
-          </div>
-
-          <div className="mt-3.5 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs text-zinc-400">
-            <span>Windows x64 ({winAsset?.sizeLabel ?? '152.5 MB'}, unsigned preview)</span>
-            <span aria-hidden="true" className="text-zinc-600">·</span>
-            <span>Manual updates</span>
-            <span aria-hidden="true" className="text-zinc-600">·</span>
-            <a
-              href={manifest.releaseTagUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-indigo-300 hover:text-indigo-200 underline underline-offset-4"
-            >
-              Release notes &amp; SHA-256
-            </a>
-          </div>
+          <span className="gallery-number" aria-hidden="true">0{index + 1} / 0{PREVIEW_TABS.length}</span>
         </div>
-
-        {/* Polished Interactive Product Showcase */}
-        <div className="mt-8 sm:mt-10 max-w-5xl mx-auto">
-          <div className="rounded-2xl overflow-hidden border border-white/[0.13] bg-[#0c0e13] shadow-2xl shadow-black/75">
-            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-white/[0.08] bg-[#12141c]">
-              <div className="flex items-center gap-2.5">
-                <div className="flex items-center gap-1.5" aria-hidden="true">
-                  <span className="w-2.5 h-2.5 rounded-full bg-zinc-600" />
-                  <span className="w-2.5 h-2.5 rounded-full bg-zinc-600" />
-                  <span className="w-2.5 h-2.5 rounded-full bg-zinc-600" />
-                </div>
-                <span className="text-xs font-medium text-zinc-300 hidden sm:inline">
-                  Nexora AI Desktop
-                </span>
-              </div>
-
-              <div role="tablist" onKeyDown={navigateTabs} aria-label="Desktop preview screens" className="flex flex-wrap items-center gap-1">
-                {PREVIEW_TABS.map((tab) => {
-                  const isActive = activeShot === tab.id;
-                  return (
-                    <button
-                      key={tab.id}
-                      role="tab"
-                      type="button"
-                      id={'shot-' + tab.id}
-                      aria-controls="screenshot-panel"
-                      tabIndex={isActive ? 0 : -1}
-                      aria-selected={isActive}
-                      onClick={() => setActiveShot(tab.id)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
-                        isActive
-                          ? 'bg-indigo-500 text-white shadow-sm'
-                          : 'text-zinc-400 hover:text-white hover:bg-white/[0.06]'
-                      }`}
-                    >
-                      {tab.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="bg-black" role="tabpanel" id="screenshot-panel" aria-labelledby={'shot-' + activeShot}>
-              <img
-                src={`${baseUrl}${currentShot.file}`}
-                alt={`Nexora AI Desktop — ${currentShot.label}`}
-                width={1280}
-                height={800}
-                decoding="async"
-                className="w-full h-auto block"
-              />
-            </div>
-
-            <div className="px-4 py-3 border-t border-white/[0.08] bg-[#111319] text-xs sm:text-sm text-zinc-300 flex flex-wrap items-center justify-between gap-2">
-              <span>{currentShot.caption}</span>
-              <span className="text-[11px] text-zinc-500">Screenshot from v1.0.0-preview.8 reference</span>
-            </div>
-          </div>
-
-          {/* 4 Quick Everyday Reassurance Strip */}
-          <div className="mt-5 grid grid-cols-2 lg:grid-cols-4 gap-3">
-            {HERO_HIGHLIGHTS.map((item) => {
-              const Icon = item.icon;
-              return (
-                <div key={item.title} className="px-4 py-3.5 rounded-xl studio-surface flex items-center gap-3">
-                  <span className="p-2 rounded-lg bg-indigo-500/10 border border-indigo-400/20 text-indigo-300 shrink-0">
-                    <Icon className="w-4 h-4" />
-                  </span>
-                  <div className="min-w-0">
-                    <div className="text-xs sm:text-sm font-semibold text-white truncate">{item.title}</div>
-                    <div className="text-[11px] sm:text-xs text-zinc-400 truncate">{item.sub}</div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+        <div role="tabpanel" id="screenshot-panel" aria-labelledby={'shot-' + shot.id}>
+          <button type="button" className="gallery-open" ref={opener} aria-haspopup="dialog"
+            onClick={() => dialog.current?.showModal()} aria-label={`Enlarge ${shot.label} screenshot. ${shot.alt}`}>
+            <img src={src} alt={shot.alt} width={1280} height={800} fetchPriority="high" />
+            <span className="gallery-expand"><Maximize2 size={15} /> Enlarge</span>
+          </button>
         </div>
       </div>
+      <figcaption>
+        <span>{shot.caption}</span>
+        <span className="gallery-version">Reference image · Preview 8</span>
+      </figcaption>
+      <dialog ref={dialog} className="gallery-viewer" aria-labelledby="viewer-title"
+        onClose={() => { setZoomed(false); opener.current?.focus({ preventScroll: true }); }}
+        onKeyDown={event => {
+          if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+          event.preventDefault();
+          move(event.key === 'ArrowRight' ? 1 : -1);
+        }}>
+        <div className="viewer-header">
+          <div id="viewer-title" aria-live="polite"><strong>{shot.label}</strong> <span>{index + 1} of {PREVIEW_TABS.length}</span></div>
+          <button type="button" onClick={() => move(-1)} aria-label="Previous screenshot"><ArrowLeft size={19} /></button>
+          <button type="button" onClick={() => move(1)} aria-label="Next screenshot"><ArrowRight size={19} /></button>
+          <button type="button" onClick={toggleZoom} aria-label={zoomed ? 'Fit to window' : 'Zoom in'}>
+            {zoomed ? <Minus size={19} /> : <Plus size={19} />}
+          </button>
+          <button type="button" onClick={() => dialog.current?.close()} aria-label="Close screenshot"><X size={20} /></button>
+        </div>
+        <div ref={viewport} className="viewer-image" data-zoomed={zoomed} tabIndex={0} role="region" aria-label="Screenshot">
+          <img src={src} width={1280} height={800} alt={shot.alt} />
+        </div>
+        <p><strong>Preview 8 reference.</strong> {shot.caption}</p>
+      </dialog>
+    </figure>
+  );
+}
+
+// A quiet contour on each side frames the real screenshot without video or animation.
+function HeroContours() {
+  return (
+    <svg className="hero-contours" aria-hidden="true" viewBox="0 0 1500 650" preserveAspectRatio="none" fill="none">
+      <defs>
+        <g id="contour">
+          {Array.from({ length: 26 }, (_, i) => (
+            <path key={i} d={`M -15 ${42 + i * 11} C 200 ${62 + i * 4}, 155 ${380 + i * 9}, 545 ${462 + i * 4}`} />
+          ))}
+        </g>
+      </defs>
+      <use href="#contour" />
+      <use href="#contour" transform="translate(1500 0) scale(-1 1)" />
+    </svg>
+  );
+}
+
+export const HeroSection: React.FC<{ manifest: ReleasesManifest }> = ({ manifest }) => {
+  const action = primaryAction(detectVisitorPlatform(), manifest);
+  return (
+    <section id="home" className="product-hero" aria-labelledby="home-heading">
+      <HeroContours />
+      <div className="hero-content">
+        <div className="release-kicker">
+          <span>Community preview</span>
+          <a href={manifest.releaseTagUrl} target="_blank" rel="noopener noreferrer">
+            v{manifest.latestVersion} <ArrowUpRight size={13} />
+          </a>
+        </div>
+        <h1 id="home-heading">Your AI workforce.<br /><span>One workspace.</span></h1>
+        <p className="hero-lead">
+          Turn a client brief into a plan, draft a proposal and review each step.
+          Start with offline templates or try local Ollama.
+        </p>
+        <div className="hero-actions">
+          <a className="hero-main" href={action.href}><action.Icon size={18} />{action.title}</a>
+          <a className="hero-demo" href="#demo"><CirclePlay size={18} />Try the simulation</a>
+        </div>
+        <p className="hero-note">{action.note}</p>
+        <div className="hero-meta">
+          {action.href !== '#downloads' && <a href="#downloads">Other platforms</a>}
+          <a href="https://github.com/tatheer583/nexora.ai" target="_blank" rel="noopener noreferrer">View GitHub <ArrowUpRight size={13} /></a>
+        </div>
+      </div>
+      <ProductGallery />
+      <ul className="hero-facts">
+        <li><HardDrive size={16} />Local workspace</li>
+        <li><ShieldCheck size={16} />Manual approval</li>
+        <li><Check size={16} />Apache-2.0 community source</li>
+      </ul>
     </section>
   );
 };
