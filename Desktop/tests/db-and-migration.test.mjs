@@ -279,3 +279,23 @@ test('Workspace limits reject invalid bounds and deleting the default model rese
   assert.equal(db.getWorkspace(ws.id).defaultConnector, 'offline_fixture');
   assert.equal(db.getWorkspace(ws.id).defaultModel, 'offline-template');
 });
+
+test('Nested transactions use SQLite savepoints so inner rollbacks preserve outer work', (t) => {
+  const db = new DesktopDatabase(':memory:');
+  t.after(() => db.close());
+  const ws = db.ensureDefaultWorkspace();
+  db.transaction(() => {
+    db.logActivity(ws.id, 'system', 'info', 'Outer kept', 'before inner');
+    assert.throws(() => {
+      db.transaction(() => {
+        db.logActivity(ws.id, 'system', 'info', 'Inner rolled back', 'should vanish');
+        throw new Error('inner failure');
+      });
+    }, /inner failure/);
+    db.logActivity(ws.id, 'system', 'info', 'Outer final', 'after inner');
+  });
+  const messages = db.listActivity(ws.id, 10).map((a) => a.message);
+  assert.ok(messages.includes('Outer kept'));
+  assert.ok(messages.includes('Outer final'));
+  assert.ok(!messages.includes('Inner rolled back'));
+});

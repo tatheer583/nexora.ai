@@ -605,15 +605,27 @@ export class DesktopDatabase {
     return this.getSchemaVersion();
   }
 
+  private txDepth = 0;
+
   public transaction<T>(fn: () => T): T {
-    this.conn.exec('BEGIN IMMEDIATE');
+    const nested = this.txDepth > 0;
+    const savepoint = `nexora_sp_${this.txDepth + 1}`;
+    this.conn.exec(nested ? `SAVEPOINT ${savepoint}` : 'BEGIN IMMEDIATE');
+    this.txDepth += 1;
     try {
       const result = fn();
-      this.conn.exec('COMMIT');
+      this.txDepth -= 1;
+      this.conn.exec(nested ? `RELEASE SAVEPOINT ${savepoint}` : 'COMMIT');
       return result;
     } catch (err) {
+      this.txDepth = Math.max(0, this.txDepth - 1);
       try {
-        this.conn.exec('ROLLBACK');
+        if (nested) {
+          this.conn.exec(`ROLLBACK TO SAVEPOINT ${savepoint}`);
+          this.conn.exec(`RELEASE SAVEPOINT ${savepoint}`);
+        } else {
+          this.conn.exec('ROLLBACK');
+        }
       } catch {
         // already rolled back
       }
