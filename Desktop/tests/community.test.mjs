@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import * as core from '../dist/main/core-exports.mjs';
 
 function fixture(t) {
@@ -205,4 +208,25 @@ test('clearWorkspaceMemory wipes session-only fallback secrets for deleted works
   assert.equal(sessionStore.getSecret(ws, 'key_a'), null);
   assert.equal(sessionStore.getSecret(ws, 'key_b'), null);
   assert.equal(sessionStore.getSecret(wsOther, 'key_a'), 'fictional-other');
+});
+
+test('chat attachments reject binary data, invalid UTF-8, directories, and oversized files', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nx-att-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const good = path.join(dir, 'notes.md');
+  const bin = path.join(dir, 'blob.txt');
+  const badUtf8 = path.join(dir, 'latin1.txt');
+  const huge = path.join(dir, 'huge.txt');
+  fs.writeFileSync(good, '# Plan\nReview requirements\n', 'utf8');
+  fs.writeFileSync(bin, Buffer.from([0x41, 0x00, 0x42]));
+  fs.writeFileSync(badUtf8, Buffer.from([0xff, 0xfe, 0xfd]));
+  fs.writeFileSync(huge, 'a'.repeat(70000), 'utf8');
+
+  const ok = core.readSafeTextAttachment(good);
+  assert.equal(ok.name, 'notes.md');
+  assert.match(ok.excerpt, /Review requirements/);
+  assert.throws(() => core.readSafeTextAttachment(dir), /regular file/i);
+  assert.throws(() => core.readSafeTextAttachment(bin), /binary/i);
+  assert.throws(() => core.readSafeTextAttachment(badUtf8), /UTF-8/i);
+  assert.throws(() => core.readSafeTextAttachment(huge), /64 KB/i);
 });

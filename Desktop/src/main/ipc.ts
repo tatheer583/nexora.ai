@@ -20,6 +20,7 @@ import { detectAllConnectors } from './adapters/detection';
 import { DirectProviderAdapter, validateLocalEndpoint } from './adapters/providers';
 import { parseT3UsageReportJson, T3Adapter, validateT3Endpoint } from './adapters/t3';
 import { DesktopDatabase } from './db';
+import { readSafeTextAttachment } from './attachments';
 import type { SecretStore } from './secrets';
 import { updateWorkspaceAndProfile, type BusinessService } from './services/business';
 import type { OrchestratorService } from './services/orchestrator';
@@ -287,13 +288,7 @@ export function registerIpcHandlers(ctx: AppRuntimeContext): void {
       ],
     });
     if (res.canceled || !res.filePaths[0]) return null;
-    const filePath = res.filePaths[0];
-    const stat = fs.statSync(filePath);
-    if (stat.size > 65536) {
-      throw new Error(`File "${path.basename(filePath)}" is ${(stat.size / 1024).toFixed(1)} KB (limit is 64 KB to protect token budgets).`);
-    }
-    const excerpt = fs.readFileSync(filePath, 'utf8');
-    return { name: path.basename(filePath), path: filePath, excerpt };
+    return readSafeTextAttachment(res.filePaths[0]);
   });
   handle('nexora:chat:exportMd', async (workspaceId: unknown, convId: unknown) => {
     const md = ctx.orchestrator.exportConversationMarkdown(String(workspaceId), String(convId));

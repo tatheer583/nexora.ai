@@ -8,6 +8,7 @@ export * from '../shared/communityStatus';
 export * from '../shared/companyProfile';
 export * from '../shared/shortcuts';
 export * from './db';
+export * from './attachments';
 export * from './secrets';
 export * from './squirrel';
 export * from './adapters/base';
