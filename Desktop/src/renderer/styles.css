@@ -745,6 +745,8 @@ tr:hover td { background: rgba(255, 255, 255, 0.025); }
   cursor: pointer;
   flex-shrink: 0;
   overflow-wrap: anywhere;
+  text-align: left;
+  font: inherit;
 }
 .wf-node.selected { border-color: var(--accent); background: var(--surface-3); }
 .wf-arrow { display: flex; align-items: center; color: var(--muted); font-size: 18px; flex-shrink: 0; }

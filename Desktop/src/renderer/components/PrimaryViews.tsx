@@ -621,6 +621,33 @@ export const WorkflowView: React.FC<{
   const [wfDesc, setWfDesc] = useState(activeWf?.description || 'Guided step-by-step workflow.');
   const [wfNodes, setWfNodes] = useState<WorkflowStepNode[]>(activeWf?.nodes || []);
   const [wfMsg, setWfMsg] = useState('');
+  const [savingWf, setSavingWf] = useState(false);
+
+  React.useEffect(() => {
+    if (!activeWf) return;
+    setWfName(activeWf.name);
+    setWfDesc(activeWf.description);
+    setWfNodes(activeWf.nodes);
+  }, [activeWf?.id, activeWf?.version]);
+
+  const removeBuilderNode = (removeId: string) => {
+    setWfNodes((prev) => {
+      const removed = prev.find((x) => x.id === removeId);
+      const fallbackDeps = removed?.dependsOn ?? [];
+      return prev
+        .filter((x) => x.id !== removeId)
+        .map((node, idx) => {
+          const nextDeps = Array.from(
+            new Set(
+              (node.dependsOn ?? [])
+                .flatMap((dep) => (dep === removeId ? fallbackDeps : [dep]))
+                .filter((dep) => dep !== node.id && dep !== removeId),
+            ),
+          );
+          return { ...node, order: idx + 1, dependsOn: nextDeps };
+        });
+    });
+  };
 
   const applyTemplate = (tpl: (typeof WORKFLOW_TEMPLATES)[number]) => {
     const built: WorkflowStepNode[] = [];
@@ -676,21 +703,25 @@ export const WorkflowView: React.FC<{
   };
 
   const handleSaveWf = async () => {
+    if (savingWf) return;
+    setSavingWf(true);
     setWfMsg('');
     try {
       await onSaveWorkflow({
         id: activeWf?.id,
-        name: wfName,
-        description: wfDesc,
+        name: wfName.trim() || 'Custom Business Workflow',
+        description: wfDesc.trim(),
         triggerType: activeWf?.triggerType || 'manual',
         enabled: activeWf?.enabled || false,
         maxDepth: workspace.maxDelegationDepth,
         maxRetries: workspace.maxRetries,
-        nodes: wfNodes,
+        nodes: wfNodes.map((n, idx) => ({ ...n, order: idx + 1 })),
       });
       setWfMsg('Workflow validated and saved.');
     } catch (err) {
       setWfMsg(`Validation rejected: ${String((err as Error).message || err)}`);
+    } finally {
+      setSavingWf(false);
     }
   };
 
@@ -801,10 +832,26 @@ export const WorkflowView: React.FC<{
             </div>
             {activeRun && (
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                <button className="btn btn-sm" onClick={() => void onExportRun(activeRun.id)}>
+                <button
+                  className="btn btn-sm"
+                  disabled={runningWf}
+                  onClick={async () => {
+                    setWfMsg('');
+                    try { await onExportRun(activeRun.id); }
+                    catch (err) { setWfMsg(`Export failed: ${String((err as Error).message || err)}`); }
+                  }}
+                >
                   Export .md
                 </button>
-                <button className="btn btn-danger btn-sm" onClick={() => void onCancelRun(activeRun.id)}>
+                <button
+                  className="btn btn-danger btn-sm"
+                  disabled={runningWf || ['completed', 'cancelled', 'failed', 'revoked'].includes(activeRun.status)}
+                  onClick={async () => {
+                    setWfMsg('');
+                    try { await onCancelRun(activeRun.id); }
+                    catch (err) { setWfMsg(`Cancel failed: ${String((err as Error).message || err)}`); }
+                  }}
+                >
                   Cancel Run
                 </button>
               </div>
@@ -853,8 +900,10 @@ export const WorkflowView: React.FC<{
               <div className="wf-graph">
                 {activeRun.steps.map((st, idx) => (
                   <React.Fragment key={st.id}>
-                    {idx > 0 && <div className="wf-arrow">→</div>}
-                    <div
+                    {idx > 0 && <div className="wf-arrow" aria-hidden="true">→</div>}
+                    <button
+                      type="button"
+                      aria-pressed={activeStep?.id === st.id}
                       className={`wf-node ${activeStep?.id === st.id ? 'selected' : ''}`}
                       onClick={() => setSelectedStepId(st.id)}
                     >
@@ -867,7 +916,7 @@ export const WorkflowView: React.FC<{
                       <div className="muted mono" style={{ marginTop: 4 }}>
                         {st.actualModel || st.requestedModel || 'local'}
                       </div>
-                    </div>
+                    </button>
                   </React.Fragment>
                 ))}
               </div>
@@ -903,8 +952,10 @@ export const WorkflowView: React.FC<{
           <div className="card-header">
             <h3 className="card-title">Workflow Builder (v{activeWf?.version || 1})</h3>
             <div style={{ display: 'flex', gap: 8 }}>
-              <button className="btn btn-sm" onClick={addBuilderNode}>+ Add Step</button>
-              <button className="btn btn-primary btn-sm" onClick={() => void handleSaveWf()}>Save Workflow</button>
+              <button className="btn btn-sm" disabled={savingWf} onClick={addBuilderNode}>+ Add Step</button>
+              <button className="btn btn-primary btn-sm" disabled={savingWf || wfNodes.length === 0} onClick={() => void handleSaveWf()}>
+                {savingWf ? 'Saving…' : 'Save Workflow'}
+              </button>
             </div>
           </div>
           {wfMsg && <div className={`banner ${wfMsg.startsWith('Validation rejected') ? 'banner-danger' : 'banner-ok'}`}>{wfMsg}</div>}
@@ -994,7 +1045,7 @@ export const WorkflowView: React.FC<{
                     <td>
                       <button
                         className="btn btn-danger btn-sm"
-                        onClick={() => setWfNodes(wfNodes.filter((x) => x.id !== n.id))}
+                        onClick={() => removeBuilderNode(n.id)}
                       >
                         Remove
                       </button>
