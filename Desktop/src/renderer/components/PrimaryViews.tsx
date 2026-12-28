@@ -740,8 +740,13 @@ export const WorkflowView: React.FC<{
           <button
             className="btn btn-sm"
             onClick={async () => {
-              await onRunDubaiDemo();
-              setBuilderMode(false);
+              setWfMsg('');
+              try {
+                await onRunDubaiDemo();
+                setBuilderMode(false);
+              } catch (err) {
+                setWfMsg(String((err as Error)?.message || 'Could not run offline demo.'));
+              }
             }}
           >
             Try Offline Demo
@@ -763,6 +768,7 @@ export const WorkflowView: React.FC<{
         <div className="card" style={{ padding: '14px 16px' }}>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
             <select
+              aria-label="Select workflow"
               className="select"
               style={{ width: 220 }}
               value={activeWf?.id || ''}
@@ -773,6 +779,7 @@ export const WorkflowView: React.FC<{
               ))}
             </select>
             <select
+              aria-label="Select workflow execution mode"
               className="select"
               style={{ width: 200 }}
               value={runModelId}
@@ -1218,12 +1225,24 @@ export const ApprovalsView: React.FC<{
                   <button
                     className="btn"
                     disabled={!isApprovedCurrent || dirty}
-                    onClick={() =>
-                      void review(async () => {
+                    onClick={async () => {
+                      if (inFlight.current) return;
+                      inFlight.current = true;
+                      setReviewBusy(true);
+                      setStatusMsg('');
+                      setActionError('');
+                      try {
                         const savedPath = await onExportApproved(active.id);
-                        if (!savedPath) throw new Error('Export cancelled.');
-                      }, `Exported approved v${active.version} to Markdown.`)
-                    }
+                        if (savedPath) {
+                          setStatusMsg(`Exported approved v${active.version} to Markdown.`);
+                        }
+                      } catch (err) {
+                        setActionError(String((err as Error).message || err));
+                      } finally {
+                        inFlight.current = false;
+                        setReviewBusy(false);
+                      }
+                    }}
                   >
                     Export .md
                   </button>

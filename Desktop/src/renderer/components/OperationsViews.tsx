@@ -909,7 +909,16 @@ export const ConnectionsView: React.FC<{
               <div className="field">
                 <label htmlFor="profile-server">{isSelectedHeld ? 'Base URL (no credentials)' : 'Local server address'}</label>
                 <div style={{ display: 'flex', gap: 8 }}>
-                  <input id="profile-server" className="input mono" value={baseUrl} onChange={e => setBaseUrl(e.target.value)} placeholder={tpl.defaultBaseUrl} />
+                  <input
+                    id="profile-server"
+                    className="input mono"
+                    value={baseUrl}
+                    onChange={(e) => {
+                      setBaseUrl(e.target.value);
+                      setDiscoveredOllama([]);
+                    }}
+                    placeholder={tpl.defaultBaseUrl}
+                  />
                   {!isSelectedHeld && onDiscoverOllama && (
                     <button
                       type="button"
@@ -1053,8 +1062,10 @@ export const ConnectionsView: React.FC<{
                           className="btn btn-sm"
                           disabled={busy}
                           onClick={async () => {
+                            setBusy(true);
                             try { await onToggleModel(m.id, !m.enabled); }
                             catch { setFeedback('Could not change this profile. Refresh your model list.'); }
+                            finally { setBusy(false); }
                           }}
                         >
                           {m.connector === 'local_ollama' ? (m.enabled ? 'Disable' : 'Enable') : (m.enabled ? 'Hide in lists' : 'Show in lists')}

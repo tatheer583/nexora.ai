@@ -113,6 +113,7 @@ export const App: React.FC = () => {
   const activeConvIdRef = useRef<string | null>(null);
   const usageRangeRef = useRef<'today' | '7d' | '30d' | 'all'>('all');
   const knowledgeSearchSeqRef = useRef(0);
+  const knowledgeQueryRef = useRef('');
 
   const navigateTo = useCallback((next: NavKey) => {
     setNav((prev) => {
@@ -199,6 +200,8 @@ export const App: React.FC = () => {
   const loadWorkspaceData = useCallback(
     async (wsId: string, range?: 'today' | '7d' | '30d' | 'all', restoreRecent = false) => {
       const effectiveRange = range ?? usageRangeRef.current;
+      const knowSeq = ++knowledgeSearchSeqRef.current;
+      const activeKnowQuery = knowledgeQueryRef.current;
       const [convs, emps, wfs, rns, opps, props, appr, prjs, fin, know, act, usg, cjobs, sched, uModels] = await Promise.all([
         window.nexora.chat.list(wsId),
         window.nexora.employees.list(wsId),
@@ -209,7 +212,7 @@ export const App: React.FC = () => {
         window.nexora.approvals.audit(wsId),
         window.nexora.projects.list(wsId),
         window.nexora.finance.summary(wsId),
-        window.nexora.knowledge.list(wsId),
+        window.nexora.knowledge.list(wsId, activeKnowQuery),
         window.nexora.activity.list(wsId),
         window.nexora.usage.summary({ workspaceId: wsId, range: effectiveRange }),
         window.nexora.colab.listJobs(wsId),
@@ -225,7 +228,7 @@ export const App: React.FC = () => {
       setApprovalAudit(appr);
       setProjects(prjs);
       setFinance(fin);
-      setKnowledge(know);
+      if (knowledgeSearchSeqRef.current === knowSeq) setKnowledge(know);
       setActivity(act);
       setUsageSummary(usg);
       setColabJobs(cjobs);
@@ -307,17 +310,31 @@ export const App: React.FC = () => {
   };
 
   const handleRunDubaiDemo = async () => {
+    if (workspace.globalPaused) {
+      setToast('Emergency pause is active. Resume work before running the offline demo.');
+      return;
+    }
     let convId = activeChat.temporary ? null : activeConvId;
+    let createdNew = false;
     if (!convId) {
       const created = await window.nexora.chat.create(workspace.id, { title: 'Dubai Restaurant Demo (Offline Fixtures)' });
       convId = created.id;
+      createdNew = true;
       selectChat(convId);
     }
-    const res = await window.nexora.demo.runDubai(workspace.id, convId);
-    await loadWorkspaceData(workspace.id);
-    await reloadChat(workspace.id, convId);
-    setSelectedRunId(res.run.id);
-    setToast(`Offline Demo finished: ${res.postedCount} posted project, ${res.prospectCount} separate prospect, ${res.pendingDraftsCount} pending draft, 0 external messages.`);
+    try {
+      const res = await window.nexora.demo.runDubai(workspace.id, convId);
+      await loadWorkspaceData(workspace.id);
+      await reloadChat(workspace.id, convId);
+      setSelectedRunId(res.run.id);
+      setToast(`Offline Demo finished: ${res.postedCount} posted project, ${res.prospectCount} separate prospect, ${res.pendingDraftsCount} pending draft, 0 external messages.`);
+    } catch (err) {
+      if (createdNew && convId) {
+        await window.nexora.chat.delete(workspace.id, convId).catch(() => {});
+        selectChat(null);
+      }
+      setToast(String((err as Error)?.message || 'Could not run offline demo.'));
+    }
   };
 
   if (!workspace.onboardingCompleted) {
@@ -842,6 +859,7 @@ export const App: React.FC = () => {
             <KnowledgeView
               docs={knowledge}
               onSearch={async (q) => {
+                knowledgeQueryRef.current = q;
                 const seq = ++knowledgeSearchSeqRef.current;
                 const result = await window.nexora.knowledge.list(workspace.id, q);
                 if (knowledgeSearchSeqRef.current === seq) setKnowledge(result);

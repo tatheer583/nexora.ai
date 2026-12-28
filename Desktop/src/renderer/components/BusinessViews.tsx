@@ -335,6 +335,7 @@ export const ProjectsView: React.FC<{
   const [projError, setProjError] = useState('');
   const [projStatus, setProjStatus] = useState('');
   const [newMilestone, setNewMilestone] = useState<Record<string, { title: string; due: string }>>({});
+  const [noteDrafts, setNoteDrafts] = useState<Record<string, { designPreviewNote?: string; codeReviewNote?: string; qaEvidence?: string }>>({});
   const [invoiceProjectId, setInvoiceProjectId] = useState<string | null>(null);
   const [invoiceAmount, setInvoiceAmount] = useState('');
   const [invoiceCurrency, setInvoiceCurrency] = useState('USD');
@@ -343,16 +344,18 @@ export const ProjectsView: React.FC<{
     projectId: string,
     patch: Parameters<typeof onUpdateProject>[1],
     okMsg: string,
-  ) => {
-    if (busyId) return;
+  ): Promise<boolean> => {
+    if (busyId) return false;
     setBusyId(projectId);
     setProjError('');
     setProjStatus('');
     try {
       await onUpdateProject(projectId, patch);
       setProjStatus(okMsg);
+      return true;
     } catch (err) {
       setProjError(String((err as Error)?.message || 'Could not update project.'));
+      return false;
     } finally {
       setBusyId(null);
     }
@@ -531,10 +534,12 @@ export const ProjectsView: React.FC<{
                       <button
                         className="btn btn-sm"
                         disabled={busyId === p.id || !draft.title.trim()}
-                        onClick={() => {
+                        onClick={async () => {
                           const next = [...p.milestones, { title: draft.title.trim(), due: draft.due.trim() || 'TBD', done: false }];
-                          setNewMilestone((prev) => ({ ...prev, [p.id]: { title: '', due: '' } }));
-                          void savePatch(p.id, { milestones: next }, 'Added project milestone.');
+                          const ok = await savePatch(p.id, { milestones: next }, 'Added project milestone.');
+                          if (ok) {
+                            setNewMilestone((prev) => ({ ...prev, [p.id]: { title: '', due: '' } }));
+                          }
                         }}
                       >
                         Add
@@ -564,47 +569,94 @@ export const ProjectsView: React.FC<{
                 </div>
               </div>
 
-              <div className="grid-3" key={`${p.id}:${p.updatedAt}`}>
+              <div className="grid-3">
                 <div className="stat-card">
-                  <label><strong>Design Preview</strong></label>
+                  <label htmlFor={`design-note-${p.id}`}><strong>Design Preview</strong></label>
                   <textarea
+                    id={`design-note-${p.id}`}
                     className="textarea"
                     style={{ minHeight: 62, marginTop: 6 }}
-                    defaultValue={p.designPreviewNote}
-                    onBlur={(e) => {
-                      if (e.target.value.trim() !== p.designPreviewNote) {
-                        void savePatch(p.id, { designPreviewNote: e.target.value }, 'Saved design preview note.');
-                      }
-                    }}
+                    value={noteDrafts[p.id]?.designPreviewNote ?? p.designPreviewNote}
+                    onChange={(e) =>
+                      setNoteDrafts((prev) => ({ ...prev, [p.id]: { ...prev[p.id], designPreviewNote: e.target.value } }))
+                    }
                   />
                 </div>
                 <div className="stat-card">
-                  <label><strong>Code Review</strong></label>
+                  <label htmlFor={`code-note-${p.id}`}><strong>Code Review</strong></label>
                   <textarea
+                    id={`code-note-${p.id}`}
                     className="textarea"
                     style={{ minHeight: 62, marginTop: 6 }}
-                    defaultValue={p.codeReviewNote}
-                    onBlur={(e) => {
-                      if (e.target.value.trim() !== p.codeReviewNote) {
-                        void savePatch(p.id, { codeReviewNote: e.target.value }, 'Saved code review note.');
-                      }
-                    }}
+                    value={noteDrafts[p.id]?.codeReviewNote ?? p.codeReviewNote}
+                    onChange={(e) =>
+                      setNoteDrafts((prev) => ({ ...prev, [p.id]: { ...prev[p.id], codeReviewNote: e.target.value } }))
+                    }
                   />
                 </div>
                 <div className="stat-card">
-                  <label><strong>QA Evidence</strong></label>
+                  <label htmlFor={`qa-note-${p.id}`}><strong>QA Evidence</strong></label>
                   <textarea
+                    id={`qa-note-${p.id}`}
                     className="textarea"
                     style={{ minHeight: 62, marginTop: 6 }}
-                    defaultValue={p.qaEvidence}
-                    onBlur={(e) => {
-                      if (e.target.value.trim() !== p.qaEvidence) {
-                        void savePatch(p.id, { qaEvidence: e.target.value }, 'Saved QA evidence.');
-                      }
-                    }}
+                    value={noteDrafts[p.id]?.qaEvidence ?? p.qaEvidence}
+                    onChange={(e) =>
+                      setNoteDrafts((prev) => ({ ...prev, [p.id]: { ...prev[p.id], qaEvidence: e.target.value } }))
+                    }
                   />
                 </div>
               </div>
+              {(() => {
+                const d = noteDrafts[p.id];
+                const dirtyNotes =
+                  d &&
+                  ((d.designPreviewNote !== undefined && d.designPreviewNote.trim() !== p.designPreviewNote) ||
+                    (d.codeReviewNote !== undefined && d.codeReviewNote.trim() !== p.codeReviewNote) ||
+                    (d.qaEvidence !== undefined && d.qaEvidence.trim() !== p.qaEvidence));
+                if (!dirtyNotes) return null;
+                return (
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6, marginTop: 8 }}>
+                    <button
+                      className="btn btn-sm"
+                      disabled={busyId === p.id}
+                      onClick={() =>
+                        setNoteDrafts((prev) => {
+                          const next = { ...prev };
+                          delete next[p.id];
+                          return next;
+                        })
+                      }
+                    >
+                      Discard Notes
+                    </button>
+                    <button
+                      className="btn btn-primary btn-sm"
+                      disabled={busyId === p.id}
+                      onClick={async () => {
+                        const ok = await savePatch(
+                          p.id,
+                          {
+                            designPreviewNote: d.designPreviewNote ?? p.designPreviewNote,
+                            codeReviewNote: d.codeReviewNote ?? p.codeReviewNote,
+                            qaEvidence: d.qaEvidence ?? p.qaEvidence,
+                          },
+                          'Saved technical & QA notes.',
+                        );
+                        if (ok) {
+                          setNoteDrafts((prev) => {
+                            const next = { ...prev };
+                            delete next[p.id];
+                            return next;
+                          });
+                        }
+                      }}
+                    >
+                      Save Notes
+                    </button>
+                  </div>
+                );
+              })()}
             </div>
           );
         })
@@ -629,7 +681,11 @@ export const FinanceView: React.FC<{
   const [financeError, setFinanceError] = useState('');
   const [saving, setSaving] = useState(false);
 
-  const fmt = (cents: number, cur: string) => `${cur} ${(cents / 100).toFixed(2)}`;
+  const fmt = (cents: number, cur: string) => {
+    const neg = cents < 0;
+    const abs = Math.abs(Math.trunc(cents));
+    return `${cur} ${neg ? '-' : ''}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}`;
+  };
   const currencies = Object.keys(finance.byCurrency);
 
   return (
@@ -1263,21 +1319,22 @@ export const ActivitySettingsView: React.FC<{
     <div>
       {settingsError && <div role="alert" className="banner banner-danger">{settingsError}</div>}
       <div className="grid-2">
-        <div className="card" key={`${workspace.id}:${workspace.updatedAt}`}>
+        <div className="card" key={workspace.id}>
           <h3 className="card-title" style={{ marginBottom: 10 }}>Company Profile & Workspace Preferences</h3>
           <div className="grid-2">
             <div className="field">
-              <label>Company Name</label>
-              <input className="input" aria-label="Company Name" defaultValue={workspace.companyName} onBlur={(e) => void onUpdateWorkspace({ companyName: e.target.value })} />
+              <label htmlFor="settings-company-name">Company Name</label>
+              <input id="settings-company-name" className="input" aria-label="Company Name" defaultValue={workspace.companyName} onBlur={(e) => void onUpdateWorkspace({ companyName: e.target.value })} />
             </div>
             <div className="field">
-              <label>Industry / Sector</label>
-              <input className="input" defaultValue={workspace.companyIndustry} placeholder="e.g. Software Studio & AI Automation" onBlur={(e) => void onUpdateWorkspace({ companyIndustry: e.target.value })} />
+              <label htmlFor="settings-industry">Industry / Sector</label>
+              <input id="settings-industry" className="input" defaultValue={workspace.companyIndustry} placeholder="e.g. Software Studio & AI Automation" onBlur={(e) => void onUpdateWorkspace({ companyIndustry: e.target.value })} />
             </div>
           </div>
           <div className="field">
-            <label>Company Information & Description (synced to AI employees)</label>
+            <label htmlFor="settings-description">Company Information & Description (synced to AI employees)</label>
             <textarea
+              id="settings-description"
               className="textarea"
               defaultValue={workspace.companyDescription}
               placeholder="Describe your company, services, markets, and positioning..."
@@ -1286,8 +1343,8 @@ export const ActivitySettingsView: React.FC<{
           </div>
           <div className="grid-2">
             <div className="field">
-              <label>Website</label>
-              <input className="input" defaultValue={workspace.companyWebsite} placeholder="https://yourcompany.com" onBlur={(e) => void onUpdateWorkspace({ companyWebsite: e.target.value })} />
+              <label htmlFor="settings-website">Website</label>
+              <input id="settings-website" className="input" defaultValue={workspace.companyWebsite} placeholder="https://yourcompany.com" onBlur={(e) => void onUpdateWorkspace({ companyWebsite: e.target.value })} />
             </div>
             <div className="field">
               <label>Contact / Leadership</label>
