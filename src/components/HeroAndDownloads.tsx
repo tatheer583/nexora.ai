@@ -259,7 +259,7 @@ export const DownloadsSection: React.FC<{ manifest: ReleasesManifest }> = ({ man
               </span>
             </div>
 
-            {win.downloadUrl && (
+            {win.available && win.downloadUrl && win.sha256 && (
               <a
                 href={win.downloadUrl}
                 className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl font-semibold text-sm bg-white text-black hover:bg-zinc-200 transition"
@@ -338,7 +338,7 @@ export const DownloadsSection: React.FC<{ manifest: ReleasesManifest }> = ({ man
               </span>
             </div>
 
-            {linux.downloadUrl && (
+            {linux.available && linux.downloadUrl && linux.sha256 && (
               <a
                 href={linux.downloadUrl}
                 className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl font-semibold text-sm bg-white text-black hover:bg-zinc-200 transition"
