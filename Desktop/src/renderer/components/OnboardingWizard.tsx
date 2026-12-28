@@ -1,28 +1,19 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { extractCompanyDetailsFromDescription } from '../../shared/companyProfile';
-import type { ColabEnvironmentStatus, ConnectionChecks, ConnectorId, LanguageCode, UserModelAuthMode, WorkspaceRecord } from '../../shared/types';
+import { defaultLocalProfile } from '../../shared/communityStatus';
+import type { LanguageCode, UserModelProfile, WorkspaceRecord } from '../../shared/types';
+import { WorkspaceIcon } from './WorkspaceIcon';
 
 interface Props {
   workspace: WorkspaceRecord;
-  connections: Record<ConnectorId, ConnectionChecks>;
-  colabEnv: ColabEnvironmentStatus | null;
-  osEncryptionAvailable: boolean;
+  userModels: UserModelProfile[];
   onSaveWorkspace: (patch: Partial<WorkspaceRecord>) => Promise<void>;
-  onSaveModel: (input: {
-    label: string;
-    connector: ConnectorId;
-    modelId: string;
-    baseUrl?: string;
-    authMode?: UserModelAuthMode;
-    apiKey?: string;
-    enabled?: boolean;
-    isDefault?: boolean;
-  }) => Promise<void>;
-  onSignInCli: (connector: ConnectorId) => Promise<{ launched: boolean; commandLine: string; message: string }>;
+  onSaveModel: (input: Pick<UserModelProfile, 'label' | 'connector' | 'modelId' | 'baseUrl' | 'authMode' | 'enabled' | 'isDefault'> & { id?: string }) => Promise<void>;
   onOpenExternal: (url: string) => void;
-  onRefreshConnections: () => Promise<void>;
-  onFinish: () => Promise<void>;
 }
+
+const localAddress = 'http://127.0.0.1:11434';
+const splitList = (value: string) => value.split(',').map(item => item.trim()).filter(Boolean);
 
 const QUICK_PRESETS = [
   {
@@ -67,22 +58,13 @@ const QUICK_PRESETS = [
   },
 ];
 
-type SetupMode = 'offline' | 'local_ollama' | 'colab' | 'held_external';
+type SetupMode = 'offline' | 'local_ollama';
 
-export const OnboardingWizard: React.FC<Props> = ({
-  workspace,
-  connections,
-  colabEnv,
-  osEncryptionAvailable,
-  onSaveWorkspace,
-  onSaveModel,
-  onSignInCli,
-  onOpenExternal,
-  onRefreshConnections,
-  onFinish,
-}) => {
+export const OnboardingWizard: React.FC<Props> = ({ workspace, userModels, onSaveWorkspace, onSaveModel, onOpenExternal }) => {
+  const currentModel = defaultLocalProfile(userModels);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const alert = useRef<HTMLDivElement>(null);
   const [step, setStep] = useState<number>(workspace.onboardingStep > 0 ? 1 : 0);
-  const [activePreset, setActivePreset] = useState<string>('');
   const [companyName, setCompanyName] = useState(
     workspace.companyName === 'My Company' ? '' : workspace.companyName,
   );
@@ -98,80 +80,95 @@ export const OnboardingWizard: React.FC<Props> = ({
   const [showMore, setShowMore] = useState(false);
   const [autoFillNote, setAutoFillNote] = useState('');
 
-  // Step 2: Community Preview AI & Colab Setup (offline-first + optional loopback Ollama)
-  const [setupMode, setSetupMode] = useState<SetupMode>('offline');
-  const [ollamaModelId, setOllamaModelId] = useState('qwen2.5:7b');
-  const [ollamaBaseUrl, setOllamaBaseUrl] = useState('http://127.0.0.1:11434');
+  const [setupMode, setSetupMode] = useState<SetupMode>(currentModel ? 'local_ollama' : 'offline');
+  const [ollamaModelId, setOllamaModelId] = useState(currentModel?.modelId || '');
+  const [ollamaBaseUrl, setOllamaBaseUrl] = useState(currentModel?.baseUrl || localAddress);
   const [colabEmail, setColabEmail] = useState(workspace.colabAccountEmail || '');
   const [colabRuntime, setColabRuntime] = useState<'cpu' | 't4' | 'l4'>(workspace.colabDefaultRuntime || 'cpu');
-  const [connMsg, setConnMsg] = useState('');
   const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState('');
 
+  useEffect(() => { heading.current?.focus(); }, [step]);
+  useEffect(() => { if (saveError) alert.current?.focus(); }, [saveError]);
+
   const applyPreset = (preset: (typeof QUICK_PRESETS)[number]) => {
-    setActivePreset(preset.id);
     if (!companyName.trim()) setCompanyName(preset.companyName);
-    setCompanyIndustry(preset.industry);
-    setCompanyDescription(preset.description);
-    setServices(preset.services);
-    setMarkets(preset.markets);
-    setAutoFillNote(`Preset loaded: ${preset.label}`);
+    if (!companyIndustry.trim()) setCompanyIndustry(preset.industry);
+    if (!companyDescription.trim()) setCompanyDescription(preset.description);
+    if (!services.trim()) setServices(preset.services);
+    if (!markets.trim()) setMarkets(preset.markets);
+    setShowMore(true);
+    setAutoFillNote('Example added to blank fields. Check the details before continuing.');
   };
 
-  const handleAutoFill = () => {
-    const extracted = extractCompanyDetailsFromDescription(companyDescription, companyName || 'My Company');
-    if (extracted.companyName && !companyName.trim()) setCompanyName(extracted.companyName);
-    if (extracted.companyIndustry) setCompanyIndustry(extracted.companyIndustry);
-    if (extracted.companyWebsite) setCompanyWebsite(extracted.companyWebsite);
-    if (extracted.companyContact) setCompanyContact(extracted.companyContact);
-    if (extracted.serviceAreas.length > 0) setServices(extracted.serviceAreas.join(', '));
-    if (extracted.preferredMarkets.length > 0) setMarkets(extracted.preferredMarkets.join(', '));
-    setAutoFillNote(
-      extracted.matchedSignals.length > 0
-        ? `Auto-filled: ${extracted.matchedSignals.join(' · ')}`
-        : 'Add a short line about your services or markets first.',
-    );
+  const suggestDetails = () => {
+    const result = extractCompanyDetailsFromDescription(companyDescription, companyName || 'My Company');
+    if (!companyName.trim() && result.companyName) setCompanyName(result.companyName);
+    if (!companyIndustry.trim() && result.companyIndustry) setCompanyIndustry(result.companyIndustry);
+    if (!companyWebsite.trim() && result.companyWebsite) setCompanyWebsite(result.companyWebsite);
+    if (!companyContact.trim() && result.companyContact) setCompanyContact(result.companyContact);
+    if (!services.trim()) setServices(result.serviceAreas.join(', '));
+    if (!markets.trim()) setMarkets(result.preferredMarkets.join(', '));
+    setShowMore(true);
+    setAutoFillNote(result.matchedSignals.length
+      ? 'Review the suggestions in the fields below. Only blank fields were filled.'
+      : 'No details recognized. You can enter them below.');
   };
 
-  const buildPatch = (): Partial<WorkspaceRecord> => {
-    const extracted = companyDescription.trim()
-      ? extractCompanyDetailsFromDescription(companyDescription, companyName || 'My Company')
-      : null;
-    const cleanCompany = companyName.trim() || extracted?.companyName || 'My Company';
-    const finalIndustry = companyIndustry.trim() || extracted?.companyIndustry || '';
-    const finalWebsite = companyWebsite.trim() || extracted?.companyWebsite || '';
-    const finalContact = companyContact.trim() || extracted?.companyContact || '';
-    const parsedServices = services.split(',').map((s) => s.trim()).filter(Boolean);
-    const parsedMarkets = markets.split(',').map((s) => s.trim()).filter(Boolean);
+  const setModelPreference = async () => {
+    if (setupMode === 'offline') {
+      if (currentModel) await onSaveModel({ ...currentModel, isDefault: false });
+      return;
+    }
 
-    return {
-      name: `${cleanCompany} Workspace`,
-      companyName: cleanCompany,
-      companyDescription: companyDescription.trim(),
-      companyIndustry: finalIndustry,
-      companyWebsite: finalWebsite,
-      companyContact: finalContact,
-      language,
-      timezone: timezone.trim() || 'Asia/Karachi',
-      serviceAreas: parsedServices.length > 0 ? parsedServices : extracted?.serviceAreas || [],
-      preferredMarkets: parsedMarkets.length > 0 ? parsedMarkets : extracted?.preferredMarkets || [],
-      approvedProjectDir: projectDir.trim(),
-      colabAccountEmail: colabEmail.trim(),
-      colabDefaultRuntime: colabRuntime,
-    };
+    const modelId = ollamaModelId.trim();
+    const baseUrl = ollamaBaseUrl.trim() || localAddress;
+    const existing = userModels.find(profile => profile.connector === 'local_ollama'
+      && profile.modelId === modelId && (profile.baseUrl || localAddress) === baseUrl);
+    if (existing?.id && existing.id === currentModel?.id) return;
+    await onSaveModel({
+      id: existing?.id,
+      label: existing?.label || 'Local Ollama',
+      connector: 'local_ollama', modelId, baseUrl, authMode: 'local', enabled: true, isDefault: true,
+    });
   };
 
   const saveStep = async (finish: boolean) => {
+    if (busy) return;
     setBusy(true);
     setSaveError('');
+    const company = companyName.trim() || 'My Company';
     try {
+      if (finish && step === 1) {
+        if (setupMode === 'local_ollama' && !ollamaModelId.trim()) {
+          setSaveError('Enter an installed model name or choose offline templates.');
+          return;
+        }
+        try {
+          await setModelPreference();
+        } catch {
+          setSaveError('Could not save the model. Check the model name and local server address, or choose offline templates.');
+          return;
+        }
+      }
       await onSaveWorkspace({
-        ...buildPatch(),
+        name: company === workspace.companyName ? workspace.name : `${company} Workspace`,
+        companyName: company,
+        companyDescription: companyDescription.trim(),
+        companyIndustry: companyIndustry.trim(),
+        companyWebsite: companyWebsite.trim(),
+        companyContact: companyContact.trim(),
+        serviceAreas: splitList(services),
+        preferredMarkets: splitList(markets),
+        language,
+        timezone: timezone.trim() || workspace.timezone,
+        approvedProjectDir: projectDir.trim(),
+        colabAccountEmail: colabEmail.trim(),
+        colabDefaultRuntime: colabRuntime,
         onboardingCompleted: finish,
         onboardingStep: finish ? 2 : 1,
       });
-      if (finish) await onFinish();
-      else setStep(1);
+      if (!finish) setStep(1);
     } catch (err) {
       if (/time zone/i.test(String(err))) {
         setStep(0);
@@ -185,309 +182,142 @@ export const OnboardingWizard: React.FC<Props> = ({
     }
   };
 
-  const handleSaveLocalOllama = async () => {
-    if (!ollamaModelId.trim()) return;
-    setBusy(true);
-    setConnMsg('');
+  const chooseFolder = async () => {
     try {
-      await onSaveModel({
-        label: 'Local Ollama',
-        connector: 'local_ollama',
-        modelId: ollamaModelId.trim(),
-        baseUrl: ollamaBaseUrl.trim() || 'http://127.0.0.1:11434',
-        authMode: 'local',
-        enabled: true,
-        isDefault: true,
-      });
-      setConnMsg(`Added Local Ollama (${ollamaModelId.trim()}) on loopback endpoint. Ensure OLLAMA_NO_CLOUD=1 is set on your Ollama server.`);
-    } catch (err) {
-      setConnMsg(`Error: ${String((err as Error).message || err)}`);
-    } finally {
-      setBusy(false);
+      const folder = await window.nexora.workspace.pickDir();
+      if (folder) setProjectDir(folder);
+    } catch {
+      setSaveError('Could not open the folder picker. You can enter a folder path instead.');
     }
   };
 
-  const extractedTags = [
-    companyIndustry,
-    ...services.split(',').map((s) => s.trim()).filter(Boolean).slice(0, 3),
-    ...markets.split(',').map((s) => s.trim()).filter(Boolean).slice(0, 2),
-  ].filter(Boolean);
-
   return (
-    <div className="wizard-wrap" dir={language === 'ur' ? 'rtl' : 'ltr'} style={{ maxWidth: 720, marginTop: 28 }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-        <button
-          type="button"
-          className="btn btn-sm"
-          disabled={busy}
-          title={step > 0 ? 'Back to Step 1' : 'Open workspace with current settings'}
-          onClick={() => step > 0 ? setStep(0) : void saveStep(true)}
-        >
-          {step > 0 ? '← Back' : 'Skip setup'}
-        </button>
-        <span className="muted" style={{ fontSize: 12 }}>
-          Step {step + 1} of 2
-        </span>
-      </div>
-      <div className="card" style={{ padding: '26px 28px' }}>
-        <div className="card-header" style={{ marginBottom: 16 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <span className="brand-badge">N</span>
-            <div>
-              <h1 className="card-title" style={{ fontSize: 20 }}>
-                {step === 0 ? 'Welcome to Nexora AI' : 'Choose your AI & Colab setup'}
-              </h1>
-              <div className="muted" style={{ marginTop: 2 }}>
-                {step === 0 ? 'Step 1 of 2 · Company profile' : 'Step 2 of 2 · Add or remove any model anytime'}
-              </div>
-            </div>
+    <main className="wizard-wrap" dir={language === 'ur' ? 'rtl' : 'ltr'}>
+      <section className="setup-card" aria-labelledby="setup-heading">
+        <header className="setup-top">
+          {step === 0 ? (
+            <div className="brand-mark"><span className="brand-badge">N</span> Nexora AI</div>
+          ) : (
+            <button type="button" className="setup-link" disabled={busy} onClick={() => { setSaveError(''); setStep(0); }}>
+              <WorkspaceIcon name="back" /> Back
+            </button>
+          )}
+          <div className="setup-progress">
+            Step {step + 1} of 2 <i className="filled" /><i className={step ? 'filled' : ''} />
           </div>
-          <span className="pill pill-ok">Local-First</span>
-        </div>
-
-        {saveError && <div className="banner banner-danger" role="alert">{saveError}</div>}
-        {step === 0 && (
-          <div>
-            <div className="preset-row">
-              {QUICK_PRESETS.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  className={`preset-chip ${activePreset === p.id ? 'active' : ''}`}
-                  onClick={() => applyPreset(p)}
-                >
-                  {p.label}
+        </header>
+        <form onSubmit={event => { event.preventDefault(); void saveStep(step === 1); }}>
+          <h1 id="setup-heading" ref={heading} tabIndex={-1}>{step ? 'Choose how to work' : 'Set up your workspace'}</h1>
+          <p className="setup-subtitle">{step
+            ? 'Start offline or choose a model already installed on this computer.'
+            : 'Tell Nexora who you work for. You can change these details in Settings.'}</p>
+          {step === 0 ? (
+            <>
+              <div className="setup-field">
+                <label htmlFor="setup-name">Your name or business</label>
+                <input id="setup-name" className="input" value={companyName} onChange={e => setCompanyName(e.target.value)}
+                  placeholder="e.g. Acme Studio" />
+              </div>
+              <div className="setup-field">
+                <label htmlFor="setup-description">What do you do? <span>Optional</span></label>
+                <textarea id="setup-description" className="textarea" rows={3} value={companyDescription}
+                  onChange={e => setCompanyDescription(e.target.value)} placeholder="We design websites for local businesses." />
+              </div>
+              <div className="setup-tools">
+                <details className="setup-presets">
+                  <summary>Use an example</summary>
+                  <small>Choose an example to fill empty fields. Edit or remove any detail before saving.</small>
+                  <div className="preset-row">
+                    {QUICK_PRESETS.map(preset => (
+                      <button className="preset-chip" key={preset.id} type="button" onClick={() => applyPreset(preset)}>
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                </details>
+                {companyDescription.trim() && <button type="button" className="setup-link" onClick={suggestDetails}>
+                  Suggest details from description
+                </button>}
+              </div>
+              {autoFillNote && <p role="status" className="setup-note">{autoFillNote}</p>}
+              <button type="button" className="setup-more" onClick={() => setShowMore(!showMore)}
+                aria-expanded={showMore} aria-controls="setup-more-fields">
+                <WorkspaceIcon name="settings" /> Customize industry, language &amp; folders <WorkspaceIcon name="down" />
+              </button>
+              <div id="setup-more-fields" className="setup-grid" hidden={!showMore}>
+                <label>Industry<input className="input" value={companyIndustry} onChange={e => setCompanyIndustry(e.target.value)} /></label>
+                <label>Website<input className="input" value={companyWebsite} onChange={e => setCompanyWebsite(e.target.value)} placeholder="https://example.com" /></label>
+                <label>Services<input className="input" value={services} onChange={e => setServices(e.target.value)} placeholder="Separate with commas" /></label>
+                <label>Markets<input className="input" value={markets} onChange={e => setMarkets(e.target.value)} placeholder="Separate with commas" /></label>
+                <label>Language<select className="select" value={language} onChange={e => setLanguage(e.target.value as LanguageCode)}>
+                  <option value="en">English</option>
+                  <option value="ur">اردو (Urdu)</option>
+                  <option value="ur-Latn">Roman Urdu</option>
+                </select></label>
+                <label>Time zone<input className="input" aria-label="Timezone" value={timezone} onChange={e => setTimezone(e.target.value)} /></label>
+                <label className="setup-wide">Business contact<input className="input" value={companyContact} onChange={e => setCompanyContact(e.target.value)} /></label>
+                <div className="setup-wide">
+                  <label htmlFor="setup-folder">Project folder</label>
+                  <div className="setup-folder">
+                    <input id="setup-folder" className="input" value={projectDir} onChange={e => setProjectDir(e.target.value)} />
+                    <button type="button" className="btn" onClick={() => void chooseFolder()}>Browse</button>
+                  </div>
+                </div>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="setup-choices" role="group" aria-label="Default reply mode">
+                <button type="button" className="setup-mode" aria-pressed={setupMode === 'offline'}
+                  onClick={() => { setSetupMode('offline'); setSaveError(''); }}>
+                  <WorkspaceIcon name="offline" size={22} />
+                  <span><strong>Offline templates</strong><small>Use built-in drafts and workflows without an AI model.</small></span>
                 </button>
-              ))}
-            </div>
-
-            <div className="field">
-              <label>Company Name</label>
-              <input
-                className="input"
-                value={companyName}
-                onChange={(e) => setCompanyName(e.target.value)}
-                placeholder="e.g. Acme Software Studio"
-              />
-            </div>
-
-            <div className="field">
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                <label>What does your company do? (optional)</label>
-                <button type="button" className="btn btn-sm" onClick={handleAutoFill}>
-                  Auto-Fill Details
+                <button type="button" className="setup-mode" aria-pressed={setupMode === 'local_ollama'}
+                  onClick={() => { setSetupMode('local_ollama'); setSaveError(''); }}>
+                  <WorkspaceIcon name="model" size={22} />
+                  <span><strong>Local Ollama</strong><small>Generate replies on this computer. Compatibility is unverified.</small></span>
                 </button>
               </div>
-              <textarea
-                className="textarea"
-                style={{ minHeight: 74 }}
-                value={companyDescription}
-                onChange={(e) => setCompanyDescription(e.target.value)}
-                placeholder="Short description of your services, industry, or target markets..."
-              />
-            </div>
-
-            {autoFillNote && <div className="muted" style={{ color: 'var(--ok)', marginBottom: 10 }}>{autoFillNote}</div>}
-
-            {extractedTags.length > 0 && (
-              <div className="tag-strip">
-                {extractedTags.map((t, i) => (
-                  <span key={`${t}-${i}`} className="tag-chip">{t}</span>
-                ))}
-              </div>
+              {setupMode === 'local_ollama' && (
+                <div className="setup-grid">
+                  <label>Installed model name<input className="input" value={ollamaModelId} onChange={e => setOllamaModelId(e.target.value)} placeholder="e.g. qwen2.5:7b" /></label>
+                  <label>Local server address<input className="input" dir="ltr" value={ollamaBaseUrl} onChange={e => setOllamaBaseUrl(e.target.value)} placeholder={localAddress} /></label>
+                  <div className="setup-wide setup-note">
+                    Run Ollama with <code>OLLAMA_NO_CLOUD=1</code>. Launching saves your default model. Test it in Connections.
+                    {' '}<button type="button" className="setup-link" onClick={() => onOpenExternal('https://ollama.com/download')}>Get Ollama ↗</button>
+                  </div>
+                </div>
+              )}
+              <details className="setup-exchange">
+                <summary>Colab file preferences <span>Optional</span></summary>
+                <p className="setup-note">This preview only exchanges JSON files. These labels stay on this device. There is no Google sign-in or live connection.</p>
+                <div className="setup-grid">
+                  <label>Account label<input className="input" value={colabEmail} onChange={e => setColabEmail(e.target.value)} /></label>
+                  <label>Runtime preference<select className="select" value={colabRuntime} onChange={e => setColabRuntime(e.target.value as typeof colabRuntime)}>
+                    <option value="cpu">CPU</option><option value="t4">Tesla T4 GPU</option><option value="l4">NVIDIA L4 GPU</option>
+                  </select></label>
+                  <button type="button" className="setup-link" onClick={() => onOpenExternal('https://colab.research.google.com/')}>Open Colab in browser ↗</button>
+                </div>
+              </details>
+              <p className="setup-note">External AI providers · On HOLD in Community Preview</p>
+            </>
+          )}
+          {saveError && <div ref={alert} role="alert" tabIndex={-1} className="setup-error">{saveError}</div>}
+          <footer className="setup-actions">
+            {step === 0 ? (
+              <button type="button" className="setup-link" disabled={busy} onClick={() => void saveStep(true)}>
+                {companyName.trim() || companyDescription.trim() ? 'Save and open workspace' : 'Skip setup'}
+              </button>
+            ) : (
+              <span><WorkspaceIcon name="locks" size={14} /> Saved on this device</span>
             )}
-
-            <div style={{ marginBottom: 14 }}>
-              <button type="button" className="btn btn-sm" onClick={() => setShowMore((v) => !v)}>
-                {showMore ? 'Hide details' : 'Customize industry, language & folder'}
-              </button>
-            </div>
-
-            {showMore && (
-              <div style={{ padding: 14, borderRadius: 10, border: '1px solid var(--border)', background: 'var(--bg)', marginBottom: 14 }}>
-                <div className="grid-2">
-                  <div className="field">
-                    <label>Industry</label>
-                    <input className="input" value={companyIndustry} onChange={(e) => setCompanyIndustry(e.target.value)} placeholder="Software & AI" />
-                  </div>
-                  <div className="field">
-                    <label>Website</label>
-                    <input className="input" value={companyWebsite} onChange={(e) => setCompanyWebsite(e.target.value)} placeholder="https://example.com" />
-                  </div>
-                </div>
-                <div className="grid-2">
-                  <div className="field">
-                    <label>Services</label>
-                    <input className="input" value={services} onChange={(e) => setServices(e.target.value)} />
-                  </div>
-                  <div className="field">
-                    <label>Target Markets</label>
-                    <input className="input" value={markets} onChange={(e) => setMarkets(e.target.value)} />
-                  </div>
-                </div>
-                <div className="grid-3">
-                  <div className="field">
-                    <label>Language</label>
-                    <select className="select" value={language} onChange={(e) => setLanguage(e.target.value as LanguageCode)}>
-                      <option value="en">English</option>
-                      <option value="ur">اردو (Urdu)</option>
-                      <option value="ur-Latn">Roman Urdu</option>
-                    </select>
-                  </div>
-                  <div className="field">
-                    <label>Timezone</label>
-                    <input className="input" aria-label="Timezone" value={timezone} onChange={(e) => setTimezone(e.target.value)} />
-                  </div>
-                  <div className="field">
-                    <label>Contact</label>
-                    <input className="input" value={companyContact} onChange={(e) => setCompanyContact(e.target.value)} placeholder="Optional" />
-                  </div>
-                </div>
-                <div className="field" style={{ marginBottom: 0 }}>
-                  <label>Project Folder (optional)</label>
-                  <div style={{ display: 'flex', gap: 8 }}>
-                    <input className="input" value={projectDir} onChange={(e) => setProjectDir(e.target.value)} placeholder="Choose folder..." />
-                    <button
-                      type="button"
-                      className="btn"
-                      onClick={async () => {
-                        const d = await window.nexora.workspace.pickDir();
-                        if (d) setProjectDir(d);
-                      }}
-                    >
-                      Browse
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-              <button className="btn" disabled={busy} onClick={() => void saveStep(true)}>
-                Skip & Open App
-              </button>
-              <button className="btn btn-primary" disabled={busy} onClick={() => void saveStep(false)}>
-                Next: Choose AI & Colab →
-              </button>
-            </div>
-          </div>
-        )}
-
-        {step === 1 && (
-          <div>
-            <div className="grid-2" style={{ marginBottom: 14 }}>
-              <button
-                type="button"
-                className={`setup-choice ${setupMode === 'offline' ? 'selected' : ''}`}
-                onClick={() => setSetupMode('offline')}
-              >
-                <strong>Start Offline (Recommended)</strong>
-                <span className="muted">Zero setup now · Deterministic local mode ($0)</span>
-              </button>
-              <button
-                type="button"
-                className={`setup-choice ${setupMode === 'local_ollama' ? 'selected' : ''}`}
-                onClick={() => setSetupMode('local_ollama')}
-              >
-                <strong>Local Ollama (Loopback Only)</strong>
-                <span className="muted">Run local open-weight models on 127.0.0.1</span>
-              </button>
-              <button
-                type="button"
-                className={`setup-choice ${setupMode === 'colab' ? 'selected' : ''}`}
-                onClick={() => setSetupMode('colab')}
-              >
-                <strong>Google Colab (Data-Only JSON)</strong>
-                <span className="muted">Scoped JSON export/import · Live MCP on HOLD</span>
-              </button>
-              <button
-                type="button"
-                className={`setup-choice ${setupMode === 'held_external' ? 'selected' : ''}`}
-                onClick={() => setSetupMode('held_external')}
-              >
-                <strong>External Providers (On HOLD)</strong>
-                <span className="muted">Claude, Codex, APIs & T3 disabled in Community Preview</span>
-              </button>
-            </div>
-
-            {setupMode === 'local_ollama' && (
-              <div style={{ padding: 14, borderRadius: 10, border: '1px solid var(--border)', background: 'var(--bg)', marginBottom: 14 }}>
-                <div className="grid-2">
-                  <div className="field">
-                    <label>Loopback Endpoint</label>
-                    <input className="input mono" value={ollamaBaseUrl} onChange={(e) => setOllamaBaseUrl(e.target.value)} placeholder="http://127.0.0.1:11434" />
-                  </div>
-                  <div className="field">
-                    <label>Installed Local Model ID</label>
-                    <input className="input mono" value={ollamaModelId} onChange={(e) => setOllamaModelId(e.target.value)} placeholder="qwen2.5:7b" />
-                  </div>
-                </div>
-                <div className="muted" style={{ marginBottom: 10 }}>
-                  Loopback URLs only (`127.0.0.1`, `localhost`, `[::1]`). Nexora verifies `/api/show` metadata and blocks `:cloud` aliases; set `OLLAMA_NO_CLOUD=1` on your Ollama server for strict offline operation.
-                </div>
-                <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                  <button type="button" className="btn btn-primary btn-sm" disabled={busy || !ollamaModelId.trim()} onClick={() => void handleSaveLocalOllama()}>
-                    Add Local Ollama Model
-                  </button>
-                  <button type="button" className="btn btn-sm" onClick={() => onOpenExternal('https://ollama.com/download')}>
-                    Ollama Docs ↗
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {setupMode === 'held_external' && (
-              <div style={{ padding: 14, borderRadius: 10, border: '1px solid var(--border)', background: 'var(--bg)', marginBottom: 14 }}>
-                <strong>External AI Providers Are On HOLD in Community Preview</strong>
-                <p className="muted" style={{ margin: '6px 0 8px' }}>
-                  Hosted APIs (Gemini, OpenAI, Anthropic, OpenRouter, Groq, DeepSeek), native CLI logins (Claude Code, Codex, Antigravity), T3 MCP, and live Colab MCP are intentionally disabled fail-closed in this build pending provider compliance clearance.
-                </p>
-                <div className="muted">
-                  Storage status: {osEncryptionAvailable ? 'OS-protected keychain available.' : 'Session memory only (keys expire on exit).'} Use Offline Mode or Local Ollama today.
-                </div>
-              </div>
-            )}
-
-            {setupMode === 'colab' && (
-              <div style={{ padding: 14, borderRadius: 10, border: '1px solid var(--border)', background: 'var(--bg)', marginBottom: 14 }}>
-                <div className="grid-2">
-                  <div className="field">
-                    <label>Google Account Email (optional label)</label>
-                    <input className="input" value={colabEmail} onChange={(e) => setColabEmail(e.target.value)} placeholder="sample@example.invalid" />
-                  </div>
-                  <div className="field">
-                    <label>Default Heavy-Task Runtime</label>
-                    <select className="select" value={colabRuntime} onChange={(e) => setColabRuntime(e.target.value as 'cpu' | 't4' | 'l4')}>
-                      <option value="cpu">CPU</option>
-                      <option value="t4">Tesla T4 GPU</option>
-                      <option value="l4">NVIDIA L4 GPU</option>
-                    </select>
-                  </div>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-                  <span className="muted">
-                    Live Colab MCP is on <strong>HOLD</strong>. Data-only job JSON export & result import are available in Connections.
-                  </span>
-                  <button type="button" className="btn btn-sm" onClick={() => onOpenExternal('https://colab.research.google.com/')}>
-                    Google Colab ↗
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {connMsg && <div className="banner banner-ok" style={{ marginBottom: 12 }}><span>{connMsg}</span></div>}
-
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-              <button className="btn" disabled={busy} onClick={() => setStep(0)}>
-                ← Back
-              </button>
-              <button className="btn btn-primary" disabled={busy} onClick={() => void saveStep(true)}>
-                Launch Nexora AI →
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
-    </div>
+            <button className="btn btn-primary" type="submit" disabled={busy}>
+              {busy ? 'Saving…' : step === 0 ? 'Continue' : 'Launch Nexora'} <WorkspaceIcon name="next" />
+            </button>
+          </footer>
+        </form>
+      </section>
+    </main>
   );
 };

@@ -332,23 +332,13 @@ export const App: React.FC = () => {
     return (
       <OnboardingWizard
         workspace={workspace}
-        connections={connections}
-        colabEnv={colabEnv}
-        osEncryptionAvailable={osEncryptionAvailable}
+        userModels={userModels}
         onSaveWorkspace={handleSaveWorkspace}
         onSaveModel={async (input) => {
           await window.nexora.models.save(workspace.id, input);
           setUserModels(await window.nexora.models.list(workspace.id));
-          await handleRefreshConnections();
-        }}
-        onSignInCli={async (connector) => {
-          return (await window.nexora.models.signIn(connector)) as { launched: boolean; commandLine: string; message: string };
         }}
         onOpenExternal={(url) => void window.nexora.openExternal(url)}
-        onRefreshConnections={handleRefreshConnections}
-        onFinish={async () => {
-          await loadWorkspaceData(workspace.id);
-        }}
       />
     );
   }
