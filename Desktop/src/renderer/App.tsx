@@ -112,6 +112,7 @@ export const App: React.FC = () => {
   const [toast, setToast] = useState('');
   const activeConvIdRef = useRef<string | null>(null);
   const usageRangeRef = useRef<'today' | '7d' | '30d' | 'all'>('all');
+  const knowledgeSearchSeqRef = useRef(0);
 
   const navigateTo = useCallback((next: NavKey) => {
     setNav((prev) => {
@@ -787,7 +788,11 @@ export const App: React.FC = () => {
           {nav === 'knowledge' && (
             <KnowledgeView
               docs={knowledge}
-              onSearch={async (q) => setKnowledge(await window.nexora.knowledge.list(workspace.id, q))}
+              onSearch={async (q) => {
+                const seq = ++knowledgeSearchSeqRef.current;
+                const result = await window.nexora.knowledge.list(workspace.id, q);
+                if (knowledgeSearchSeqRef.current === seq) setKnowledge(result);
+              }}
               onAdd={async (doc) => {
                 await window.nexora.knowledge.add(workspace.id, doc);
                 await loadWorkspaceData(workspace.id);

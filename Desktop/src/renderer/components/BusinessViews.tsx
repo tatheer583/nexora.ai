@@ -274,10 +274,32 @@ export const KnowledgeView: React.FC<{
   onDelete: (id: string) => Promise<void>;
 }> = ({ docs, onSearch, onAdd, onRevoke, onDelete }) => {
   const [q, setQ] = useState('');
+  const [scopeFilter, setScopeFilter] = useState<'all' | KnowledgeDocument['scope']>('all');
   const [scope, setScope] = useState<KnowledgeDocument['scope']>('owner_fact');
   const [title, setTitle] = useState('');
   const [sourceRef, setSourceRef] = useState('');
   const [content, setContent] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [knowledgeError, setKnowledgeError] = useState('');
+  const [knowledgeStatus, setKnowledgeStatus] = useState('');
+
+  const visibleDocs = scopeFilter === 'all' ? docs : docs.filter((d) => d.scope === scopeFilter);
+
+  const runAction = async (fn: () => Promise<void>, okMessage: string, failMessage: string) => {
+    if (busy) return;
+    setBusy(true);
+    setKnowledgeError('');
+    setKnowledgeStatus('');
+    try {
+      await fn();
+      setKnowledgeStatus(okMessage);
+    } catch (err) {
+      setKnowledgeError(String((err as Error)?.message || failMessage));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <div>
@@ -290,63 +312,156 @@ export const KnowledgeView: React.FC<{
         </div>
       </div>
 
+      {knowledgeError && <div role="alert" className="banner banner-danger">{knowledgeError}</div>}
+      {knowledgeStatus && <div role="status" className="banner banner-ok">{knowledgeStatus}</div>}
+
       <div className="card">
         <h3 className="card-title" style={{ marginBottom: 8 }}>Add Knowledge Document</h3>
         <div className="grid-3">
-          <select className="select" value={scope} onChange={(e) => setScope(e.target.value as KnowledgeDocument['scope'])}>
-            <option value="owner_fact">Owner-Approved Fact (Trusted)</option>
-            <option value="imported_source">Imported External Source (Untrusted)</option>
-            <option value="ai_suggestion">AI Suggestion (Unverified)</option>
-            <option value="restricted_client">Restricted Client Document (Isolated)</option>
-          </select>
-          <input className="input" placeholder="Title" value={title} onChange={(e) => setTitle(e.target.value)} />
-          <input className="input" placeholder="Source URL or file citation" value={sourceRef} onChange={(e) => setSourceRef(e.target.value)} />
+          <div className="field">
+            <label htmlFor="knowledge-scope">Trust Scope</label>
+            <select id="knowledge-scope" className="select" value={scope} onChange={(e) => setScope(e.target.value as KnowledgeDocument['scope'])}>
+              <option value="owner_fact">Owner-Approved Fact (Trusted)</option>
+              <option value="imported_source">Imported External Source (Untrusted)</option>
+              <option value="ai_suggestion">AI Suggestion (Unverified)</option>
+              <option value="restricted_client">Restricted Client Document (Isolated)</option>
+            </select>
+          </div>
+          <div className="field">
+            <label htmlFor="knowledge-title">Title</label>
+            <input id="knowledge-title" className="input" placeholder="e.g. Minimum Website Pricing Policy" value={title} onChange={(e) => setTitle(e.target.value)} />
+          </div>
+          <div className="field">
+            <label htmlFor="knowledge-source">Citation / Source Reference</label>
+            <input id="knowledge-source" className="input" placeholder="Source URL or file citation" value={sourceRef} onChange={(e) => setSourceRef(e.target.value)} />
+          </div>
         </div>
-        <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-          <input className="input" placeholder="Document content..." value={content} onChange={(e) => setContent(e.target.value)} />
+        <div className="field" style={{ marginTop: 8 }}>
+          <label htmlFor="knowledge-content">Document Content</label>
+          <textarea
+            id="knowledge-content"
+            className="textarea"
+            style={{ minHeight: 72 }}
+            placeholder="Record company facts, pricing rules, delivery policies, or source notes..."
+            value={content}
+            onChange={(e) => setContent(e.target.value)}
+          />
+        </div>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 8 }}>
           <button
             className="btn btn-primary"
-            disabled={!title.trim() || !content.trim()}
-            onClick={async () => {
-              await onAdd({ scope, title, sourceRef: sourceRef || 'owner-manual-entry', content });
-              setTitle('');
-              setSourceRef('');
-              setContent('');
-            }}
+            disabled={busy || !title.trim() || !content.trim()}
+            onClick={() =>
+              void runAction(
+                async () => {
+                  await onAdd({
+                    scope,
+                    title: title.trim(),
+                    sourceRef: sourceRef.trim() || 'owner-manual-entry',
+                    content: content.trim(),
+                  });
+                  setTitle('');
+                  setSourceRef('');
+                  setContent('');
+                },
+                'Saved document to scoped company memory.',
+                'Could not save the knowledge document.',
+              )
+            }
           >
-            Save Document
+            {busy ? 'Saving…' : 'Save Document'}
           </button>
         </div>
       </div>
 
       <div className="card">
         <div className="card-header">
-          <h3 className="card-title">Memory Store ({docs.length})</h3>
+          <h3 className="card-title">Memory Store ({visibleDocs.length}{scopeFilter !== 'all' ? ` of ${docs.length}` : ''})</h3>
           <input
+            aria-label="Search scoped memory"
             className="input"
             style={{ width: 280 }}
             placeholder="Search scoped memory..."
             value={q}
             onChange={(e) => {
-              setQ(e.target.value);
-              void onSearch(e.target.value);
+              const nextQ = e.target.value;
+              setQ(nextQ);
+              void onSearch(nextQ).catch(() => setKnowledgeError('Could not search company memory.'));
             }}
           />
+        </div>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
+          {(
+            [
+              ['all', 'All'],
+              ['owner_fact', 'Owner Facts'],
+              ['imported_source', 'Imported'],
+              ['ai_suggestion', 'AI Suggestions'],
+              ['restricted_client', 'Restricted'],
+            ] as const
+          ).map(([key, label]) => {
+            const count = key === 'all' ? docs.length : docs.filter((d) => d.scope === key).length;
+            return (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={scopeFilter === key}
+                className={`btn btn-sm ${scopeFilter === key ? 'btn-primary' : ''}`}
+                onClick={() => setScopeFilter(key)}
+              >
+                {label} ({count})
+              </button>
+            );
+          })}
         </div>
         <div className="table-wrap">
           <table>
             <thead><tr><th>Title</th><th>Scope</th><th>Citation</th><th>Content</th><th>Actions</th></tr></thead>
             <tbody>
-              {docs.length === 0 && <tr><td colSpan={5} className="muted">No documents stored yet.</td></tr>}
-              {docs.map((d) => (
+              {visibleDocs.length === 0 && (
+                <tr><td colSpan={5} className="muted">No matching documents in this scope.</td></tr>
+              )}
+              {visibleDocs.map((d) => (
                 <tr key={d.id}>
                   <td><strong>{d.title}</strong> {d.injectionFlagged && <span className="pill pill-danger">Injection Stripped</span>}</td>
                   <td><span className={`pill ${d.scope === 'owner_fact' ? 'pill-ok' : d.scope === 'restricted_client' ? 'pill-danger' : 'pill-warn'}`}>{d.scope}</span></td>
                   <td className="mono muted">{d.sourceRef}</td>
                   <td>{d.content.slice(0, 180)}</td>
-                  <td style={{ display: 'flex', gap: 6 }}>
-                    <button className="btn btn-sm" onClick={() => void onRevoke(d.id)}>Revoke</button>
-                    <button className="btn btn-danger btn-sm" onClick={() => void onDelete(d.id)}>Delete</button>
+                  <td style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    <button
+                      className="btn btn-sm"
+                      disabled={busy}
+                      onClick={() => void runAction(() => onRevoke(d.id), `Revoked "${d.title}".`, 'Could not revoke document.')}
+                    >
+                      Revoke
+                    </button>
+                    {confirmDeleteId === d.id ? (
+                      <>
+                        <button
+                          className="btn btn-danger btn-sm"
+                          disabled={busy}
+                          onClick={() =>
+                            void runAction(
+                              async () => {
+                                await onDelete(d.id);
+                                setConfirmDeleteId(null);
+                              },
+                              `Deleted "${d.title}".`,
+                              'Could not delete document.',
+                            )
+                          }
+                        >
+                          Confirm Delete
+                        </button>
+                        <button className="btn btn-sm" disabled={busy} onClick={() => setConfirmDeleteId(null)}>
+                          Cancel
+                        </button>
+                      </>
+                    ) : (
+                      <button className="btn btn-danger btn-sm" disabled={busy} onClick={() => setConfirmDeleteId(d.id)}>
+                        Delete
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))}
