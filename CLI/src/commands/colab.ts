@@ -1,11 +1,10 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import {
   ColabIntegrationService,
   type DesktopDatabase,
   type UsageService,
 } from '../../../Desktop/src/main/core-exports';
 import type { CliResult } from './models';
+import { assertSafeLocalPath, readBoundedLocalFile, writeExclusivePrivateFile } from './pathGuard';
 
 export async function handleColabStatus(
   db: DesktopDatabase,
@@ -59,13 +58,17 @@ export function handleColabExport(
     runtimePreference: rt,
     approvedFields: { sourceReferences: [] },
   });
-  const targetPath = path.resolve(opts.outPath || `Nexora-Colab-Job-${pkg.job.jobId}.json`);
+  let targetPath: string;
+  try {
+    targetPath = assertSafeLocalPath(opts.outPath || `Nexora-Colab-Job-${pkg.job.jobId}.json`, '--out');
+  } catch (err) {
+    return { code: 1, stdout: '', stderr: `${String((err as Error)?.message || err)}\n` };
+  }
   if (!targetPath.toLowerCase().endsWith('.json')) {
     return { code: 1, stdout: '', stderr: 'Choose a new .json file. This export contains data only.\n' };
   }
   try {
-    fs.mkdirSync(path.dirname(targetPath), { recursive: true });
-    fs.writeFileSync(targetPath, pkg.jobJson, { flag: 'wx', mode: 0o600 });
+    targetPath = writeExclusivePrivateFile(targetPath, pkg.jobJson);
   } catch (err) {
     const code = (err as NodeJS.ErrnoException)?.code;
     const msg =
@@ -96,19 +99,16 @@ export function handleColabImport(
   if (!opts.inPath || !opts.inPath.trim()) {
     return { code: 1, stdout: '', stderr: 'Specify a Colab result JSON file with --in <file.json>.\n' };
   }
-  const sourcePath = path.resolve(opts.inPath.trim());
-  if (!sourcePath.toLowerCase().endsWith('.json')) {
-    return { code: 1, stdout: '', stderr: 'Colab result import accepts local .json files only.\n' };
-  }
+  let sourcePath: string;
   let raw: string;
   try {
-    const info = fs.lstatSync(sourcePath);
-    if (!info.isFile() || info.size > 2 * 1024 * 1024) {
-      return { code: 1, stdout: '', stderr: 'Colab result file must be a regular JSON file of at most 2 MiB.\n' };
+    sourcePath = assertSafeLocalPath(opts.inPath, '--in');
+    if (!sourcePath.toLowerCase().endsWith('.json')) {
+      return { code: 1, stdout: '', stderr: 'Colab result import accepts local .json files only.\n' };
     }
-    raw = fs.readFileSync(sourcePath, 'utf8');
-  } catch {
-    return { code: 1, stdout: '', stderr: `Could not read Colab result file: ${sourcePath}\n` };
+    raw = readBoundedLocalFile(sourcePath, 2 * 1024 * 1024, '--in');
+  } catch (err) {
+    return { code: 1, stdout: '', stderr: `${String((err as Error)?.message || err)}\n` };
   }
 
   const colab = new ColabIntegrationService(db, usage);

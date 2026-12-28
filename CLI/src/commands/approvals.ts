@@ -1,7 +1,6 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import type { BusinessService, WorkspaceRole } from '../../../Desktop/src/main/core-exports';
 import type { CliResult } from './models';
+import { writeExclusivePrivateFile } from './pathGuard';
 
 export function handleApprovalsList(
   business: BusinessService,
@@ -20,6 +19,7 @@ export function handleApprovalsList(
       targetBuyer: p.targetBuyer,
       status: p.status,
       estimatedPriceUsd: p.estimatedPriceUsd,
+      isDemoFixture: p.isDemoFixture,
     })),
   };
   if (asJson) {
@@ -30,7 +30,8 @@ export function handleApprovalsList(
   }
   const lines = [`Approvals (${pending.length} pending / ${proposals.length} total):`];
   for (const p of proposals) {
-    lines.push(`  [${p.status}] ${p.id}  v${p.version} ${p.title} ($${p.estimatedPriceUsd})`);
+    const demo = p.isDemoFixture ? ' [DEMO]' : '';
+    lines.push(`  [${p.status}] ${p.id}${demo}  v${p.version} ${p.title} ($${p.estimatedPriceUsd})`);
   }
   return { code: 0, stdout: lines.join('\n') + '\n', stderr: '' };
 }
@@ -89,10 +90,7 @@ export function handleApprovalsExport(
     const exported = business.exportApprovedProposalMarkdown(workspaceId, opts.proposalId);
     let savedPath: string | null = null;
     if (opts.outPath) {
-      const target = path.resolve(opts.outPath);
-      fs.mkdirSync(path.dirname(target), { recursive: true });
-      fs.writeFileSync(target, exported.markdown, { encoding: 'utf8', flag: 'wx' });
-      savedPath = target;
+      savedPath = writeExclusivePrivateFile(opts.outPath, exported.markdown);
     }
     if (asJson) {
       return {

@@ -74,10 +74,11 @@ export function handleSalesDraft(
   business: BusinessService,
   workspaceId: string,
   opportunityId: string,
+  actorRole: WorkspaceRole,
   asJson: boolean,
 ): CliResult {
   try {
-    const res = business.draftProposalFromOpportunity(workspaceId, opportunityId);
+    const res = business.draftProposalFromOpportunity(workspaceId, opportunityId, actorRole);
     if (asJson) {
       return { code: 0, stdout: JSON.stringify(res, null, 2) + '\n', stderr: '' };
     }

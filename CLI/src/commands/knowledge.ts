@@ -1,4 +1,4 @@
-import type { BusinessService, KnowledgeDocument } from '../../../Desktop/src/main/core-exports';
+import type { BusinessService, KnowledgeDocument, WorkspaceRole } from '../../../Desktop/src/main/core-exports';
 import type { CliResult } from './models';
 
 const ALL_SCOPES: KnowledgeDocument['scope'][] = [
@@ -44,16 +44,21 @@ export function handleKnowledgeList(
 export function handleKnowledgeAdd(
   business: BusinessService,
   workspaceId: string,
+  actorRole: WorkspaceRole,
   opts: { scope?: string; title?: string; content?: string; source?: string },
   asJson: boolean,
 ): CliResult {
   try {
-    const doc = business.addKnowledgeDoc(workspaceId, {
-      scope: (opts.scope || 'owner_fact').trim() as KnowledgeDocument['scope'],
-      title: opts.title || '',
-      content: opts.content || '',
-      sourceRef: opts.source || 'cli-manual-entry',
-    });
+    const doc = business.addKnowledgeDoc(
+      workspaceId,
+      {
+        scope: (opts.scope || 'owner_fact').trim() as KnowledgeDocument['scope'],
+        title: opts.title || '',
+        content: opts.content || '',
+        sourceRef: opts.source || 'cli-manual-entry',
+      },
+      actorRole,
+    );
     if (asJson) {
       return { code: 0, stdout: JSON.stringify(doc, null, 2) + '\n', stderr: '' };
     }
@@ -71,13 +76,18 @@ export function handleKnowledgeRevoke(
   business: BusinessService,
   workspaceId: string,
   docId: string,
+  actorRole: WorkspaceRole,
   asJson: boolean,
 ): CliResult {
   const existing = business.searchKnowledge(workspaceId, '', ALL_SCOPES).find((d) => d.id === docId);
   if (!existing) {
     return { code: 1, stdout: '', stderr: `Active knowledge document not found: ${docId}\n` };
   }
-  business.revokeKnowledgeDoc(workspaceId, docId);
+  try {
+    business.revokeKnowledgeDoc(workspaceId, docId, actorRole);
+  } catch (err) {
+    return { code: 1, stdout: '', stderr: `${String((err as Error)?.message || err)}\n` };
+  }
   if (asJson) {
     return { code: 0, stdout: JSON.stringify({ revoked: true, id: docId, title: existing.title }, null, 2) + '\n', stderr: '' };
   }

@@ -649,4 +649,15 @@ test('CLI supports agents deactivate/revoke, workflow approval resume, runs expo
   const usg = json('usage');
   assert.equal(usg.colabRuntime.totalMinutes, 7);
   assert.equal(usg.nexoraRuns.knownTokens, 0);
+
+  // 4. Adversarial CLI guards (H3, M1, M2, L2): UNC paths rejected, path-bearing Ollama endpoint rejected, -h in prompt not hijacked
+  assert.equal(invoke('report', '--out', '\\\\127.0.0.1\\share\\evil.md', '--db', db).status, 1);
+  assert.equal(invoke('backup', '--out', '\\\\127.0.0.1\\share\\evil.db', '--db', db).status, 1);
+  assert.equal(invoke('colab', 'import', '--in', '\\\\127.0.0.1\\share\\evil.json', '--db', db).status, 1);
+  assert.equal(
+    invoke('models', 'add', '--connector', 'local_ollama', '--model', 'qwen', '--base-url', 'http://127.0.0.1:8080/proxy', '--db', db).status,
+    1,
+  );
+  const promptWithFlag = json('run', 'Explain what -h means in CLI');
+  assert.ok(promptWithFlag.runId);
 });

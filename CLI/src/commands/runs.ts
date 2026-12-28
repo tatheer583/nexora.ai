@@ -1,7 +1,6 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import type { OrchestratorService } from '../../../Desktop/src/main/core-exports';
 import type { CliResult } from './models';
+import { writeExclusivePrivateFile } from './pathGuard';
 
 export function handleRunsList(
   orchestrator: OrchestratorService,
@@ -42,10 +41,7 @@ export function handleRunsExport(
     const markdown = orchestrator.exportRunMarkdown(workspaceId, runId);
     let savedPath: string | null = null;
     if (opts.outPath) {
-      const target = path.resolve(opts.outPath);
-      fs.mkdirSync(path.dirname(target), { recursive: true });
-      fs.writeFileSync(target, markdown, { encoding: 'utf8', flag: 'wx', mode: 0o600 });
-      savedPath = target;
+      savedPath = writeExclusivePrivateFile(opts.outPath, markdown);
     }
     if (asJson) {
       return {

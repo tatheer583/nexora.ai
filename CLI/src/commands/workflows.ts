@@ -32,13 +32,18 @@ export async function handleWorkflowRun(
   if (!wf) {
     return { code: 1, stdout: '', stderr: `Workflow not found: ${workflowRef}\n` };
   }
-  const run = await orchestrator.executeWorkflow(workspaceId, wf.id, {
-    inputPrompt: opts.inputPrompt || `Execute workflow ${wf.name}`,
-    userModelId: opts.userModelId || null,
-    // The same explicit opt-in as CLI chat. Never probe a bare server default.
-    connector: 'offline_fixture',
-    model: 'offline-template',
-  });
+  let run: Awaited<ReturnType<OrchestratorService['executeWorkflow']>>;
+  try {
+    run = await orchestrator.executeWorkflow(workspaceId, wf.id, {
+      inputPrompt: opts.inputPrompt || `Execute workflow ${wf.name}`,
+      userModelId: opts.userModelId || null,
+      // The same explicit opt-in as CLI chat. Never probe a bare server default.
+      connector: 'offline_fixture',
+      model: 'offline-template',
+    });
+  } catch (err) {
+    return { code: 1, stdout: '', stderr: `${String((err as Error)?.message || err)}\n` };
+  }
   const code = run.status === 'completed' || (run.status === 'waiting_for_owner' &&
     run.steps.some(step => step.status === 'waiting_for_owner' && (step.kind === 'approval' || step.requiresApproval))) ? 0 : 1;
   if (asJson) {
@@ -60,11 +65,13 @@ export async function handleWorkflowResume(
   asJson: boolean,
 ): Promise<CliResult> {
   try {
+    // Pass undefined (not null) when --model-id is omitted so paused local_ollama runs
+    // never silently downgrade to offline_fixture.
     const run = await orchestrator.resumeWorkflowRun(
       workspaceId,
       runId,
       opts.note?.trim() || 'Approved by owner (CLI)',
-      opts.userModelId || null,
+      opts.userModelId,
     );
     const code = run.status === 'completed' || run.status === 'waiting_for_owner' ? 0 : 1;
     if (asJson) {

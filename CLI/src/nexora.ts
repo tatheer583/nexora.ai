@@ -263,7 +263,13 @@ export function printHelp(): string {
 }
 
 export async function runCli(argv: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
-  if (argv.length === 0 || argv.includes('--help') || argv.includes('-h') || argv[0] === 'help') {
+  if (
+    argv.length === 0 ||
+    argv[0] === 'help' ||
+    argv[0] === '--help' ||
+    argv[0] === '-h' ||
+    (argv.length === 2 && (argv[1] === '--help' || argv[1] === '-h'))
+  ) {
     return { code: 0, stdout: printHelp() + '\n', stderr: '' };
   }
   if ((argv.length === 1 && (argv[0] === '--version' || argv[0] === '-v')) || argv[0] === 'version') {
@@ -399,7 +405,7 @@ export async function runCli(argv: string[]): Promise<{ code: number; stdout: st
     }
 
     if (cmd === 'agents') {
-      if (['activate', 'deactivate', 'revoke'].includes(rest[0]) && rest[1]) {
+      if (['activate', 'deactivate', 'revoke'].includes(rest[0]) && rest.slice(1).join(' ').trim()) {
         const action = rest[0] as 'activate' | 'deactivate' | 'revoke';
         const query = rest.slice(1).join(' ').trim().toLowerCase();
         const employees = business.listEmployees(ws.id);
@@ -696,7 +702,7 @@ export async function runCli(argv: string[]): Promise<{ code: number; stdout: st
         );
       }
       if (sub === 'draft') {
-        return handleSalesDraft(business, ws.id, rest[1], asJson);
+        return handleSalesDraft(business, ws.id, rest[1], ws.role, asJson);
       }
       return { code: 1, stdout: '', stderr: `Unknown sales subcommand "${sub}".\n` };
     }
@@ -774,6 +780,7 @@ export async function runCli(argv: string[]): Promise<{ code: number; stdout: st
         return handleKnowledgeAdd(
           business,
           ws.id,
+          ws.role,
           {
             scope: flags.get('scope'),
             title: flags.get('title'),
@@ -784,7 +791,7 @@ export async function runCli(argv: string[]): Promise<{ code: number; stdout: st
         );
       }
       if (sub === 'revoke') {
-        return handleKnowledgeRevoke(business, ws.id, rest[1], asJson);
+        return handleKnowledgeRevoke(business, ws.id, rest[1], ws.role, asJson);
       }
       return { code: 1, stdout: '', stderr: `Unknown knowledge subcommand "${sub}".\n` };
     }

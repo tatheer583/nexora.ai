@@ -1,7 +1,6 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import type { BusinessService, ProjectRecord, WorkspaceRole } from '../../../Desktop/src/main/core-exports';
 import type { CliResult } from './models';
+import { writeExclusivePrivateFile } from './pathGuard';
 
 export function handleProjectsList(
   business: BusinessService,
@@ -100,10 +99,7 @@ export function handleProjectsExport(
     const exported = business.exportProjectMarkdown(workspaceId, projectId);
     let savedPath: string | null = null;
     if (opts.outPath) {
-      const target = path.resolve(opts.outPath);
-      fs.mkdirSync(path.dirname(target), { recursive: true });
-      fs.writeFileSync(target, exported.markdown, { encoding: 'utf8', flag: 'wx', mode: 0o600 });
-      savedPath = target;
+      savedPath = writeExclusivePrivateFile(opts.outPath, exported.markdown);
     }
     if (asJson) {
       return {
