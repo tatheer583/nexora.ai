@@ -1029,6 +1029,27 @@ export const ApprovalsView: React.FC<{
   const [editPrice, setEditPrice] = useState<string>(String(active?.estimatedPriceUsd ?? 0));
   const [note, setNote] = useState('');
   const [statusMsg, setStatusMsg] = useState('');
+  const [actionError, setActionError] = useState('');
+  const [reviewBusy, setReviewBusy] = useState(false);
+  const inFlight = useRef(false);
+
+  async function review(action: () => Promise<void>, success: string, clearNote = false) {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setReviewBusy(true);
+    setStatusMsg('');
+    setActionError('');
+    try {
+      await action();
+      if (clearNote) setNote('');
+      setStatusMsg(success);
+    } catch (err) {
+      setActionError(String((err as Error).message || err));
+    } finally {
+      inFlight.current = false;
+      setReviewBusy(false);
+    }
+  }
 
   React.useEffect(() => {
     setNote('');
@@ -1049,7 +1070,8 @@ export const ApprovalsView: React.FC<{
         <span><strong>Human Approval Gate:</strong> Editing creates a new version and resets prior approval. Nothing is sent automatically.</span>
       </div>
 
-      {statusMsg && <div className="banner banner-ok">{statusMsg}</div>}
+      {statusMsg && <div role="status" className="banner banner-ok">{statusMsg}</div>}
+      {actionError && <div role="alert" className="banner banner-danger">{actionError}</div>}
 
       {proposals.length === 0 ? (
         <div className="card">
@@ -1065,10 +1087,11 @@ export const ApprovalsView: React.FC<{
             </div>
             <div className="field">
               <label htmlFor="proposal-select">Proposal Draft ({proposals.length})</label>
-              <select id="proposal-select" className="select" value={active?.id || ''} onChange={(e) => {
+              <select id="proposal-select" disabled={reviewBusy} className="select" value={active?.id || ''} onChange={(e) => {
                 if ((dirty || note.trim()) && !window.confirm('Discard unsaved changes and the review note?')) return;
                 setNote('');
                 setStatusMsg('');
+                setActionError('');
                 setSelectedId(e.target.value);
               }}>
                 {proposals.map((p) => (
@@ -1091,7 +1114,8 @@ export const ApprovalsView: React.FC<{
           </div>
 
           {active && (
-            <div className="card">
+            <fieldset className="card" disabled={reviewBusy} aria-busy={reviewBusy} aria-label="Review proposal"
+              onInput={() => { setStatusMsg(''); setActionError(''); }}>
               <div className="card-header">
                 <h3 className="card-title">Draft (v{active.version})</h3>
                 <span className={`pill ${statusPillClass(active.status)}`}>{active.status}</span>
@@ -1115,37 +1139,39 @@ export const ApprovalsView: React.FC<{
                 <button
                   className="btn"
                   disabled={!dirty || invalidDraft}
-                  onClick={async () => {
-                    await onEditProposal(active.id, { expectedVersion: active.version, body: editBody, estimatedPriceUsd: Number(editPrice) });
-                    setStatusMsg(`Saved v${active.version + 1}.`);
-                  }}
+                  onClick={() => void review(
+                    () => onEditProposal(active.id, {
+                      expectedVersion: active.version, body: editBody, estimatedPriceUsd: Number(editPrice),
+                    }),
+                    `Saved v${active.version + 1}.`,
+                  )}
                 >
                   Save New Version
                 </button>
                 <button
                   className="btn btn-primary"
-                  disabled={dirty || invalidDraft}
-                  onClick={async () => {
-                    await onDecide(active.id, active.version, 'approved', note);
-                    setStatusMsg(`Approved v${active.version} for manual copy.`);
-                  }}
+                  disabled={dirty || invalidDraft || isApprovedCurrent}
+                  onClick={() => void review(
+                    () => onDecide(active.id, active.version, 'approved', note),
+                    `Approved v${active.version} for manual copy.`, true,
+                  )}
                 >
                   Approve v{active.version}
                 </button>
-                <button
-                  className="btn"
-                  disabled={!isApprovedCurrent || dirty}
-                  onClick={async () => {
-                    await onCopyApproved(active.id);
-                    setStatusMsg(`Copied v${active.version} to clipboard.`);
-                  }}
-                >
+                <button className="btn" disabled={!isApprovedCurrent || dirty}
+                  onClick={() => void review(() => onCopyApproved(active.id), `Copied v${active.version} to clipboard.`)}>
                   Copy Approved
                 </button>
-                <button className="btn" disabled={dirty} onClick={() => void onDecide(active.id, active.version, 'snoozed', note)}>Snooze</button>
-                <button className="btn btn-danger" disabled={dirty} onClick={() => void onDecide(active.id, active.version, 'rejected', note)}>Reject</button>
+                <button className="btn" disabled={dirty || active.status === 'snoozed'}
+                  onClick={() => void review(() => onDecide(active.id, active.version, 'snoozed', note), 'Review snoozed.', true)}>
+                  Snooze
+                </button>
+                <button className="btn btn-danger" disabled={dirty || active.status === 'rejected'}
+                  onClick={() => void review(() => onDecide(active.id, active.version, 'rejected', note), 'Draft rejected.', true)}>
+                  Reject
+                </button>
               </div>
-            </div>
+            </fieldset>
           )}
         </div>
       )}
