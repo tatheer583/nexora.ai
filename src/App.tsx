@@ -18,6 +18,7 @@ export const App: React.FC = () => {
   const manifest = __INITIAL_RELEASES_MANIFEST__;
   const [mobileOpen, setMobileOpen] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
+  const header = useRef<HTMLElement>(null);
 
   useEffect(() => {
     // The browser can resolve a fragment before the React tree is mounted.
@@ -35,8 +36,23 @@ export const App: React.FC = () => {
       setMobileOpen(false);
       menuButton.current?.focus();
     };
+    const leaveHeader = (event: Event) => {
+      if (event.target instanceof Node && !header.current?.contains(event.target)) {
+        setMobileOpen(false);
+      }
+    };
+    const desktop = window.matchMedia('(min-width: 48rem)');
+    const closeOnResize = () => { if (desktop.matches) setMobileOpen(false); };
     window.addEventListener('keydown', dismiss);
-    return () => window.removeEventListener('keydown', dismiss);
+    document.addEventListener('pointerdown', leaveHeader);
+    document.addEventListener('focusin', leaveHeader);
+    desktop.addEventListener('change', closeOnResize);
+    return () => {
+      window.removeEventListener('keydown', dismiss);
+      document.removeEventListener('pointerdown', leaveHeader);
+      document.removeEventListener('focusin', leaveHeader);
+      desktop.removeEventListener('change', closeOnResize);
+    };
   }, [mobileOpen]);
 
   return (
@@ -49,7 +65,7 @@ export const App: React.FC = () => {
       </a>
 
       {/* Friendly, uncluttered sticky header */}
-      <header className="fixed top-0 inset-x-0 z-50 bg-[#09090b]/85 backdrop-blur-xl border-b border-white/[0.08]">
+      <header ref={header} className="fixed top-0 inset-x-0 z-50 bg-[#09090b]/85 backdrop-blur-xl border-b border-white/[0.08]">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-15 flex items-center justify-between gap-3">
           <a onClick={() => setMobileOpen(false)} href="#home" className="flex items-center gap-2.5 font-semibold text-white tracking-tight text-sm shrink-0">
             <span className="wordmark-tile" aria-hidden="true">N</span>
@@ -94,8 +110,8 @@ export const App: React.FC = () => {
               ref={menuButton}
               aria-label="Toggle navigation menu"
               aria-expanded={mobileOpen}
-              aria-controls="mobile-nav-drawer"
-              className="p-2 rounded-lg border border-white/[0.12] bg-white/[0.04] text-white cursor-pointer"
+              aria-controls={mobileOpen ? "mobile-nav-drawer" : undefined}
+              className="grid place-items-center size-11 rounded-lg border border-white/[0.12] bg-white/[0.04] text-white cursor-pointer"
             >
               {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
