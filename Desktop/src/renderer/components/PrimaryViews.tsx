@@ -1023,7 +1023,9 @@ export const ApprovalsView: React.FC<{
   onDecide: (id: string, version: number, decision: 'approved' | 'rejected' | 'snoozed', note: string) => Promise<void>;
   onCopyApproved: (id: string) => Promise<void>;
 }> = ({ proposals, opportunities, audit, onEditProposal, onDecide, onCopyApproved }) => {
-  const [selectedId, setSelectedId] = useState<string>(proposals[0]?.id || '');
+  const [selectedId, setSelectedId] = useState(() =>
+    proposals.find(p => p.status === 'pending_approval' && !p.isDemoFixture)?.id ?? proposals[0]?.id ?? '',
+  );
   const active = proposals.find((p) => p.id === selectedId) || proposals[0] || null;
   const opp = active ? opportunities.find((o) => o.id === active.opportunityId) || null : null;
 
