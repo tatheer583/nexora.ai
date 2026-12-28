@@ -626,6 +626,21 @@ test('Temporary and saved threads stay separate and invalid sends do not leave o
   assert.equal(db.conn.prepare('SELECT COUNT(*) AS n FROM messages').get().n, 0);
 });
 
+test('New chat titles redact before truncating, preserve Unicode and keep temporary text out of history', t => {
+  const db = new DesktopDatabase(':memory:');
+  t.after(() => db.close());
+  const ws = db.ensureDefaultWorkspace();
+  const service = new OrchestratorService(db, new BusinessService(db), new UsageService(db), new SecretStore(db, null));
+  const secret = ['sk', 'fictionalOnlyForTest'].join('-');
+  const long = service.createConversation(ws.id, { firstMessage: 'a'.repeat(35) + ' ' + secret });
+  assert.doesNotMatch(long.title, /sk-|fic/);
+  const regular = service.createConversation(ws.id, { firstMessage: 'x'.repeat(41) + '🌍 tail' });
+  assert.equal(regular.title, 'x'.repeat(41) + '🌍');
+  assert.equal(service.createConversation(ws.id, { firstMessage: 'First\n    draft' }).title, 'First draft');
+  service.createConversation(ws.id, { firstMessage: 'Private draft', temporary: true });
+  assert.equal(service.listConversations(ws.id, 'Private draft').length, 0);
+});
+
 test('Chat title, attachments, history and run details apply the same secret redaction', async t => {
   const db = new DesktopDatabase(':memory:');
   t.after(() => db.close());

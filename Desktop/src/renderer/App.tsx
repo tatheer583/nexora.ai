@@ -567,7 +567,7 @@ export const App: React.FC = () => {
                 const temporary = activeChat.temporary;
                 let convId = activeConvId;
                 if (!convId) {
-                  const created = await window.nexora.chat.create(workspace.id, { title: content.slice(0, 42), temporary, connector, model });
+                  const created = await window.nexora.chat.create(workspace.id, { firstMessage: content, temporary, connector, model });
                   convId = created.id;
                   if (activeConvIdRef.current === null) selectChat(convId, temporary);
                 }

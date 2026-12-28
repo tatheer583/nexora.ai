@@ -352,15 +352,19 @@ export class OrchestratorService {
 
   public createConversation(
     workspaceId: string,
-    input: { title?: string; temporary?: boolean; connector?: ConnectorId; model?: string; projectId?: string | null },
+    input: { title?: string; firstMessage?: string; temporary?: boolean; connector?: ConnectorId; model?: string; projectId?: string | null },
   ): ChatConversation {
     const ws = this.db.getWorkspace(workspaceId);
     const now = new Date().toISOString();
+    // Redact before shortening. A token cut at the title boundary can escape the redactor.
+    const firstLine = typeof input.firstMessage === 'string'
+      ? sanitizeSecretStrings(input.firstMessage).trim().replace(/\s+/g, ' ')
+      : '';
     const conv: ChatConversation = {
       id: `conv_${randomUUID().slice(0, 10)}`,
       workspaceId,
       projectId: input.projectId ?? null,
-      title: sanitizeSecretStrings(input.title?.trim() || 'New conversation'),
+      title: sanitizeSecretStrings(input.title?.trim() || '') || Array.from(firstLine).slice(0, 42).join('') || 'New conversation',
       pinned: false,
       temporary: Boolean(input.temporary),
       connector: input.connector ?? ws?.defaultConnector ?? 'offline_fixture',
