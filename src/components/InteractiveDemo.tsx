@@ -128,10 +128,13 @@ const DEMO_STAGES: Stage[] = [
     id: 6,
     role: 'Done',
     title: 'Ready for manual export',
-    detail: 'Your approval is recorded locally. If anyone edits the draft later, it must be approved again.',
+    detail: 'In Desktop, editing an approved draft requires another review. This simulation leaves your workspace unchanged.',
     output: 'Proposal v1 approved (Manual export unlocked) · Automatic messages sent: 0.',
   },
 ];
+
+const reviewStep = DEMO_STAGES.findIndex(stage => stage.needsApproval);
+const lastStep = DEMO_STAGES.length - 1;
 
 export const InteractiveDemoSection: React.FC = () => {
   const [step, setStep] = useState<number>(0);
@@ -140,13 +143,14 @@ export const InteractiveDemoSection: React.FC = () => {
   const current = DEMO_STAGES[step];
 
   const handleNext = () => {
-    if (step === 5 && !approved) return;
-    if (step < DEMO_STAGES.length - 1) setStep((s) => s + 1);
+    const limit = approved ? lastStep : reviewStep;
+    setStep(currentStep => Math.min(currentStep + 1, limit));
   };
 
   const handleApprove = () => {
+    if (!current.needsApproval) return;
     setApproved(true);
-    setStep(6);
+    setStep(lastStep);
   };
 
   const handleReset = () => {
@@ -185,18 +189,19 @@ export const InteractiveDemoSection: React.FC = () => {
             />
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+          <div role="group" aria-label="Simulation steps" className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
             {DEMO_STAGES.map((st) => {
-              const done = st.id < step || (st.id === 6 && approved);
+              const done = approved || st.id < step;
               const active = st.id === step;
               const isGate = st.needsApproval && active && !approved;
               return (
                 <button
                   key={st.id}
                   type="button"
-                  disabled={st.id === 6 && !approved}
+                  aria-current={active ? 'step' : undefined}
+                  disabled={st.id > reviewStep && !approved}
                   onClick={() => {
-                    if (st.id <= 5 || approved) setStep(st.id);
+                    if (st.id <= reviewStep || approved) setStep(st.id);
                   }}
                   className={`px-3 py-2.5 rounded-xl border text-left transition ${
                     isGate
@@ -219,12 +224,12 @@ export const InteractiveDemoSection: React.FC = () => {
         {/* Interactive Stage Panel */}
         <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-stretch">
           <div className="min-w-0 md:col-span-7 p-5 rounded-xl bg-[#090a0f] border border-white/[0.08] flex flex-col justify-between gap-5">
-            <div>
+            <div aria-live="polite" aria-atomic="true">
               <span
                 className={`inline-block px-2.5 py-0.5 rounded-full text-[11px] font-medium mb-2 ${
                   current.needsApproval && !approved
                     ? 'bg-amber-500/15 text-amber-300 border border-amber-400/30'
-                    : approved && step === 6
+                    : approved && step === lastStep
                       ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-400/30'
                       : 'bg-indigo-500/15 text-indigo-300 border border-indigo-400/30'
                 }`}
@@ -245,7 +250,7 @@ export const InteractiveDemoSection: React.FC = () => {
                   <ShieldCheck className="w-4 h-4" />
                   Approve Proposal v1 (Manual Export)
                 </button>
-              ) : step < DEMO_STAGES.length - 1 ? (
+              ) : step < lastStep ? (
                 <button
                   type="button"
                   onClick={handleNext}
@@ -274,7 +279,7 @@ export const InteractiveDemoSection: React.FC = () => {
 
           <div className="min-w-0 md:col-span-5 p-5 rounded-xl bg-[#090a0f] border border-white/[0.08] flex flex-col justify-between gap-3">
             <div className="text-xs font-medium text-zinc-400">
-              What gets logged on your computer
+              Example activity log
             </div>
             <div className="p-4 rounded-xl bg-[#11131b] border border-white/[0.07] font-mono text-xs text-emerald-300 leading-relaxed">
               &gt; {current.output}
