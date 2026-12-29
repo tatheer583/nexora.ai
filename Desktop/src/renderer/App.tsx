@@ -531,6 +531,7 @@ export const App: React.FC = () => {
               key={workspace.id}
               workspace={workspace}
               conversations={conversations}
+              employees={employees}
               activeConvId={activeConvId}
               temporaryMode={activeChat.temporary}
               messages={messages}
@@ -559,13 +560,14 @@ export const App: React.FC = () => {
                   if (fallback) await reloadChat(workspace.id, fallback);
                 }
               }}
-              onSend={async (content, connector, model, userModelId, attachments) => {
+              onSend={async (content, connector, model, userModelId, attachments, agentId, onCreated) => {
                 if (workspace.globalPaused) throw new Error('Emergency pause is active. Resume work to send this draft.');
                 const temporary = activeChat.temporary;
                 let convId = activeConvId;
                 if (!convId) {
                   const created = await window.nexora.chat.create(workspace.id, { firstMessage: content, temporary, connector, model });
                   convId = created.id;
+                  onCreated?.(created.id);
                   if (activeConvIdRef.current === null) selectChat(convId, temporary);
                 }
                 const res = await window.nexora.chat.send({
@@ -577,6 +579,7 @@ export const App: React.FC = () => {
                   model,
                   userModelId: userModelId ?? null,
                   attachments: attachments ?? [],
+                  agentId,
                 });
                 if (temporary) {
                   if (activeConvIdRef.current === convId) {
@@ -693,12 +696,14 @@ export const App: React.FC = () => {
             <EmployeesView
               employees={employees}
               onCreate={async (input) => {
-                await window.nexora.employees.create(workspace.id, input);
+                const created = await window.nexora.employees.create(workspace.id, input);
                 await loadWorkspaceData(workspace.id);
+                return created;
               }}
               onCreateFromText={async (prompt) => {
-                await window.nexora.employees.createFromText(workspace.id, prompt);
+                const created = await window.nexora.employees.createFromText(workspace.id, prompt);
                 await loadWorkspaceData(workspace.id);
+                return created;
               }}
               onUpdate={async (id, patch, note) => {
                 await window.nexora.employees.update(workspace.id, id, patch, note);

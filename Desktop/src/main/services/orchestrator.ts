@@ -906,6 +906,7 @@ export class OrchestratorService {
     connector?: ConnectorId;
     model?: string;
     userModelId?: string | null;
+    agentId?: string;
     attachments?: { name: string; path?: string; excerpt?: string }[];
   }): Promise<{ ownerMessage: ChatMessage; assistantMessage: ChatMessage; run: RunRecord }> {
     const ws = this.db.getWorkspace(input.workspaceId);
@@ -939,7 +940,10 @@ export class OrchestratorService {
     const emps = this.business.ensureSeededEmployees(input.workspaceId);
     const mentionMatch = input.content.match(/(?:^|\s)@([A-Za-z0-9_-]{2,40})(?=\b|$)/);
     let mentionedEmp: EmployeeProfile | undefined;
-    if (mentionMatch) {
+    if (input.agentId !== undefined) {
+      mentionedEmp = emps.find(e => e.id === input.agentId && e.active && !e.revoked);
+      if (!mentionedEmp) throw new Error('Agent is unavailable in this workspace. Choose an active agent.');
+    } else if (mentionMatch) {
       const needle = mentionMatch[1].toLowerCase();
       const matches = emps.filter((e) => e.name.toLowerCase().replace(/\s+/g, '').includes(needle));
       if (matches.length === 1) {
@@ -962,6 +966,7 @@ export class OrchestratorService {
       if (input.temporary) return;
       this.db.transaction(() => {
         if (!savedThread()) throw new Error('Conversation was removed before the reply arrived.');
+        this.updateConversationModel(input.workspaceId, input.conversationId, requestedConnector, requestedModel);
         this.persistMessage(ownerMessage);
         this.saveRun(run);
         this.persistMessage(assistant);

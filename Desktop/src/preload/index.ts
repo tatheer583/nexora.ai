@@ -31,6 +31,7 @@ const nexoraApi = {
     test: (workspaceId: string, id: string) => ipcRenderer.invoke('nexora:models:test', workspaceId, id),
     discoverOllama: (workspaceId: string, baseUrl?: string) =>
       ipcRenderer.invoke('nexora:models:discoverOllama', workspaceId, baseUrl ?? 'http://127.0.0.1:11434'),
+    cancelSignIn: () => ipcRenderer.invoke('nexora:models:cancelSignIn'),
     signIn: (connector: string) => ipcRenderer.invoke('nexora:models:signIn', connector),
     signOut: (connector: string) => ipcRenderer.invoke('nexora:models:signOut', connector),
   },

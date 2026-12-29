@@ -16,6 +16,7 @@ import {
   type WorkflowStepNode,
   type WorkspaceRecord,
 } from '../../shared/types';
+import { chatAction } from '../../shared/chatCommands';
 import { defaultLocalProfile, resolveChatChoice } from '../../shared/communityStatus';
 
 export function statusPillClass(status: StepStatus | string): string {
@@ -118,6 +119,7 @@ const FormattedMessage: React.FC<{ content: string }> = React.memo(({ content })
 export const ChatView: React.FC<{
   workspace: WorkspaceRecord;
   conversations: ChatConversation[];
+  employees: EmployeeProfile[];
   activeConvId: string | null;
   temporaryMode: boolean;
   messages: ChatMessage[];
@@ -134,16 +136,19 @@ export const ChatView: React.FC<{
     model: string,
     userModelId?: string | null,
     attachments?: Array<{ name: string; path?: string; excerpt?: string }>,
+    agentId?: string,
+    onCreated?: (id: string) => void,
   ) => Promise<void>;
   onPickAttachment?: () => Promise<{ name: string; path?: string; excerpt?: string } | null>;
   onExportChat?: () => Promise<void>;
-  onNavigate: (nav: 'workflow' | 'connections' | 'employees' | 'approvals' | 'knowledge' | 'colab') => void;
+  onNavigate: (nav: 'workflow' | 'connections' | 'employees' | 'approvals' | 'knowledge' | 'colab' | 'usage') => void;
   onSendToColab: (promptText: string) => void;
   onOpenWorkflowRun: (runId: string) => void;
   onOpenExternal: (url: string) => void;
 }> = ({
   workspace,
   conversations,
+  employees,
   activeConvId,
   temporaryMode,
   messages,
@@ -164,7 +169,20 @@ export const ChatView: React.FC<{
 }) => {
   const [search, setSearch] = useState('');
   const [input, setInput] = useState('');
-  const [selectedChoice, setSelectedChoice] = useState<string>('');
+  type Preferences = { choice?: string; agent?: string };
+  const [threads, setThreads] = useState<Record<string, Preferences>>({});
+  const [panel, setPanel] = useState<'models' | 'agents' | 'help' | null>(null);
+  const threadKey = activeConvId ?? 'draft';
+  const prefs = threads[threadKey] ?? {};
+  const activeAgents = employees.filter(e => e.active && !e.revoked && e.workspaceId === workspace.id);
+  const agent = activeAgents.find(e => e.id === prefs.agent);
+  const missingAgent = Boolean(prefs.agent && !agent);
+  const choose = (patch: Preferences) => {
+    setThreads(prev => ({ ...prev, [threadKey]: { ...prev[threadKey], ...patch } }));
+    setPanel(null);
+    setError('');
+    composerRef.current?.focus();
+  };
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
@@ -185,16 +203,22 @@ export const ChatView: React.FC<{
   // An empty selection follows an explicitly configured local default. A
   // pinned offline choice must survive navigation, even when models are added.
   const modelOptions = useMemo(() => userModels.filter(m => m.enabled), [userModels]);
+  const current = conversations.find(c => c.id === activeConvId);
+  const matching = current && modelOptions.filter(m => m.connector === current.connector && m.modelId === current.model);
+  const restored = !current ? '' : current.connector === 'offline_fixture' ? 'offline_fixture'
+    : matching?.length === 1 ? 'um:' + matching[0].id : '__unavailable__';
+  const selectedChoice = prefs.choice ?? restored;
   const { model: selectedModel, unavailable: choiceUnavailable } = resolveChatChoice(modelOptions, selectedChoice);
   // Demo runs and chat messages never count as business awaiting owner action.
   const waitingRun = runs.find(run => run.workspaceId === workspace.id && run.workflowId
     && !run.isDemoFixture && run.status === 'waiting_for_owner');
-  const activeConv = conversations.find((c) => c.id === activeConvId);
+  const activeConv = current;
   const query = search.trim().toLocaleLowerCase();
   const filtered = query ? conversations.filter(c => c.title.toLocaleLowerCase().includes(query)) : conversations;
   const previousThread = useRef(activeConvId);
 
   useEffect(() => {
+    if (previousThread.current !== activeConvId) setPanel(null);
     if (previousThread.current && previousThread.current !== activeConvId) {
       // No draft text or attachments may cross a conversation boundary.
       setInput('');
@@ -208,6 +232,8 @@ export const ChatView: React.FC<{
     if (sending) return;
     try {
       await onCreateConv(temporary);
+      setThreads(prev => ({ ...prev, draft: {} }));
+      setPanel(null);
       setError('');
       setSearch('');
       setInput('');
@@ -220,14 +246,32 @@ export const ChatView: React.FC<{
   const sendMessage = async () => {
     const text = input;
     const clean = text.trim();
-    if (!clean || sending || choiceUnavailable) return;
+    if (!clean || sending) return;
+    const action = chatAction(clean, modelOptions, activeAgents);
+    if (action.kind === 'error') { setError(action.value); return; }
+    if (action.kind !== 'message') {
+      setInput('');
+      setError('');
+      setPanel(null);
+      switch (action.kind) {
+        case 'models': case 'agents': case 'help': setPanel(action.kind); break;
+        case 'usage': case 'connections': onNavigate(action.kind); break;
+        case 'studio': onNavigate('employees'); break;
+        case 'model': choose({ choice: action.value }); break;
+        case 'agent': choose({ agent: action.value }); break;
+      }
+      return;
+    }
+    if (choiceUnavailable || missingAgent) return;
+    setPanel(null);
     setSending(true);
     setError('');
     try {
       // A failed dispatch (for example, emergency pause) must leave the draft intact.
       await onSend(
-        clean, selectedModel?.connector ?? 'offline_fixture', selectedModel?.modelId ?? 'offline-template',
-        selectedModel?.id ?? null, attachments,
+        action.value, selectedModel?.connector ?? 'offline_fixture', selectedModel?.modelId ?? 'offline-template',
+        selectedModel?.id ?? null, attachments, agent?.id,
+        id => setThreads(prev => ({ ...prev, [id]: prefs, draft: {} })),
       );
       setInput((draft) => draft === text ? '' : draft);
       setAttachments((items) => items.filter((item) => !attachments.includes(item)));
@@ -431,6 +475,40 @@ export const ChatView: React.FC<{
               The selected model is unavailable. Choose another model or Offline Mode to keep working.
             </div>
           )}
+          {panel && (
+            <div className="chat-commands" role="group" aria-label="Chat commands">
+              <div className="command-heading">
+                <strong>{panel === 'models' ? 'Model for this chat' : panel === 'agents' ? 'Agent for this chat' : 'Chat shortcuts'}</strong>
+                <button type="button" className="btn btn-sm" onClick={() => setPanel(null)} aria-label="Close commands">×</button>
+              </div>
+              {panel === 'help' && <>
+                <button type="button" onClick={() => setPanel('models')}><code>/model</code> Switch model</button>
+                <button type="button" onClick={() => setPanel('agents')}><code>/agent</code> Choose or create an agent</button>
+                <button type="button" onClick={() => { setPanel(null); onNavigate('usage'); }}><code>/usage</code> View workspace usage</button>
+              </>}
+              {panel === 'models' && <>
+                <button type="button" onClick={() => choose({ choice: '' })}>Follow workspace default</button>
+                <button type="button" onClick={() => choose({ choice: 'offline_fixture' })}>Offline Mode · templates</button>
+                {modelOptions.filter(m => m.connector === 'local_ollama').map(m => (
+                  <button type="button" key={m.id} aria-pressed={selectedModel?.id === m.id}
+                    onClick={() => choose({ choice: 'um:' + m.id })}>{m.label} · {m.modelId} · {m.baseUrl}</button>
+                ))}
+                <button type="button" onClick={() => { setPanel(null); onNavigate('connections'); }}>+ Add or manage models</button>
+              </>}
+              {panel === 'agents' && <>
+                <button type="button" onClick={() => choose({ agent: '' })}>No pinned agent · use @mentions</button>
+                <button type="button" onClick={() => { setPanel(null); onNavigate('employees'); }}>+ Create or manage agents</button>
+                {activeAgents.map(e => (
+                  <button type="button" key={e.id} aria-pressed={agent?.id === e.id}
+                    onClick={() => choose({ agent: e.id })}>{e.name} · {e.roleLabel}</button>
+                ))}
+              </>}
+            </div>
+          )}
+          {prefs.agent && <div className="command-heading">
+            <span role="status">{agent ? 'Pinned agent · ' + agent.name : 'Agent unavailable. Choose another with /agent.'}</span>
+            <button type="button" className="btn btn-sm" disabled={sending} onClick={() => choose({ agent: '' })}>Unpin</button>
+          </div>}
           <div className="composer-box">
             {attachments.length > 0 && (
               <div className="tag-strip" style={{ marginBottom: 0 }}>
@@ -456,6 +534,7 @@ export const ChatView: React.FC<{
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => {
+                if (e.key === 'Escape' && panel) { setPanel(null); return; }
                 if (e.key === 'Escape' && input) {
                   setInput('');
                   return;
@@ -468,6 +547,8 @@ export const ChatView: React.FC<{
             />
             <div className="composer-bar">
               <div className="composer-controls">
+                <button type="button" className="btn btn-sm" aria-label="Chat shortcuts" title="/model · /agent · /usage"
+                  aria-expanded={!!panel} disabled={sending} onClick={() => setPanel(panel ? null : 'help')}>/</button>
                 <select
                   className="select-compact"
                   aria-label="Chat model"
@@ -477,7 +558,7 @@ export const ChatView: React.FC<{
                       onNavigate('connections');
                       return;
                     }
-                    setSelectedChoice(e.target.value);
+                    choose({ choice: e.target.value });
                   }}
                 >
                   {choiceUnavailable && <option disabled value="__unavailable__">Choose a model…</option>}
@@ -530,7 +611,7 @@ export const ChatView: React.FC<{
                   <WorkspaceIcon name="colab" size={14} /> Draft JSON
                 </button>
               </div>
-              <button className="btn btn-primary btn-sm send-message" type="submit" disabled={sending || choiceUnavailable || !input.trim()}>
+              <button className="btn btn-primary btn-sm send-message" type="submit" disabled={sending || !input.trim() || ((choiceUnavailable || missingAgent) && !input.trimStart().startsWith('/'))}>
                 {sending ? 'Sending…' : <>Send <WorkspaceIcon name="send" size={15} /></>}
               </button>
             </div>

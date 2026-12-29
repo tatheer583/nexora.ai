@@ -26,9 +26,24 @@ Nexora AI runs as a **local-first, offline-capable Electron 45 desktop app and N
 - **Offline Deterministic Engine & Workflow Studio:** Multi-step DAG validation (cycle & duplicate-ID rejection), AI Employee Studio (inactive-by-default templates, role ceilings, version rollback, mid-run revocation), immutable version-bound owner approval gates (**Zero Auto-Send**), scoped company memory with prompt-injection stripping, multi-currency integer-cents finance ledger, and exact token accounting.
 - **Optional Local Ollama (Loopback Only):** Restricted to `127.0.0.1` / `localhost` / `[::1]` with `/api/show` local metadata checks rejecting `:cloud` tags and remote-host aliases. *(Optional and user-verified; live local Ollama hardware egress testing has not yet been certified — set `OLLAMA_NO_CLOUD=1` on your Ollama server for strict offline use.)*
 - **Google Colab Data-Only JSON Exchange:** Export strictly allowlisted plain `.json` job packages (zero `.ipynb` notebooks) and import validated result JSON with GPU runtime minutes separated from AI tokens and forged approval flags stripped.
-- **Intentionally Held (`HOLD`) in Community Preview:** All external hosted AI APIs (`gemini_api`, `openai_api`, `anthropic_api`, OpenRouter/Groq/DeepSeek/custom presets), native subscription CLIs (`claude_code`, `codex_cli`, `antigravity`), `t3` MCP, live `colab-mcp` subprocesses, live background update downloads, and unattended background scheduling timers are disabled fail-closed (`HOLD`) in this source release.
+- **Intentionally Held (`HOLD`) in Community Preview:** All external hosted AI APIs (`gemini_api`, `openai_api`, `anthropic_api`, OpenRouter/Groq/DeepSeek/custom presets), model execution through subscription CLIs (`claude_code`, `codex_cli`, `antigravity`), `t3` MCP, live `colab-mcp` subprocesses, live background update downloads, and unattended background scheduling timers are disabled fail-closed (`HOLD`) in this source release.
 
 ---
+
+## Desktop chat shortcuts (source build)
+
+Use the **/** button or type a command and press Enter. These controls run locally without submitting a prompt. Use `//` to begin a normal message with a slash.
+
+| Command | Action |
+| --- | --- |
+| `/model add` | Save a named profile with your own model ID. Use a locally installed Ollama model to run chat. |
+| `/model` | Pick a profile for this conversation. You can also enter a unique label or model ID. |
+| `/model offline` or `/model default` | Choose templates or follow the workspace default. |
+| `/usage` | View recorded workspace usage. Provider subscription balances are separate. |
+| `/agent new` | Write a brief or create a named agent with custom instructions. Review permissions and activate it in Employee Studio. |
+| `/agent` or `/agent Nova Finch` | Pin an active agent for this chat session. The pin takes priority over mentions. Use `/agent off` to unpin. |
+
+A saved profile does not install a model. Offline mode uses templates. New chats use the workspace default. For [Codex account sign-in](docs/models-codex-cli.md), choose **Connections → OpenAI Codex → Sign in with ChatGPT**. This source change does not update previously published installers.
 
 ## Project Hierarchy & Operational Workflow
 

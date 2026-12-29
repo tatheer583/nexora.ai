@@ -663,6 +663,11 @@ tr:hover td { background: rgba(255, 255, 255, 0.025); }
 .send-message { padding: 7px 14px; align-self: flex-end; }
 .chat-main .btn:disabled { cursor: not-allowed; }
 .composer-textarea::placeholder { color: var(--subtle); }
+.chat-commands { max-height: min(32vh, 260px); overflow-y: auto; border: 1px solid var(--border); background: var(--surface-2); border-radius: 12px; padding: 6px; margin-bottom: 8px; }
+.command-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; padding: 4px 8px; overflow-wrap: anywhere; }
+.chat-commands > button { display: block; text-align: left; width: 100%; color: var(--text); background: transparent; border: 0; padding: 9px; border-radius: 6px; cursor: pointer; overflow-wrap: anywhere; }
+.chat-commands > button:is(:hover, :focus-visible, [aria-pressed=true]) { background: var(--border); }
+.chat-commands code { display: inline-block; min-width: 8ch; font-weight: 600; }
 .composer-bar {
   display: flex;
   align-items: center;

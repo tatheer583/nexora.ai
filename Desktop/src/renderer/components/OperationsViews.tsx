@@ -15,8 +15,8 @@ import { statusPillClass } from './PrimaryViews';
 // ==================== 4. EMPLOYEE STUDIO ====================
 export const EmployeesView: React.FC<{
   employees: EmployeeProfile[];
-  onCreate: (input: Record<string, unknown>) => Promise<void>;
-  onCreateFromText: (prompt: string) => Promise<void>;
+  onCreate: (input: Record<string, unknown>) => Promise<EmployeeProfile>;
+  onCreateFromText: (prompt: string) => Promise<EmployeeProfile>;
   onUpdate: (id: string, patch: Partial<EmployeeProfile>, note: string) => Promise<void>;
   onDuplicate: (id: string) => Promise<void>;
   onRevoke: (id: string) => Promise<void>;
@@ -26,6 +26,7 @@ export const EmployeesView: React.FC<{
   const [plainText, setPlainText] = useState('');
   const [newName, setNewName] = useState('');
   const [newRoleLabel, setNewRoleLabel] = useState('Specialist');
+  const [instructions, setInstructions] = useState('');
   const [newResp, setNewResp] = useState('');
   const [msg, setMsg] = useState('');
   const [errMsg, setErrMsg] = useState('');
@@ -92,7 +93,7 @@ export const EmployeesView: React.FC<{
               onClick={() =>
                 void runEmployeeAction(
                   async () => {
-                    await onCreateFromText(plainText.trim());
+                    setSelectedId((await onCreateFromText(plainText.trim())).id);
                     setPlainText('');
                   },
                   'Created inactive employee profile from plain-language brief. Review permissions before activating.',
@@ -106,30 +107,35 @@ export const EmployeesView: React.FC<{
         </div>
 
         <div className="card">
-          <h3 className="card-title" style={{ marginBottom: 8 }}>Quick Form Create (Starts Inactive)</h3>
+          <h3 className="card-title" style={{ marginBottom: 8 }}>Create a custom agent</h3>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             <input aria-label="Employee name" className="input" style={{ flex: '1 1 120px' }} placeholder="Name" value={newName} onChange={(e) => setNewName(e.target.value)} />
             <input aria-label="Display role label" className="input" style={{ flex: '1 1 120px' }} placeholder="Display Role Label" value={newRoleLabel} onChange={(e) => setNewRoleLabel(e.target.value)} />
             <input aria-label="Employee responsibilities" className="input" style={{ flex: '1 1 150px' }} placeholder="Responsibilities" value={newResp} onChange={(e) => setNewResp(e.target.value)} />
+            <textarea aria-label="Agent instructions" className="textarea" rows={3} maxLength={4000}
+              placeholder="Instructions · How should this agent work?" value={instructions}
+              onChange={e => setInstructions(e.target.value)} />
             <button
               className="btn btn-primary"
               disabled={busy || !newName.trim()}
               onClick={() =>
                 void runEmployeeAction(
                   async () => {
-                    await onCreate({
+                    const agent = await onCreate({
                       name: newName.trim(),
                       roleLabel: newRoleLabel.trim() || 'Specialist',
                       systemRole: 'member',
                       responsibilities: newResp.trim() || 'Scoped assistant',
-                      instructions: 'Wait for owner approval before external actions.',
+                      instructions: instructions.trim() || 'Wait for owner approval before external actions.',
                       allowedTools: ['research.verify_evidence'],
                       active: false,
                     });
+                    setSelectedId(agent.id);
+                    setInstructions('');
                     setNewName('');
                     setNewResp('');
                   },
-                  'Created new employee (inactive, minimal permissions).',
+                  'Created an inactive agent. Review permissions, activate it, then choose it with /agent in Chat.',
                   'Could not create employee profile.',
                 )
               }
@@ -755,7 +761,26 @@ export const ConnectionsView: React.FC<{
   const [label, setLabel] = useState(tpl.defaultLabel);
   const [modelId, setModelId] = useState('');
   const [baseUrl, setBaseUrl] = useState(tpl.defaultBaseUrl);
-  const [makeDefault, setMakeDefault] = useState(true);
+  const [signingIn, setSigningIn] = useState(false);
+  const [accountStatus, setAccountStatus] = useState('');
+  const signIn = async () => {
+    if (signingIn) return;
+    setSigningIn(true);
+    setAccountStatus('Checking Codex. Finish sign-in in your browser if prompted.');
+    try {
+      const result = await window.nexora.models.signIn('codex_cli');
+      setAccountStatus(result.message);
+    } catch {
+      setAccountStatus('Unable to start Codex. Check the CLI installation.');
+    } finally {
+      setSigningIn(false);
+    }
+  };
+  useEffect(() => {
+    if (signingIn) return () => { void window.nexora.models.cancelSignIn().catch(() => {}); };
+  }, [signingIn]);
+
+  const [makeDefault, setMakeDefault] = useState(() => !userModels.some(m => m.isDefault && m.enabled && m.connector === 'local_ollama'));
   const [busy, setBusy] = useState(false);
   const [scanningOllama, setScanningOllama] = useState(false);
   const [discoveredOllama, setDiscoveredOllama] = useState<string[]>([]);
@@ -796,8 +821,9 @@ export const ConnectionsView: React.FC<{
         enabled: true,
         isDefault: makeDefault && !isSelectedHeld,
       });
+      if (!isSelectedHeld) setMakeDefault(false);
       setFeedback(isSelectedHeld
-        ? 'Saved the local profile. Provider sign-in and execution remain on HOLD.'
+        ? 'Saved a profile for reference. Hosted execution remains on HOLD.'
         : 'Saved the local profile. Use Test to check your loopback server.');
     } catch (err) {
       setFeedback(`Could not save model: ${String((err as Error).message || err)}`);
@@ -855,7 +881,7 @@ export const ConnectionsView: React.FC<{
 
             <div className="field">
               <label htmlFor="provider-type">Provider</label>
-              <select className="select" id="provider-type" value={selectedTplId}
+              <select className="select" id="provider-type" disabled={signingIn} value={selectedTplId}
                 onChange={event => {
                   const next = PROVIDER_TEMPLATES.find(item => item.id === event.target.value);
                   if (next) {
@@ -868,7 +894,18 @@ export const ConnectionsView: React.FC<{
                 ))}
               </select>
             </div>
-            {isSelectedHeld ? (
+            {tpl.connector === 'codex_cli' ? (
+              <div>
+                <div className="banner banner-warn">Codex account only · Chat and workflows remain on HOLD.</div>
+                <p className="muted">Uses the installed Codex CLI and your browser. Codex manages the account on this device.</p>
+                {signingIn ? (
+                  <button type="button" className="btn" onClick={() => void window.nexora.models.cancelSignIn().catch(() => setAccountStatus('Could not cancel. Sign-in will time out.'))}>Cancel sign-in</button>
+                ) : (
+                  <button type="button" className="btn btn-primary" onClick={() => void signIn()}>Sign in with ChatGPT</button>
+                )}
+                <p role="status" className="muted">{accountStatus}</p>
+              </div>
+            ) : isSelectedHeld ? (
               <div className="banner banner-warn">
                 <span><strong>On HOLD in Community Preview.</strong> {tpl.title} cannot sign in or run here. Choose Local Ollama or work offline.</span>
               </div>
@@ -885,7 +922,7 @@ export const ConnectionsView: React.FC<{
               </div>
               <div className="field">
                 <label htmlFor="profile-model">Model ID</label>
-                <input id="profile-model" className="input mono" value={modelId} onChange={(e) => setModelId(e.target.value)} placeholder={tpl.defaultModel} />
+                <input id="profile-model" className="input mono" value={modelId} onChange={(e) => setModelId(e.target.value)} placeholder="Type any model ID or choose a suggestion" />
               </div>
             </div>
 

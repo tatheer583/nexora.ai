@@ -12,10 +12,10 @@ import {
   ClaudeCodeAdapter,
   CodexCliAdapter,
   OpenAiCompatibleAdapter,
-  launchInteractiveCliLogin,
   validateCustomProviderUrl,
 } from './adapters/cli-agents';
 import { COLAB_MCP_CONFIG_SNIPPET, ColabIntegrationService } from './adapters/colab';
+import { CodexBrowserLogin } from './adapters/codex-login';
 import { detectAllConnectors } from './adapters/detection';
 import { DirectProviderAdapter, validateLocalEndpoint } from './adapters/providers';
 import { parseT3UsageReportJson, T3Adapter, validateT3Endpoint } from './adapters/t3';
@@ -695,12 +695,13 @@ export function registerIpcHandlers(ctx: AppRuntimeContext): void {
     return ctx.providers.local_ollama.detect({ workspaceId: String(workspaceId), baseUrl: endpoint });
   });
 
-  handle('nexora:models:signIn', (connector: unknown) => {
-    const c = String(connector);
-    if (c === 'claude_code') return launchInteractiveCliLogin('claude', ['auth', 'login']);
-    if (c === 'codex_cli') return launchInteractiveCliLogin('codex', ['login']);
-    return { launched: false, commandLine: '', message: 'Account sign-in is disabled in this build.' };
+  const login = new CodexBrowserLogin(url => shell.openExternal(url));
+  app.once('before-quit', () => login.cancel());
+  handle('nexora:models:signIn', async (connector: unknown) => {
+    if (connector !== 'codex_cli') return { signedIn: false, message: 'Account sign-in is unavailable for this provider.' };
+    return login.start();
   });
+  handle('nexora:models:cancelSignIn', () => login.cancel());
 
   handle('nexora:models:signOut', async (connector: unknown) => {
     return { ok: false, message: 'Native account automation is on HOLD. Use the official CLI to sign out.' };
