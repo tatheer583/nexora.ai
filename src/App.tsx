@@ -71,7 +71,7 @@ export const App: React.FC = () => {
             <span className="wordmark-tile" aria-hidden="true">N</span>
             <span className="text-[15px] tracking-[-0.02em]">Nexora AI</span>
             <span className="hidden lg:inline-block font-mono text-[11px] text-zinc-500 border border-white/[0.08] bg-white/[0.03] px-1.5 py-0.5 rounded">
-              v{manifest.latestVersion}
+              Windows v{manifest.latestVersion}
             </span>
           </a>
 

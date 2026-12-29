@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "product": "Nexora AI",
+  "company": "Nexora Digital Labs",
+  "channel": "preview",
+  "latestVersion": "1.0.2-preview.10",
+  "tag": "v1.0.2-preview.10",
+  "releasedAt": "2026-12-29",
+  "releaseNotesUrl": "https://github.com/tatheer583/nexora-downloads/releases/tag/v1.0.2-preview.10",
+  "checksumsUrl": "https://github.com/tatheer583/nexora-downloads/releases/download/v1.0.2-preview.10/SHA256SUMS.txt",
+  "platforms": {
+    "windows-x64": {
+      "fileName": "NexoraAIDesktop-Setup-1.0.2-preview.10-x64.exe",
+      "downloadUrl": "https://github.com/tatheer583/nexora-downloads/releases/download/v1.0.2-preview.10/NexoraAIDesktop-Setup-1.0.2-preview.10-x64.exe",
+      "sizeBytes": 155912704,
+      "sha256": "760C70074D0D2DDD6B8B918C7CD342F88586AE1D53BB8DA26A6D2835F22E8014",
+      "signed": false
+    }
+  }
+}

@@ -26,7 +26,7 @@ Nexora AI runs as a **local-first, offline-capable Electron 45 desktop app and N
 - **Offline Deterministic Engine & Workflow Studio:** Multi-step DAG validation (cycle & duplicate-ID rejection), AI Employee Studio (inactive-by-default templates, role ceilings, version rollback, mid-run revocation), immutable version-bound owner approval gates (**Zero Auto-Send**), scoped company memory with prompt-injection stripping, multi-currency integer-cents finance ledger, and exact token accounting.
 - **Optional Local Ollama (Loopback Only):** Restricted to `127.0.0.1` / `localhost` / `[::1]` with `/api/show` local metadata checks rejecting `:cloud` tags and remote-host aliases. *(Optional and user-verified; live local Ollama hardware egress testing has not yet been certified — set `OLLAMA_NO_CLOUD=1` on your Ollama server for strict offline use.)*
 - **Google Colab Data-Only JSON Exchange:** Export strictly allowlisted plain `.json` job packages (zero `.ipynb` notebooks) and import validated result JSON with GPU runtime minutes separated from AI tokens and forged approval flags stripped.
-- **Desktop Preview.10 source** supports opt-in ChatGPT through Codex, OpenAI, Gemini and Anthropic API keys, and compatible chat endpoints including Groq, OpenRouter and DeepSeek. [Set up a provider](docs/CUSTOM_AI_PROVIDERS.md). Account access and model availability vary. No automatic fallback. Existing Preview.9 downloads do not include these changes.
+- **Windows Desktop Preview.10** supports opt-in ChatGPT through Codex, OpenAI, Gemini and Anthropic API keys, and compatible chat endpoints including Groq, OpenRouter and DeepSeek. [Set up a provider](docs/CUSTOM_AI_PROVIDERS.md). Account access and model availability vary. No automatic fallback. Existing Preview.9 downloads do not include these changes.
 - **Still on HOLD** — Claude Code subscription automation, Antigravity and T3 host bridges, live Colab MCP, automatic updates and unattended schedules. Use an Anthropic API key for Claude models.
 
 ---
@@ -154,11 +154,11 @@ Tasks stay in browser storage on this device. Clearing site data removes them. E
 
 ## Preview Releases & Checksum Verification
 
-### Community Preview 1.0.1-preview.9
+### Windows Preview.10 and Linux / CLI Preview.9
 
-The Windows x64 installer, Linux x64 Debian package and portable archive, and both CLI archives use the reviewed [community source](https://github.com/tatheer583/nexora.ai/commit/bfc9703bc5c22768e5e30b32ae176d9a6b730120). Check the version on the [release page](https://github.com/tatheer583/nexora.ai/releases) before downloading. Keep a backup of your closed workspace before upgrading. Update manually. The older preview.8 feed stays separate.
+[Windows x64 Preview.10](https://github.com/tatheer583/nexora.ai/releases/tag/v1.0.2-preview.10) adds model switching, usage and custom agents. External requests require opt-in and confirmation and can send workspace context to providers and incur charges. Live provider access is unverified. [Linux and CLI Preview.9](https://github.com/tatheer583/nexora.ai/releases/tag/v1.0.1-preview.9) retain their offline-first feature set without hosted providers.
 
-Windows builds are unsigned and may trigger SmartScreen. A matching checksum verifies file integrity only. Keep OS protections enabled. Hosted Windows and Ubuntu 22.04 tests covered installation, upgrade, rollback and data preservation. Interactive Windows setup, physical Linux desktops, Wayland and KDE KWallet remain unverified. Local Ollama is optional and uncertified. External providers remain on HOLD and Colab only exchanges JSON files.
+Back up your closed workspace before upgrading. Updates are manual. The older preview.8 feed stays separate. Windows builds are unsigned and may trigger SmartScreen. A matching checksum verifies file integrity only. Keep OS protections enabled. Physical installation and upgrade, Wayland and KDE KWallet remain unverified. Local Ollama is optional and uncertified. Colab only exchanges JSON files.
 
 Desktop uses replaceable [FFmpeg](https://ffmpeg.org/) libraries under [LGPL-2.1 or later](https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html). The matching source archive is named `ffmpeg-source-electron-v45.8.2-chromium-9db86ce5.tar.gz` on the same release. See [third-party notices](./THIRD_PARTY_NOTICES.md) for revisions, compatible replacement and build details. The CLI contains no FFmpeg.
 
@@ -167,8 +167,8 @@ For source builds, use the official [Electron 45.8.2 release](https://github.com
 Preview binaries on [GitHub Releases](https://github.com/tatheer583/nexora.ai/releases) are **unsigned preview builds** — always verify SHA-256 checksums against `SHA256SUMS.txt` before installing (see [SECURITY.md](./SECURITY.md) and [docs/CHECKSUM_VERIFICATION.md](./docs/CHECKSUM_VERIFICATION.md)).
 
 ### Windows (x64 Desktop Preview)
-1. Download `NexoraAIDesktop-Setup-1.0.1-preview.9-x64.exe` from [Preview 9](https://github.com/tatheer583/nexora.ai/releases/tag/v1.0.1-preview.9) or [the download page](https://tatheer583.github.io/nexora.ai/#downloads).
-2. Verify the file using `Get-FileHash .\NexoraAIDesktop-Setup-1.0.1-preview.9-x64.exe -Algorithm SHA256`. Read the [SmartScreen guidance](./docs/WINDOWS_SMARTSCREEN.md) before installing.
+1. Download `NexoraAIDesktop-Setup-1.0.2-preview.10-x64.exe` from [Preview 10](https://github.com/tatheer583/nexora.ai/releases/tag/v1.0.2-preview.10) or [the download page](https://tatheer583.github.io/nexora.ai/#downloads).
+2. Verify the file using `Get-FileHash .\NexoraAIDesktop-Setup-1.0.2-preview.10-x64.exe -Algorithm SHA256`. Read the [SmartScreen guidance](./docs/WINDOWS_SMARTSCREEN.md) before installing.
 
 ### Linux (x64 Desktop Preview — `.deb` & Portable `.tar.gz`)
 - **Debian / Ubuntu / Mint / Pop!_OS:**

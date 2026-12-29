@@ -1,11 +1,11 @@
 # Check a Preview 9 download
 
-Get `SHA256SUMS.txt` and your chosen file from the [same GitHub prerelease](https://github.com/tatheer583/nexora.ai/releases/tag/v1.0.1-preview.9). Open a terminal in the folder containing the downloaded files. Run only the command for your file.
+Get `SHA256SUMS.txt` and your chosen file from the same GitHub prerelease. Choose [Windows Desktop Preview 10](https://github.com/tatheer583/nexora.ai/releases/tag/v1.0.2-preview.10) or [Linux and CLI Preview 9](https://github.com/tatheer583/nexora.ai/releases/tag/v1.0.1-preview.9). Open a terminal in the folder containing the downloaded files. Run only the command for your file.
 
 ## Windows PowerShell
 
 ```powershell
-Get-FileHash .\NexoraAIDesktop-Setup-1.0.1-preview.9-x64.exe -Algorithm SHA256
+Get-FileHash .\NexoraAIDesktop-Setup-1.0.2-preview.10-x64.exe -Algorithm SHA256
 Get-FileHash .\nexora-cli-1.0.1-preview.9.zip -Algorithm SHA256
 ```
 

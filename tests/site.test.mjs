@@ -102,9 +102,13 @@ test('releases.json schema, checksums, and platform honesty rules pass', () => {
   const winX64 = releases.desktop['windows-x64'];
   assert.equal(winX64.available, true);
   assert.equal(releases.releasesUrl, 'https://github.com/tatheer583/nexora.ai/releases');
-  assert.equal(releases.releaseTagUrl, 'https://github.com/tatheer583/nexora.ai/releases/tag/v1.0.1-preview.9');
+  assert.equal(releases.releaseTagUrl, 'https://github.com/tatheer583/nexora.ai/releases/tag/v1.0.2-preview.10');
   assert.equal(releases.communityManifestUrl, 'https://tatheer583.github.io/nexora.ai/community-manifest.json');
-  assert.match(winX64.downloadUrl, /^https:\/\/github\.com\/tatheer583\/nexora\.ai\/releases\/download\/v1\.0\.1-preview\.9\//);
+  assert.equal(winX64.downloadUrl, releases.releasesUrl + '/download/' + releases.tag + '/' + winX64.fileName);
+  assert.equal(winX64.fileName, 'NexoraAIDesktop-Setup-1.0.2-preview.10-x64.exe');
+  assert.equal(winX64.signed, false);
+  assert.equal(winX64.sha256, '760C70074D0D2DDD6B8B918C7CD342F88586AE1D53BB8DA26A6D2835F22E8014');
+  assert.equal(winX64.sizeBytes, 155912704);
   assert.match(winX64.sha256, /^[A-F0-9]{64}$/);
   assert.ok(winX64.sizeBytes > 10_000_000, 'Desktop installer size should reflect real binary size');
   assert.match(releases.desktop.linux.downloadUrl, /^https:\/\/github\.com\/tatheer583\/nexora\.ai\/releases\/download\/v1\.0\.1-preview\.9\//);
@@ -141,10 +145,20 @@ test('releases.json schema, checksums, and platform honesty rules pass', () => {
 
   // Community manual manifest must match releases.json & enforce trusted HTTPS GitHub Releases origin
   const community = JSON.parse(fs.readFileSync(path.join(DIST, 'community-manifest.json'), 'utf8'));
-  assert.equal(community.latestVersion, releases.latestVersion);
-  assert.equal(community.tag, releases.tag);
-  assert.equal(community.platforms['windows-x64'].sha256, winX64.sha256);
-  assert.equal(community.platforms['windows-x64'].sizeBytes, winX64.sizeBytes);
+  const windows = JSON.parse(fs.readFileSync(path.join(DIST, 'community-windows-manifest.json'), 'utf8'));
+  assert.equal(releases.windowsManifestUrl, 'https://tatheer583.github.io/nexora.ai/community-windows-manifest.json');
+  assert.equal(windows.latestVersion, releases.latestVersion);
+  assert.equal(windows.tag, releases.tag);
+  assert.deepEqual(Object.keys(windows.platforms), ['windows-x64']);
+  const asset = windows.platforms['windows-x64'];
+  for (const key of ['fileName', 'sha256', 'signed', 'sizeBytes']) assert.equal(asset[key], winX64[key]);
+  const trustedAlias = url => url.replace('/nexora.ai/', '/nexora-downloads/');
+  assert.equal(asset.downloadUrl, trustedAlias(winX64.downloadUrl));
+  assert.equal(windows.checksumsUrl, trustedAlias(releases.checksumsUrl));
+  assert.equal(windows.releaseNotesUrl, trustedAlias(releases.releaseTagUrl));
+  assert.equal(community.latestVersion, releases.cli.version);
+  assert.equal(community.tag, 'v1.0.1-preview.9');
+  assert.equal(community.checksumsUrl, trustedAlias(releases.linuxCliChecksumsUrl));
   assert.equal(community.platforms['cli-windows-zip'].sha256, releases.cli.windowsZip.sha256);
   assert.equal(community.platforms['cli-unix-tarball'].sha256, releases.cli.unixTarball.sha256);
   if (releases.desktop.linux?.available) {
@@ -163,12 +177,12 @@ test('releases.json schema, checksums, and platform honesty rules pass', () => {
     );
   }
   assert.equal(releases.ffmpegNotice.sourceArchive, 'ffmpeg-source-electron-v45.8.2-chromium-9db86ce5.tar.gz');
-  assert.match(releases.ffmpegNotice.sourceArchiveUrl, /^https:\/\/github\.com\/tatheer583\/nexora\.ai\/releases\/download\/v1\.0\.1-preview\.9\//);
+  assert.equal(releases.ffmpegNotice.sourceArchiveUrl, releases.releasesUrl + '/download/' + releases.tag + '/' + releases.ffmpegNotice.sourceArchive);
   assert.doesNotMatch(JSON.stringify(releases), /win32-x64\.zip/i, 'Inventory-only Windows portable ZIP must not be published');
   assert.doesNotMatch(JSON.stringify(releases), /nexora-downloads/i, 'releases.json must use canonical nexora.ai URLs');
   assert.doesNotMatch(JSON.stringify(community), /win32-x64\.zip/i, 'Inventory-only Windows portable ZIP must not be in community manifest');
 
-  // Legacy auto-update feed must stay frozen on preview.8 so live automatic updates remain disabled for 1.0.1-preview.9
+  // Legacy auto-update feed must stay frozen on preview.8 so live automatic updates remain disabled across manual previews
   const legacyRaw = fs.readFileSync(path.join(DIST, 'update-manifest.json'));
   const legacySha = crypto.createHash('sha256').update(legacyRaw).digest('hex');
   assert.equal(legacySha, '21d263ee1c8cd5059c0bac112c2dc6dba02bed45c2e4edd4d414479b07767dbc');
@@ -197,7 +211,7 @@ test('install instructions point to the released filenames and a real manual man
   assert.ok(docs[0].includes(files[0].fileName) && docs[1].includes(files[0].fileName));
   for (const entry of files.slice(1, 3)) assert.ok(docs[0].includes(entry.fileName) && docs[2].includes(entry.fileName));
   for (const doc of [docs[0], docs[2], docs[4]]) assert.ok(doc.includes('--manifest ./public/community-manifest.json'));
-  for (const name of ['releases.json', 'community-manifest.json', 'update-manifest.json']) {
+  for (const name of ['releases.json', 'community-manifest.json', 'community-windows-manifest.json', 'update-manifest.json']) {
     assert.equal(read('public/' + name), read('dist/' + name));
   }
 });

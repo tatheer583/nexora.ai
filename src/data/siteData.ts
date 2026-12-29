@@ -31,6 +31,8 @@ export interface ReleasesManifest {
   releaseTagUrl: string;
   checksumsUrl: string;
   communityManifestUrl?: string;
+  windowsManifestUrl: string;
+  linuxCliChecksumsUrl: string;
   ffmpegNotice?: {
     text: string;
     sourceArchive: string;
@@ -118,8 +120,8 @@ export const PRODUCT_FEATURES: FeatureItem[] = [
   { title: 'AI employee studio', description: '13 templates plus custom roles with version rollback and mid-run revocation.', status: 'Implemented', category: 'Workforce' },
   { title: 'Local Ollama (loopback)', description: 'Optional 127.0.0.1 / localhost execution blocking :cloud tags. Set OLLAMA_NO_CLOUD=1.', status: 'Optional / User-Verified', category: 'Models' },
   { title: 'Colab JSON exchange', description: 'Allowlisted plain .json export/import with runtime minutes kept separate.', status: 'Implemented', category: 'Cloud Compute' },
-  { title: 'Hosted AI APIs', description: 'Gemini, OpenAI, Anthropic, and custom APIs stay fail-closed (HOLD) in Community Preview.', status: 'On HOLD (Community Source)', category: 'Models' },
-  { title: 'Subscription CLIs & MCP', description: 'Claude Code, Codex CLI, Antigravity, and T3 MCP stay fail-closed (HOLD).', status: 'On HOLD (Community Source)', category: 'Tools' },
+  { title: 'Hosted AI APIs', description: 'Windows Preview 10 supports opt-in API profiles and Codex. Provider charges may apply.', status: 'Optional / User-Verified', category: 'Models' },
+  { title: 'Other subscription tools', description: 'Claude Code subscription access, Antigravity and T3 MCP are unavailable.', status: 'On HOLD (Community Source)', category: 'Tools' },
   { title: 'Live Colab MCP', description: 'Spawning live googlecolab/colab-mcp subprocesses stays fail-closed (HOLD).', status: 'On HOLD (Community Source)', category: 'Cloud Compute' },
   { title: 'Local-first architecture', description: 'Crash-safe WAL SQLite, sandboxed Electron renderer, and strict CSP.', status: 'Implemented', category: 'Architecture' },
   { title: 'Manual workflow runs', description: 'Interactive DAG runner with pause, cancel, and resume on manual trigger.', status: 'Implemented', category: 'Workflows' },
@@ -227,9 +229,9 @@ export const DOC_ARTICLES: DocArticle[] = [
     id: 'connecting-ai-tools',
     title: 'Providers & Local Ollama',
     category: 'Connectors',
-    summary: 'External APIs stay on HOLD; optional Local Ollama is loopback-only.',
+    summary: 'Choose a model in Connections. Windows Preview 10 adds optional external providers.',
     body: [
-      'Hosted APIs (Gemini, OpenAI, Anthropic, custom endpoints), subscription CLIs, and T3 MCP are disabled fail-closed (HOLD) in Community Preview.',
+      'On Windows Preview 10, add your API key or connect a supported Codex CLI. Set a provider budget before allowing requests with unknown costs. Check the destination and context before confirming. Linux and CLI Preview 9 keep remote providers disabled.',
       'Optional Local Ollama accepts only 127.0.0.1 / localhost / [::1], checks /api/show metadata, and blocks :cloud tags. Set OLLAMA_NO_CLOUD=1 and verify egress on your machine.',
       'Secrets use Windows DPAPI or Linux Secret Service (refusing insecure basic_text disk storage).',
     ],
@@ -311,7 +313,7 @@ export const FAQ_ITEMS = [
   },
   {
     q: 'Which AI models work in Community Preview?',
-    a: 'Built-in offline templates work immediately, and optional loopback-only Local Ollama is supported (set OLLAMA_NO_CLOUD=1). External cloud APIs, subscription CLIs, and T3 MCP remain on HOLD.',
+    a: 'Built-in offline templates work immediately, and optional loopback-only Local Ollama is supported (set OLLAMA_NO_CLOUD=1). Windows Preview 10 also supports optional API profiles and Codex. Model access depends on your account.',
   },
   {
     q: 'How does Google Colab integration work?',
@@ -322,11 +324,11 @@ export const FAQ_ITEMS = [
     a: 'Preview builds are not yet Authenticode code-signed. Keep Windows security enabled and check the SHA-256 hash against SHA256SUMS.txt before running.',
   },
   {
-    q: 'What is included in v1.0.1-preview.9 vs earlier releases?',
-    a: 'v1.0.1-preview.9 is built from the Apache-2.0 community source tree with non-proprietary Chromium FFmpeg (LGPL-2.1 source linked), aligned Desktop/CLI versions, and disabled live auto-updates.',
+    q: 'What changed in Windows Preview 10?',
+    a: 'Use /model to switch models, /usage to check recorded tokens and /agent new to create an agent. Linux and CLI remain on Preview 9.',
   },
   {
     q: 'Does any workspace data leave my machine?',
-    a: 'In Offline Mode, no workspace data leaves your device. Optional Local Ollama sends prompts only to your configured loopback server (set OLLAMA_NO_CLOUD=1 to block upstream cloud routing), and Colab JSON job files only leave your machine if you upload them manually. Report security issues via GitHub Private Vulnerability Reporting.',
+    a: 'Offline templates run locally. If you enable and approve an external request on Windows Preview 10, your prompt and selected context can go to that provider and charges may apply. Optional Local Ollama sends prompts only to your configured loopback server (set OLLAMA_NO_CLOUD=1 to block upstream cloud routing), and Colab JSON job files only leave your machine if you upload them manually. Report security issues via GitHub Private Vulnerability Reporting.',
   },
 ];

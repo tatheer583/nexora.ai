@@ -27,7 +27,7 @@ const PREVIEW_TABS = [
   {
     id: 'models', label: 'Models', file: 'desktop-models-hub',
     alt: 'The older model profile screen, including providers now on hold',
-    caption: 'Optional local Ollama. Cloud APIs stay on HOLD.',
+    caption: 'Model setup has changed in Windows Preview 10.',
   },
   {
     id: 'colab', label: 'Colab', file: 'desktop-colab-mcp',
@@ -186,7 +186,7 @@ export const HeroSection: React.FC<{ manifest: ReleasesManifest }> = ({ manifest
       <div className="hero-content">
         <div className="release-kicker">
           <span className="release-dot" aria-hidden="true" />
-          <span>Preview</span>
+          <span>Windows</span>
           <a href={manifest.releaseTagUrl} target="_blank" rel="noopener noreferrer">
             v{manifest.latestVersion} <ArrowUpRight size={12} />
           </a>
@@ -241,7 +241,7 @@ export const DownloadsSection: React.FC<{ manifest: ReleasesManifest }> = ({ man
         <div>
           <h3 className="text-[16px] font-semibold tracking-[-0.015em] text-white">Windows Desktop</h3>
           <p className="text-[11.5px] text-zinc-400 mt-0.5 font-mono">
-            x64 .exe · {win.sizeLabel} · Unsigned
+            v{manifest.latestVersion} · x64 .exe · {win.sizeLabel} · Unsigned
           </p>
         </div>
         {detected === 'windows-x64' && (
@@ -305,7 +305,7 @@ export const DownloadsSection: React.FC<{ manifest: ReleasesManifest }> = ({ man
         <div>
           <h3 className="text-[16px] font-semibold tracking-[-0.015em] text-white">Linux Desktop</h3>
           <p className="text-[11.5px] text-zinc-400 mt-0.5 font-mono">
-            x64 .deb · {linux.sizeLabel} · Unsigned
+            v{manifest.cli.version} · x64 .deb · {linux.sizeLabel} · Unsigned
           </p>
         </div>
         {detected === 'linux' && (
@@ -531,7 +531,7 @@ export const DownloadsSection: React.FC<{ manifest: ReleasesManifest }> = ({ man
       <div className="max-w-6xl mx-auto px-4 sm:px-6">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-7">
           <div>
-            <p className="section-kicker">04 / Downloads · v{manifest.latestVersion}</p>
+            <p className="section-kicker">04 / Downloads · Manual installs</p>
             <h2 className="text-2xl sm:text-4xl font-semibold tracking-[-0.035em] mt-2 text-white">
               Install Nexora
             </h2>
@@ -545,7 +545,7 @@ export const DownloadsSection: React.FC<{ manifest: ReleasesManifest }> = ({ man
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg studio-surface text-zinc-200 hover:text-white hover:border-white/25 transition font-medium"
             >
               <ExternalLink className="w-3.5 h-3.5 text-zinc-400" />
-              {manifest.tag}
+              Windows {manifest.tag}
             </a>
             <a
               href={manifest.checksumsUrl}
@@ -553,7 +553,10 @@ export const DownloadsSection: React.FC<{ manifest: ReleasesManifest }> = ({ man
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg studio-surface text-zinc-200 hover:text-white hover:border-white/25 transition font-mono"
             >
-              SHA256SUMS.txt
+              Windows SHA-256
+            </a>
+            <a href={manifest.linuxCliChecksumsUrl} className="rounded-lg studio-surface px-3 py-1.5 font-mono text-zinc-200 hover:text-white">
+              Linux &amp; CLI SHA-256
             </a>
           </div>
         </div>
@@ -566,7 +569,7 @@ export const DownloadsSection: React.FC<{ manifest: ReleasesManifest }> = ({ man
         <div className="mt-4 rounded-xl studio-surface p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs text-zinc-400">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
             <a
-              href="https://github.com/tatheer583/nexora.ai/blob/v1.0.1-preview.9/COMMUNITY_LICENSE_SCOPE.md"
+              href="https://github.com/tatheer583/nexora.ai/blob/v1.0.2-preview.10/COMMUNITY_LICENSE_SCOPE.md"
               target="_blank"
               rel="noopener noreferrer"
               className="text-zinc-200 hover:text-white underline underline-offset-2"
@@ -574,7 +577,7 @@ export const DownloadsSection: React.FC<{ manifest: ReleasesManifest }> = ({ man
               Apache-2.0 source
             </a>
             <a
-              href={manifest.ffmpegNotice?.noticesUrl || 'https://github.com/tatheer583/nexora.ai/releases/download/v1.0.1-preview.9/THIRD_PARTY_NOTICES.md'}
+              href={manifest.ffmpegNotice?.noticesUrl || 'https://github.com/tatheer583/nexora.ai/releases/download/v1.0.2-preview.10/THIRD_PARTY_NOTICES.md'}
               target="_blank"
               rel="noopener noreferrer"
               className="hover:text-white"
@@ -593,7 +596,7 @@ export const DownloadsSection: React.FC<{ manifest: ReleasesManifest }> = ({ man
               Phone tasks (?mobile)
             </a>
           </div>
-          <span className="font-mono text-[11px] text-zinc-500">Manual updates · External APIs on HOLD</span>
+          <span className="font-mono text-[11px] text-zinc-500">Manual updates · Unsigned preview</span>
         </div>
 
         <details className="mt-3 rounded-xl studio-surface p-3.5 text-xs text-zinc-400 group">
@@ -605,8 +608,8 @@ export const DownloadsSection: React.FC<{ manifest: ReleasesManifest }> = ({ man
             <div>
               <div className="text-zinc-200 font-medium mb-1">Preview Scope</div>
               <p>
-                Manual updates only (<a href={`${import.meta.env.BASE_URL}community-manifest.json`} className="text-zinc-200 underline">community-manifest.json</a>).
-                External AI APIs, subscription CLIs, and live colab-mcp stay on HOLD. Local Ollama is optional; Colab is JSON-only.
+                Manual manifests for <a href={manifest.windowsManifestUrl} className="text-zinc-200 underline">Windows</a> and <a href={manifest.communityManifestUrl} className="text-zinc-200 underline">Linux &amp; CLI</a>.
+                {' '}Windows Preview 10 adds opt-in providers. Approved requests can share context and incur charges. Live access and Ollama are unverified. Colab is JSON-only.
               </p>
             </div>
             <div>

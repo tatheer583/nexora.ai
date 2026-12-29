@@ -1,23 +1,23 @@
 {
   "product": "Nexora AI",
   "company": "Nexora Digital Labs",
-  "latestVersion": "1.0.1-preview.9",
-  "tag": "v1.0.1-preview.9",
-  "releaseStatus": "Community Preview (Unsigned Build)",
-  "releaseDate": "2026-12-26",
+  "latestVersion": "1.0.2-preview.10",
+  "tag": "v1.0.2-preview.10",
+  "releaseStatus": "Windows x64 Community Preview (Unsigned Build)",
+  "releaseDate": "2026-12-29",
   "releasesUrl": "https://github.com/tatheer583/nexora.ai/releases",
-  "releaseTagUrl": "https://github.com/tatheer583/nexora.ai/releases/tag/v1.0.1-preview.9",
-  "checksumsUrl": "https://github.com/tatheer583/nexora.ai/releases/download/v1.0.1-preview.9/SHA256SUMS.txt",
+  "releaseTagUrl": "https://github.com/tatheer583/nexora.ai/releases/tag/v1.0.2-preview.10",
+  "checksumsUrl": "https://github.com/tatheer583/nexora.ai/releases/download/v1.0.2-preview.10/SHA256SUMS.txt",
   "communityManifestUrl": "https://tatheer583.github.io/nexora.ai/community-manifest.json",
   "ffmpegNotice": {
     "text": "Nexora AI Desktop dynamically links libraries from the FFmpeg project (official Electron v45.8.2 non-proprietary Chromium build) licensed under GNU LGPL v2.1 or later. You may replace these libraries with compatible modified versions. The standalone CLI does not bundle FFmpeg.",
     "sourceArchive": "ffmpeg-source-electron-v45.8.2-chromium-9db86ce5.tar.gz",
-    "sourceArchiveUrl": "https://github.com/tatheer583/nexora.ai/releases/download/v1.0.1-preview.9/ffmpeg-source-electron-v45.8.2-chromium-9db86ce5.tar.gz",
+    "sourceArchiveUrl": "https://github.com/tatheer583/nexora.ai/releases/download/v1.0.2-preview.10/ffmpeg-source-electron-v45.8.2-chromium-9db86ce5.tar.gz",
     "sourceArchiveBytes": 18708321,
     "sourceArchiveSizeLabel": "17.8 MB",
     "sourceArchiveSha256": "2CF85CBCB6AEBF3EF542CDE7549CA5C96686A9F1B12DDD933E67CA7A3237DBAD",
-    "lgplUrl": "https://github.com/tatheer583/nexora.ai/releases/download/v1.0.1-preview.9/LGPL-2.1.txt",
-    "noticesUrl": "https://github.com/tatheer583/nexora.ai/releases/download/v1.0.1-preview.9/THIRD_PARTY_NOTICES.md"
+    "lgplUrl": "https://github.com/tatheer583/nexora.ai/releases/download/v1.0.2-preview.10/LGPL-2.1.txt",
+    "noticesUrl": "https://github.com/tatheer583/nexora.ai/releases/download/v1.0.2-preview.10/THIRD_PARTY_NOTICES.md"
   },
   "desktop": {
     "windows-x64": {
@@ -25,14 +25,14 @@
       "available": true,
       "preview": true,
       "signed": false,
-      "fileName": "NexoraAIDesktop-Setup-1.0.1-preview.9-x64.exe",
-      "downloadUrl": "https://github.com/tatheer583/nexora.ai/releases/download/v1.0.1-preview.9/NexoraAIDesktop-Setup-1.0.1-preview.9-x64.exe",
-      "sizeBytes": 159948800,
-      "sizeLabel": "152.5 MB",
-      "sha256": "60822EDED48FC6A526039B2C2FF991E16B2159985196108A5F89C95EDABAB172",
+      "fileName": "NexoraAIDesktop-Setup-1.0.2-preview.10-x64.exe",
+      "downloadUrl": "https://github.com/tatheer583/nexora.ai/releases/download/v1.0.2-preview.10/NexoraAIDesktop-Setup-1.0.2-preview.10-x64.exe",
+      "sizeBytes": 155912704,
+      "sizeLabel": "148.7 MiB",
+      "sha256": "760C70074D0D2DDD6B8B918C7CD342F88586AE1D53BB8DA26A6D2835F22E8014",
       "requirements": "Windows 10 or Windows 11 (64-bit x64), 4 GB RAM, 450 MB disk space. No Node, Python, Git, or Docker needed. Windows portable ZIP is not published.",
       "installSteps": [
-        "Back up your closed local workspace before upgrading, download NexoraAIDesktop-Setup-1.0.1-preview.9-x64.exe, and verify SHA-256 against SHA256SUMS.txt (confirming file integrity only, not publisher identity).",
+        "Back up your closed local workspace before upgrading, download NexoraAIDesktop-Setup-1.0.2-preview.10-x64.exe, and verify SHA-256 against SHA256SUMS.txt (confirming file integrity only, not publisher identity).",
         "Unsigned preview: Windows SmartScreen may warn or block installation; physical interactive setup remains unverified. Keep Windows Defender and SmartScreen protections enabled.",
         "Manual installation only: live automatic updates remain disabled in Community Preview (the legacy preview.8 feed stays separate)."
       ]
@@ -118,6 +118,16 @@
   },
   "changelog": [
     {
+      "version": "1.0.2-preview.10",
+      "date": "2026-12-29",
+      "status": "Windows x64 Community Preview (Unsigned Build)",
+      "highlights": [
+        "Switch models with /model, check recorded usage with /usage and create an agent with /agent new.",
+        "Optional Codex and API profiles require confirmation. External requests may share context and incur provider charges.",
+        "Unsigned manual Windows installation. Live provider access and interactive installation are unverified. Linux and CLI remain on Preview.9."
+      ]
+    },
+    {
       "version": "1.0.1-preview.9",
       "date": "2026-12-26",
       "status": "Community Preview (Unsigned Build)",
@@ -192,5 +202,7 @@
         "Verified end-to-end commercial release from private TabX via restricted GitHub App."
       ]
     }
-  ]
+  ],
+  "windowsManifestUrl": "https://tatheer583.github.io/nexora.ai/community-windows-manifest.json",
+  "linuxCliChecksumsUrl": "https://github.com/tatheer583/nexora.ai/releases/download/v1.0.1-preview.9/SHA256SUMS.txt"
 }
