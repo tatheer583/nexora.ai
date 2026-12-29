@@ -1,4 +1,4 @@
-/** Community single-route policy. Only offline templates and explicit local Ollama are enabled. */
+import { supportsProvider } from '../../shared/communityStatus';
 import type {
   AdapterCapabilities,
   ConnectionChecks,
@@ -103,6 +103,7 @@ export function resolveSingleRoute(params: {
   requestedModel: string;
   connectionStatus: Partial<Record<ConnectorId, ConnectionChecks>>;
   allowFallbackToOffline?: boolean;
+  approvedProfile?: { connector: ConnectorId; modelId: string };
 }): RouteDecision {
   const { requestedConnector, requestedModel, connectionStatus } = params;
 
@@ -129,6 +130,11 @@ export function resolveSingleRoute(params: {
     };
   }
 
+  if (requestedConnector !== 'local_ollama' && supportsProvider(requestedConnector)
+    && params.approvedProfile?.connector === requestedConnector && params.approvedProfile.modelId === requestedModel) {
+    return { connector: requestedConnector, model: requestedModel, executionHost: requestedConnector,
+      blocked: false, reason: 'Owner confirmed this exact model. No fallback.' };
+  }
   if (requestedConnector !== 'local_ollama') {
     const reason = heldConnection(requestedConnector).detail;
     return {connector: requestedConnector, model: requestedModel, executionHost: 'Disabled',

@@ -689,7 +689,7 @@ test('Chat title, attachments, history and run details apply the same secret red
   assert.match(service.listMessages(ws.id,conv.id)[0].attachments[0].excerpt, /Synthetic text .*REDACTED/);
 });
 
-test('Offline chat guidance names Local Ollama only and never invites held cloud providers', async (t) => {
+test('Offline chat guidance distinguishes local generation from opt-in providers', async (t) => {
   const db = new DesktopDatabase(':memory:');
   t.after(() => db.close());
   const ws = db.ensureDefaultWorkspace();
@@ -704,7 +704,7 @@ test('Offline chat guidance names Local Ollama only and never invites held cloud
     });
     const text = res.assistantMessage.content;
     assert.match(text, /Local Ollama/i);
-    assert.match(text, /HOLD/);
+    assert.match(text, /configured provider|supported API profile/);
     assert.doesNotMatch(text, /add Gemini, OpenAI, Claude/i);
   }
 });

@@ -1,4 +1,4 @@
-/** Native account and custom remote routes are disabled. Only test doubles may supply transports. */
+/** CLI and HTTP transports must be explicitly supplied by the desktop host. */
 import { heldConnection, heldRun } from './base';
 import type { ChildProcess } from 'node:child_process';
 import type {
@@ -98,7 +98,7 @@ export class ClaudeCodeAdapter implements ExecutionAdapter {
       officialSetupUrl: 'https://docs.anthropic.com/en/docs/claude-code',
       lastCheckedAt: now,
       detail: signedIn
-        ? `Claude Code ${ver.stdout.split(/\r?\n/)[0]} signed in and ready.`
+        ? `Claude Code ${ver.stdout.split(/\r?\n/)[0]} signed in. Model access not yet tested.`
         : `Claude Code ${ver.stdout.split(/\r?\n/)[0]} installed — click Sign In to run \`claude auth login\`.`,
       models,
       capabilities: this.capabilities,
@@ -224,7 +224,7 @@ export class CodexCliAdapter implements ExecutionAdapter {
     supportsQuotaSnapshots: false,
     supportsRemoteHost: false,
     supportsNotebookExecution: false,
-    unsupportedNotes: ['Opt-in only — requires user installation and `codex login` (ChatGPT account or API key).'],
+    unsupportedNotes: ['Opt-in only. Requires an installed CLI and ChatGPT sign-in.'],
   };
 
   private readonly execFn: CliExecFn;
@@ -247,7 +247,7 @@ export class CodexCliAdapter implements ExecutionAdapter {
         status: 'missing',
         publisher: 'OpenAI Codex CLI',
         prerequisites: ['Install Codex CLI (`npm i -g @openai/codex`)', 'Sign in with `codex login`'],
-        installSummary: 'Runs official `codex exec --json` in read-only mode using your own ChatGPT or OpenAI sign-in.',
+        installSummary: 'Runs official `codex exec --json` in read-only mode using your ChatGPT sign-in.',
         permissionsSummary: 'Read-only sandbox by default (`codex exec`). Only runs when explicitly chosen by the user.',
         officialSetupUrl: 'https://github.com/openai/codex',
         lastCheckedAt: now,
@@ -277,7 +277,7 @@ export class CodexCliAdapter implements ExecutionAdapter {
       officialSetupUrl: 'https://github.com/openai/codex',
       lastCheckedAt: now,
       detail: signedIn
-        ? `Codex CLI ${ver.stdout.split(/\r?\n/)[0]} signed in and ready.`
+        ? `Codex CLI ${ver.stdout.split(/\r?\n/)[0]} signed in. Model access not yet tested.`
         : `Codex CLI ${ver.stdout.split(/\r?\n/)[0]} installed — click Sign In to run \`codex login\`.`,
       models,
       capabilities: this.capabilities,
@@ -309,6 +309,7 @@ export class CodexCliAdapter implements ExecutionAdapter {
     contextParts.push(req.prompt);
     const fullPrompt = contextParts.join('\n\n');
 
+    if (req.model && !/^[\w][\w.:/-]{0,199}$/.test(req.model)) return heldRun('Invalid Codex model ID');
     const args = ['exec', '--json', '--skip-git-repo-check', '--sandbox', 'read-only', '--ephemeral'];
     if (req.model && req.model !== 'default') {
       args.push('--model', req.model);
@@ -475,7 +476,7 @@ export class OpenAiCompatibleAdapter implements ExecutionAdapter {
       const headers: Record<string, string> = {};
       if (apiKey) headers.authorization = `Bearer ${apiKey}`;
 
-      const res = await this.fetchImpl(`${baseUrl}/models`, { headers, redirect: 'error' });
+      const res = await this.fetchImpl(`${baseUrl}/models`, { headers, redirect: 'error', signal: AbortSignal.timeout(15000) });
       if (res.status === 401 || res.status === 403) {
         return {
           installed: true,
@@ -500,7 +501,7 @@ export class OpenAiCompatibleAdapter implements ExecutionAdapter {
       const models: ModelDescriptor[] = (data.data ?? [])
         .map((m) => String(m.id || ''))
         .filter(Boolean)
-        .slice(0, 30)
+        .slice(0, 1000)
         .map((id) => ({
           id,
           label: id,
@@ -513,17 +514,17 @@ export class OpenAiCompatibleAdapter implements ExecutionAdapter {
       return {
         installed: true,
         signedIn: 'yes',
-        modelSelectable: 'yes',
+        modelSelectable: models.some(m => !config.selectedModel || m.id === config.selectedModel) ? 'yes' : 'unknown',
         tested: true,
-        ready: true,
-        status: 'ready',
+        ready: !config.selectedModel || models.some(m => m.id === config.selectedModel),
+        status: config.selectedModel && !models.some(m => m.id === config.selectedModel) ? 'installed' : 'ready',
         publisher: baseUrl,
         prerequisites: ['Verified custom endpoint'],
         installSummary: 'Connected to custom OpenAI-compatible API.',
         permissionsSummary: 'Sends prompts, system context and up to twelve recent messages to this endpoint.',
         officialSetupUrl: baseUrl,
         lastCheckedAt: now,
-        detail: `Connected to ${baseUrl} (${models.length} model(s) listed).`,
+        detail: models.some(m => m.id === config.selectedModel) ? 'Model listed. Inference has not been tested.' : 'Connected. Selected model has not been confirmed.',
         models,
         capabilities: this.capabilities,
       };
@@ -585,7 +586,7 @@ export class OpenAiCompatibleAdapter implements ExecutionAdapter {
         headers,
         redirect: 'error',
         body: JSON.stringify({ model: req.model, messages }),
-        signal: ac.signal,
+        signal: AbortSignal.any([ac.signal, AbortSignal.timeout(90000)]),
       });
       if (res.status === 429) {
         return { remoteId: null, executionHost: baseUrl, status: 'quota_exhausted', error: `Rate limit / quota reached on ${baseUrl} (HTTP 429).` };
@@ -597,6 +598,7 @@ export class OpenAiCompatibleAdapter implements ExecutionAdapter {
         choices?: Array<{ message?: { content?: string } }>;
         usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
       };
+      if (!data.choices?.[0]?.message?.content?.trim()) throw new Error('Empty provider response.');
       const inp = typeof data.usage?.prompt_tokens === 'number' ? data.usage.prompt_tokens : null;
       const out = typeof data.usage?.completion_tokens === 'number' ? data.usage.completion_tokens : null;
       const total = typeof data.usage?.total_tokens === 'number' ? data.usage.total_tokens : inp !== null && out !== null ? inp + out : null;

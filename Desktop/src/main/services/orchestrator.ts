@@ -6,6 +6,8 @@
  * - Controlled offline Dubai Restaurant Owner Demo (1 eligible posted project, 1 repeat deduped, 1 closed rejected, 1 speculative prospect -> 1 project, 1 prospect, 1 pending draft, 0 external messages)
  * - Durable run_events timeline, persistent + temporary conversations, @employee routing, emergency pause & cancel
  */
+import { supportsProvider, needsProviderKey } from '../../shared/communityStatus';
+import type { UserModelProfile } from '../../shared/types';
 import { randomUUID } from 'node:crypto';
 import { DUBAI_RESTAURANT_FIXTURES, OWNER_DEMO_INSTRUCTION } from '../../shared/fixtures';
 import type {
@@ -46,11 +48,26 @@ export class OrchestratorService {
     business: BusinessService,
     usage: UsageService,
     secrets: SecretStore,
+    private readonly confirmProvider?: (profile: UserModelProfile, action: string) => boolean,
   ) {
     this.db = db;
     this.business = business;
     this.usage = usage;
     this.secrets = secrets;
+  }
+
+  private approveProfile(profile: UserModelProfile | null | undefined, action: string) {
+    if (!profile || !this.confirmProvider || !supportsProvider(profile.connector)
+      || profile.connector === 'local_ollama' || !this.adapters.has(profile.connector)) return;
+    const ws = this.db.getWorkspace(profile.workspaceId);
+    if (!ws || ws.role !== 'owner' || ws.globalPaused || !profile.enabled) throw new Error('Owner approval required.');
+    if (ws.strictCostMode) throw new Error('External requests are off. Review costs and enable them in Connections.');
+    if (needsProviderKey(profile.connector, profile.baseUrl) &&
+        (profile.secretKeyName !== 'um_key_' + profile.id || !this.secrets.hasSecret(ws.id, profile.secretKeyName))) {
+      throw new Error('Add the API key for this profile in Connections.');
+    }
+    if (!this.confirmProvider(profile, action)) throw new Error('Request cancelled. Nothing was sent.');
+    return profile;
   }
 
   public registerAdapter(adapter: ExecutionAdapter): void {
@@ -979,6 +996,7 @@ export class OrchestratorService {
       checks.local_ollama = { ...checks.local_ollama, ready: true, status: 'ready' };
     }
     const route = resolveSingleRoute({
+      approvedProfile: this.approveProfile(userProfile, 'Send this chat message'),
       requestedConnector,
       requestedModel,
       connectionStatus: checks,
@@ -1081,7 +1099,7 @@ export class OrchestratorService {
     let permissionRequest: string | null = null;
     let knownTokens: number | null = null;
 
-    const meteredConnectors = new Set<ConnectorId>(['local_ollama', 'gemini_api', 'openai_api', 'anthropic_api', 'openai_compatible']);
+    const meteredConnectors = new Set<ConnectorId>(['local_ollama', 'gemini_api', 'openai_api', 'anthropic_api', 'openai_compatible', 'codex_cli']);
     const adapter = this.adapters.get(route.connector);
     if (adapter && route.connector !== 'offline_fixture') {
       // Enforce transactional budget reservations & employee limits BEFORE live dispatch (H7).
@@ -1090,7 +1108,7 @@ export class OrchestratorService {
         stepStatus = 'waiting_for_owner';
         permissionRequest = `Prompt exceeds "${mentionedEmp.name}" per-run token cap (${mentionedEmp.maxTokensPerRun.toLocaleString('en-US')} tokens).`;
         responseText = `**Paused — Employee Token Limit**\n\n${permissionRequest}`;
-      } else if (ws.strictCostMode && meteredConnectors.has(route.connector) && ws.dailyTokenBudget > 0) {
+      } else if (meteredConnectors.has(route.connector) && ws.dailyTokenBudget > 0) {
         const todayUsage = this.usage.getSummary({ workspaceId: input.workspaceId, range: 'today', timezone: ws.timezone });
         if (todayUsage.nexoraRuns.knownTokens >= ws.dailyTokenBudget) {
           stepStatus = 'waiting_for_owner';
@@ -1243,13 +1261,13 @@ export class OrchestratorService {
         responseText = [
           `Hi! Nexora AI is running in **Offline Mode** for **${company}**.`,
           '',
-          `Connect **Local Ollama** in **Connections** for local live chat (external cloud providers remain on HOLD in Community Preview), or open **Workflows** to run a guided step-by-step plan.`,
+          `Connect **Local Ollama** in **Connections** for local live chat or choose a configured provider, or open **Workflows** to run a guided step-by-step plan.`,
         ].join('\n');
       } else if (isSetupOrHelp) {
         responseText = [
           `Quick setup for **${company}**:`,
           '',
-          `1. **Connect Local Ollama** — Open **Connections** and add a local loopback Ollama profile (external cloud APIs and CLI bridges remain on HOLD in Community Preview).`,
+          `1. **Connect Local Ollama** — Open **Connections** and add a local loopback Ollama profile or choose a supported API profile.`,
           `2. **Pick a workflow** — Open **Workflows** to launch a ready-made template or add your own steps.`,
           `3. **Review before sending** — Every draft pauses in **Approvals** until you approve it.`,
         ].join('\n');
@@ -1266,7 +1284,7 @@ export class OrchestratorService {
         if (memDocs.length > 0) {
           lines.push('', `Matched company memory: ${memDocs.slice(0, 3).map((d) => d.title).join(', ')}`);
         }
-        lines.push('', `Open **Connections** to add a **Local Ollama** model (external cloud providers remain on HOLD in Community Preview).`);
+        lines.push('', `Open **Connections** to add a **Local Ollama** model or choose a configured provider.`);
         responseText = lines.join('\n');
       }
     }
@@ -1429,7 +1447,8 @@ export class OrchestratorService {
     if (requestedConnector === 'local_ollama' && this.adapters.has(requestedConnector)) {
       checks.local_ollama = { ...checks.local_ollama, ready: true, status: 'ready' };
     }
-    const route = resolveSingleRoute({ requestedConnector, requestedModel, connectionStatus: checks });
+    const route = resolveSingleRoute({ requestedConnector, requestedModel, connectionStatus: checks,
+      approvedProfile: this.approveProfile(userProfile, 'Run workflow steps until the next approval or completion') });
     if (route.connector !== 'offline_fixture' && !this.adapters.has(route.connector)) {
       throw new Error('No adapter for this model. Select an enabled local model.');
     }
@@ -1506,6 +1525,7 @@ export class OrchestratorService {
         checks.local_ollama = { ...checks.local_ollama, ready: true, status: 'ready' };
       }
       const next = resolveSingleRoute({
+        approvedProfile: this.approveProfile(userProfile, 'Resume workflow steps until the next approval or completion'),
         requestedConnector: userProfile.connector,
         requestedModel: userProfile.modelId,
         connectionStatus: checks,
@@ -1560,8 +1580,8 @@ export class OrchestratorService {
         }
       }
 
-      if (run.route !== 'offline_fixture' && (run.route !== 'local_ollama' || !userProfile || !this.adapters.has(run.route))) {
-        throw new Error('Select a local model again before resuming.');
+      if (run.route !== 'offline_fixture' && (!supportsProvider(run.route) || userProfile?.connector !== run.route || !this.adapters.has(run.route))) {
+        throw new Error('Select an available model again before resuming.');
       }
 
       const gate = run.steps[gateIdx];
@@ -1728,7 +1748,16 @@ export class OrchestratorService {
           break;
         }
         let reservationId: string | undefined;
-        if (liveWs.strictCostMode && liveWs.dailyTokenBudget > 0) {
+        const currentProfile = userProfile && this.db.getUserModel(ws.id, userProfile.id);
+        if (run.route !== 'local_ollama' && (!currentProfile?.enabled || currentProfile.connector !== run.route ||
+          currentProfile.modelId !== run.requestedModel || currentProfile.baseUrl !== userProfile?.baseUrl ||
+          currentProfile.secretKeyName !== userProfile?.secretKeyName || liveWs.strictCostMode || liveWs.role !== 'owner')) {
+          st.status = finalStatus = 'failed';
+          st.error = runError = 'Profile or authorization changed. Review Connections before sending more data.';
+          st.finishedAt = new Date().toISOString();
+          break;
+        }
+        if (liveWs.dailyTokenBudget > 0) {
           if (this.usage.getSummary({ workspaceId: ws.id, range: 'today', timezone: liveWs.timezone }).nexoraRuns.knownTokens >= liveWs.dailyTokenBudget) {
             st.status = finalStatus = 'failed';
             st.error = runError = 'Daily token budget reached. No additional work dispatched.';
@@ -1886,7 +1915,7 @@ export class OrchestratorService {
           `Owner / Role: ${emp?.name || st.employeeName || 'Workspace Owner'} · Company: ${ws.companyName}`,
           `Objective: ${run.instruction}`,
           upstreamText ? `Chained from ${st.dependsOn.length} upstream step(s).` : 'Initial workflow stage.',
-          'Note: Select a configured Local Ollama profile in Connections for local live execution (external cloud providers remain on HOLD).',
+          'Note: Select a configured Local Ollama profile in Connections for local live execution.',
         ].join('\n');
       }
 

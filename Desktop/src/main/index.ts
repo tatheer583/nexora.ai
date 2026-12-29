@@ -8,7 +8,8 @@
  * - Local SQLite stored strictly in OS app-data (`app.getPath('userData')`), outside install dir
  */
 import path from 'node:path';
-import { app, BrowserWindow, Menu, nativeImage, powerMonitor, safeStorage, screen, session, shell, Tray } from 'electron';
+import { runCodex } from './adapters/codex-exec';
+import { app, dialog, BrowserWindow, Menu, nativeImage, powerMonitor, safeStorage, screen, session, shell, Tray } from 'electron';
 import { AntigravityAcpAdapter } from './adapters/antigravity';
 import { ClaudeCodeAdapter, CodexCliAdapter, OpenAiCompatibleAdapter } from './adapters/cli-agents';
 import { ColabIntegrationService } from './adapters/colab';
@@ -200,18 +201,28 @@ app.whenReady().then(() => {
   const secrets = new SecretStore(db, safeStorage);
   const usage = new UsageService(db);
   const business = new BusinessService(db);
-  const orchestrator = new OrchestratorService(db, business, usage, secrets);
+  const orchestrator = new OrchestratorService(db, business, usage, secrets, (profile, action) => {
+    if (!mainWindow || mainWindow.isDestroyed()) return false;
+    const target = profile.connector === 'openai_compatible' ? new URL(profile.baseUrl).href : profile.connector;
+    return dialog.showMessageBoxSync(mainWindow, {
+      type: 'warning', title: 'Confirm model request', message: action + '?',
+      detail: [target, 'Model: ' + profile.modelId,
+        'This may send your instructions, agent and workspace context, recent messages, attachment excerpts or workflow outputs to this provider.',
+        'Usage may be billed. Nexora cannot guarantee a spending cap. Workflows may make multiple requests.'].join('\n\n'),
+      buttons: ['Cancel', 'Continue once'], defaultId: 0, cancelId: 0, noLink: true,
+    }) === 1;
+  });
   const colab = new ColabIntegrationService(db, usage);
   colabSvc = colab;
   const t3 = new T3Adapter(db, secrets);
   const antigravity = new AntigravityAcpAdapter();
   const claudeCode = new ClaudeCodeAdapter();
-  const codexCli = new CodexCliAdapter();
-  const openaiCompatible = new OpenAiCompatibleAdapter(secrets);
+  const codexCli = new CodexCliAdapter(runCodex);
+  const openaiCompatible = new OpenAiCompatibleAdapter(secrets, fetch);
   const providers = {
-    gemini_api: new DirectProviderAdapter('gemini_api', secrets),
-    openai_api: new DirectProviderAdapter('openai_api', secrets),
-    anthropic_api: new DirectProviderAdapter('anthropic_api', secrets),
+    gemini_api: new DirectProviderAdapter('gemini_api', secrets, fetch),
+    openai_api: new DirectProviderAdapter('openai_api', secrets, fetch),
+    anthropic_api: new DirectProviderAdapter('anthropic_api', secrets, fetch),
     local_ollama: new DirectProviderAdapter('local_ollama', secrets),
   };
 

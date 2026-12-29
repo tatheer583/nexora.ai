@@ -63,17 +63,22 @@ export async function detectAllConnectors(
   };
 
 
+  const manual = (label: string): ConnectionChecks => {
+    const status = heldConnection(label);
+    const detail = 'Choose a saved profile in Desktop Connections and click Test. No automatic check.';
+    return { ...status, detail, capabilities: { ...status.capabilities, unsupportedNotes: [detail] } };
+  };
   return {
     offline_fixture, local_ollama,
     colab: {...heldConnection('Colab MCP'), detail: 'Live Colab MCP is on HOLD. Local job JSON exchange is available.'},
     t3: heldConnection('T3 MCP'),
     antigravity: heldConnection('Antigravity'),
     codex_probe: heldConnection('Codex App Server'),
-    codex_cli: heldConnection('Codex CLI'),
+    codex_cli: manual('Codex CLI'),
     claude_code: heldConnection('Claude Code'),
-    gemini_api: heldConnection('Gemini API'),
-    openai_api: heldConnection('OpenAI API'),
-    anthropic_api: heldConnection('Anthropic API'),
-    openai_compatible: heldConnection('Custom API'),
+    gemini_api: manual('Gemini API'),
+    openai_api: manual('OpenAI API'),
+    anthropic_api: manual('Anthropic API'),
+    openai_compatible: manual('Custom API'),
   };
 }

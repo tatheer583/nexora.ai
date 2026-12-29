@@ -122,7 +122,7 @@ test('Renderer UI discloses HOLD posture, offers Local Ollama in onboarding, and
   const biz = fs.readFileSync(path.join(compDir, 'BusinessViews.tsx'), 'utf8');
 
   // F-UI-01: Held profiles are unselectable in both chat and workflows.
-  assert.equal(primary.match(/disabled=\{m\.connector !== 'local_ollama'\}/g)?.length, 2);
+  assert.equal(primary.match(/disabled=\{!selectableProfile\(m\)\}/g)?.length, 2);
   assert.match(primary, /resolveChatChoice\(modelOptions, selectedChoice\)/);
   assert.match(primary, /defaultLocalProfile\(userModels\)/);
   // F-UI-02: WorkflowView checks activeRun.workflowId and catches resume errors
@@ -130,10 +130,10 @@ test('Renderer UI discloses HOLD posture, offers Local Ollama in onboarding, and
   assert.match(primary, /await onResumeRun\(activeRun\.id[\s\S]*?catch\s*\(/);
   // Onboarding offers Local Ollama and explicitly marks external routes HOLD
   assert.match(onboarding, /local_ollama/);
-  assert.match(onboarding, /On HOLD in Community Preview/);
+  assert.match(onboarding, /Add API models or sign in to Codex later/);
   // ConnectionsView defaults to local_ollama and badges held providers
   assert.match(ops, /useState<string>\('local_ollama'\)/);
-  assert.match(ops, /t\.connector !== 'local_ollama' \? ' \(HOLD\)' : ''/);
+  assert.match(ops, /!supportsProvider\(t.connector\) \? ' \(HOLD\)' : ''/);
   // BusinessViews labels scheduling manual-only and updater offline/HOLD
   assert.match(biz, /Scheduling Preferences \(Manual Execution Only\)/);
   assert.match(biz, /Offline Mode \(Live Updates on HOLD\)/);

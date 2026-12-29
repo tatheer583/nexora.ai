@@ -17,7 +17,7 @@ import {
   type WorkspaceRecord,
 } from '../../shared/types';
 import { chatAction } from '../../shared/chatCommands';
-import { defaultLocalProfile, resolveChatChoice } from '../../shared/communityStatus';
+import { defaultLocalProfile, resolveChatChoice, selectableProfile, supportsProvider } from '../../shared/communityStatus';
 
 export function statusPillClass(status: StepStatus | string): string {
   if (status === 'completed' || status === 'ready' || status === 'approved_manual_only' || status === 'ok') return 'pill-ok';
@@ -365,8 +365,8 @@ export const ChatView: React.FC<{
               <h2 className="empty-chat-title">{temporaryMode ? 'Start a temporary chat' : 'What would you like to work on?'}</h2>
               <p className="chat-intro">
                 {temporaryMode ? 'Messages here stay out of your saved chat history.'
-                  : selectedModel ? 'Local model selected. Check its availability in Connections before relying on it.'
-                  : 'Use offline templates for drafts, or choose a local model for generated replies.'}
+                  : selectedModel ? 'Model selected. Check access in Connections.'
+                  : 'Use offline templates for drafts, or choose a connected model for generated replies.'}
               </p>
               {!temporaryMode && (pendingProposals > 0 || waitingRun) && (
                 <div className="review-queue" aria-label="Waiting for your review" role="group">
@@ -489,9 +489,9 @@ export const ChatView: React.FC<{
               {panel === 'models' && <>
                 <button type="button" onClick={() => choose({ choice: '' })}>Follow workspace default</button>
                 <button type="button" onClick={() => choose({ choice: 'offline_fixture' })}>Offline Mode · templates</button>
-                {modelOptions.filter(m => m.connector === 'local_ollama').map(m => (
+                {modelOptions.filter(selectableProfile).map(m => (
                   <button type="button" key={m.id} aria-pressed={selectedModel?.id === m.id}
-                    onClick={() => choose({ choice: 'um:' + m.id })}>{m.label} · {m.modelId} · {m.baseUrl}</button>
+                    onClick={() => choose({ choice: 'um:' + m.id })}>{m.label} · {m.modelId} · {m.baseUrl || m.connector}</button>
                 ))}
                 <button type="button" onClick={() => { setPanel(null); onNavigate('connections'); }}>+ Add or manage models</button>
               </>}
@@ -530,7 +530,7 @@ export const ChatView: React.FC<{
               ref={composerRef}
               className="composer-textarea"
               aria-label="Message Nexora"
-              placeholder={selectedModel ? "Message your local model…" : "Describe what you need to draft…"}
+              placeholder={selectedModel ? "Message your model…" : "Describe what you need to draft…"}
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => {
@@ -564,8 +564,8 @@ export const ChatView: React.FC<{
                   {choiceUnavailable && <option disabled value="__unavailable__">Choose a model…</option>}
                   <option value="offline_fixture">Offline Mode</option>
                   {modelOptions.map(m => (
-                    <option key={m.id} value={'um:' + m.id} disabled={m.connector !== 'local_ollama'}>
-                      {m.label} · {m.modelId}{m.connector !== 'local_ollama' ? ' (HOLD)' : ''}
+                    <option key={m.id} value={'um:' + m.id} disabled={!selectableProfile(m)}>
+                      {m.label} · {m.modelId}{!supportsProvider(m.connector) ? ' (HOLD)' : !selectableProfile(m) ? ' (key needed)' : ''}
                     </option>
                   ))}
                   <option value="__manage__">+ Add or Remove Models...</option>
@@ -868,8 +868,8 @@ export const WorkflowView: React.FC<{
             >
               <option value="">Offline Structured Mode</option>
               {userModels.filter((m) => m.enabled).map((m) => (
-                <option key={m.id} value={m.id} disabled={m.connector !== 'local_ollama'}>
-                  {m.label} · {m.modelId}{m.connector !== 'local_ollama' ? ' (HOLD)' : ''}
+                <option key={m.id} value={m.id} disabled={!selectableProfile(m)}>
+                  {m.label} · {m.modelId}{!supportsProvider(m.connector) ? ' (HOLD)' : !selectableProfile(m) ? ' (key needed)' : ''}
                 </option>
               ))}
             </select>

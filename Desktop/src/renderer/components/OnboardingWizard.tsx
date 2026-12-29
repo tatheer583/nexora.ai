@@ -300,7 +300,7 @@ export const OnboardingWizard: React.FC<Props> = ({ workspace, userModels, onSav
                   <button type="button" className="setup-link" onClick={() => onOpenExternal('https://colab.research.google.com/')}>Open Colab in browser ↗</button>
                 </div>
               </details>
-              <p className="setup-note">External AI providers · On HOLD in Community Preview</p>
+              <p className="setup-note">Add API models or sign in to Codex later in Connections.</p>
             </>
           )}
           {saveError && <div ref={alert} role="alert" tabIndex={-1} className="setup-error">{saveError}</div>}

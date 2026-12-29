@@ -1,3 +1,4 @@
+import { supportsProvider, needsProviderKey, selectableProfile } from '../../shared/communityStatus';
 import React, { useEffect, useState } from 'react';
 import { formatUsdExact, isValidTimeZone, type UsageSummaryReport } from '../../shared/accounting';
 import {
@@ -615,8 +616,8 @@ const PROVIDER_TEMPLATES: ProviderTemplate[] = [
     connector: 'anthropic_api',
     authMode: 'api_key',
     defaultLabel: 'Claude API',
-    defaultModel: 'claude-3-5-haiku-latest',
-    suggestedModels: ['claude-3-5-haiku-latest', 'claude-sonnet-4-5'],
+    defaultModel: '',
+    suggestedModels: [],
     defaultBaseUrl: '',
     needsBaseUrl: false,
     docsUrl: 'https://console.anthropic.com/',
@@ -721,6 +722,7 @@ export const ConnectionsView: React.FC<{
     connector: ConnectorId;
     modelId: string;
     baseUrl?: string;
+    apiKey?: string;
     authMode?: UserModelAuthMode;
     enabled?: boolean;
     isDefault?: boolean;
@@ -753,10 +755,12 @@ export const ConnectionsView: React.FC<{
   onOpenExternal,
 }) => {
   const [activeTab, setActiveTab] = useState<'models' | 'colab'>(initialTab);
-  const [editing, setEditing] = useState<{id:string; value:string} | null>(null);
+  const [editing, setEditing] = useState<{id:string; value:string; key?:string} | null>(null);
   const [selectedTplId, setSelectedTplId] = useState<string>('local_ollama');
   const tpl = PROVIDER_TEMPLATES.find((t) => t.id === selectedTplId) || PROVIDER_TEMPLATES[0];
-  const isSelectedHeld = tpl.connector !== 'local_ollama';
+  const isSelectedHeld = !supportsProvider(tpl.connector);
+  const local = tpl.connector === 'local_ollama';
+  const [apiKey, setApiKey] = useState('');
 
   const [label, setLabel] = useState(tpl.defaultLabel);
   const [modelId, setModelId] = useState('');
@@ -801,6 +805,8 @@ export const ConnectionsView: React.FC<{
   }, [initialTab]);
 
   const pickTemplate = (next: ProviderTemplate) => {
+    setApiKey('');
+    setAccountStatus('');
     setSelectedTplId(next.id);
     setLabel(next.defaultLabel);
     setModelId(next.connector === 'local_ollama' ? '' : next.defaultModel);
@@ -819,12 +825,14 @@ export const ConnectionsView: React.FC<{
         baseUrl: tpl.needsBaseUrl ? baseUrl.trim() : '',
         authMode: tpl.authMode,
         enabled: true,
-        isDefault: makeDefault && !isSelectedHeld,
+        apiKey: tpl.authMode === 'api_key' ? apiKey.trim() || undefined : undefined,
+        isDefault: makeDefault && local,
       });
-      if (!isSelectedHeld) setMakeDefault(false);
-      setFeedback(isSelectedHeld
-        ? 'Saved a profile for reference. Hosted execution remains on HOLD.'
-        : 'Saved the local profile. Use Test to check your loopback server.');
+      setApiKey('');
+      if (local) setMakeDefault(false);
+      setFeedback(isSelectedHeld ? 'Saved a reference profile only.'
+        : local ? 'Saved the local profile. Use Test to check your loopback server.'
+        : 'Profile saved. Check access with Test, then choose it using /model in Chat.');
     } catch (err) {
       setFeedback(`Could not save model: ${String((err as Error).message || err)}`);
     } finally {
@@ -861,6 +869,21 @@ export const ConnectionsView: React.FC<{
         </div>
       </div>
 
+      {activeTab === 'models' && (!local || userModels.some(m => supportsProvider(m.connector) && m.connector !== 'local_ollama')) && (
+        <div className="card" style={{ marginBottom: 12 }}>
+          <label>
+            <input type="checkbox" checked={!workspace.strictCostMode} disabled={busy || workspace.role !== 'owner'}
+              onChange={async event => {
+                const strictCostMode = !event.target.checked;
+                setBusy(true);
+                try { await onUpdateWorkspace({ strictCostMode }); }
+                catch { setFeedback('Could not update provider permissions.'); }
+                finally { setBusy(false); }
+              }} /> Allow requests with unknown costs
+          </label>
+          <p className="muted">Off by default. Enabling this disables strict cost mode. Provider charges may exceed budgets. You must confirm each send or workflow run.</p>
+        </div>
+      )}
       {feedback && <div className="banner" role="status"><span>{feedback}</span><button className="btn btn-sm" onClick={() => setFeedback('')}>Dismiss</button></div>}
 
       {activeTab === 'models' && (
@@ -868,9 +891,10 @@ export const ConnectionsView: React.FC<{
           <div className="card">
             <div className="card-header">
               <div>
-                <h3 className="card-title">{isSelectedHeld ? 'Save profile details' : 'Add a local model'}</h3>
+                <h3 className="card-title">{isSelectedHeld ? 'Save profile details' : local ? 'Add a local model' : 'Connect a model'}</h3>
                 <p className="muted" style={{ margin: '4px 0 0' }}>
                   {isSelectedHeld ? 'Save a name and model ID for reference. No API key is needed.'
+                    : !local ? 'Enter the model ID from your provider. Suggestions depend on account access.'
                     : 'Enter an installed Ollama model, then use Test. A saved profile does not prove the model is running.'}
                 </p>
               </div>
@@ -890,13 +914,13 @@ export const ConnectionsView: React.FC<{
                   }
                 }}>
                 {PROVIDER_TEMPLATES.map(t => (
-                  <option key={t.id} value={t.id}>{t.title}{t.connector !== 'local_ollama' ? ' (HOLD)' : ''}</option>
+                  <option key={t.id} value={t.id}>{t.title}{!supportsProvider(t.connector) ? ' (HOLD)' : ''}</option>
                 ))}
               </select>
             </div>
             {tpl.connector === 'codex_cli' ? (
               <div>
-                <div className="banner banner-warn">Codex account only · Chat and workflows remain on HOLD.</div>
+                <div className="banner banner-warn">Codex · Uses your ChatGPT account and its usage limits.</div>
                 <p className="muted">Uses the installed Codex CLI and your browser. Codex manages the account on this device.</p>
                 {signingIn ? (
                   <button type="button" className="btn" onClick={() => void window.nexora.models.cancelSignIn().catch(() => setAccountStatus('Could not cancel. Sign-in will time out.'))}>Cancel sign-in</button>
@@ -907,7 +931,15 @@ export const ConnectionsView: React.FC<{
               </div>
             ) : isSelectedHeld ? (
               <div className="banner banner-warn">
-                <span><strong>On HOLD in Community Preview.</strong> {tpl.title} cannot sign in or run here. Choose Local Ollama or work offline.</span>
+                <span><strong>On HOLD in Community Preview.</strong> {tpl.title} cannot run here.</span>
+                {tpl.connector === 'claude_code' && <button type="button" className="btn" onClick={() => pickTemplate(PROVIDER_TEMPLATES.find(t => t.connector === 'anthropic_api')!)}>Use Claude with an Anthropic API key</button>}
+              </div>
+            ) : !local ? (
+              <div className="field">
+                <label htmlFor="provider-key">API key {needsProviderKey(tpl.connector, baseUrl) ? '(required)' : '(optional for loopback)'}</label>
+                <input type="password" id="provider-key" className="input" value={apiKey} autoComplete="off"
+                  spellCheck={false} onChange={event => setApiKey(event.target.value)} />
+                <small className="muted">Test sends the key to the selected provider to check available models. No inference during Test.</small>
               </div>
             ) : (
               <div className="banner">
@@ -944,19 +976,20 @@ export const ConnectionsView: React.FC<{
 
             {tpl.needsBaseUrl && (
               <div className="field">
-                <label htmlFor="profile-server">{isSelectedHeld ? 'Base URL (no credentials)' : 'Local server address'}</label>
+                <label htmlFor="profile-server">{!local ? 'Base URL (no credentials)' : 'Local server address'}</label>
                 <div style={{ display: 'flex', gap: 8 }}>
                   <input
                     id="profile-server"
                     className="input mono"
                     value={baseUrl}
                     onChange={(e) => {
+                      setApiKey('');
                       setBaseUrl(e.target.value);
                       setDiscoveredOllama([]);
                     }}
                     placeholder={tpl.defaultBaseUrl}
                   />
-                  {!isSelectedHeld && onDiscoverOllama && (
+                  {local && onDiscoverOllama && (
                     <button
                       type="button"
                       className="btn btn-sm"
@@ -985,7 +1018,7 @@ export const ConnectionsView: React.FC<{
                     </button>
                   )}
                 </div>
-                {!isSelectedHeld && discoveredOllama.length > 0 && (
+                {local && discoveredOllama.length > 0 && (
                   <div className="tag-strip" style={{ marginTop: 8 }}>
                     {discoveredOllama.map((m) => (
                       <button
@@ -1004,11 +1037,11 @@ export const ConnectionsView: React.FC<{
             )}
 
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: 13 }}>
+              {local && <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: 13 }}>
                 <input type="checkbox" disabled={isSelectedHeld} checked={!isSelectedHeld && makeDefault} onChange={(e) => setMakeDefault(e.target.checked)} />
                 <span>Set as default model in Chat</span>
-              </label>
-              <button className="btn btn-primary" disabled={busy || !modelId.trim()} onClick={() => void handleAddModel()}>
+              </label>}
+              <button className="btn btn-primary" disabled={busy || signingIn || !modelId.trim() || (needsProviderKey(tpl.connector, baseUrl) && !apiKey.trim())} onClick={() => void handleAddModel()}>
                 {isSelectedHeld ? 'Save profile only' : 'Add model'}
               </button>
             </div>
@@ -1039,29 +1072,32 @@ export const ConnectionsView: React.FC<{
                             if (!editing.value.trim() || busy) return;
                             setBusy(true);
                             try {
-                              await onSaveModel({...m, modelId:editing.value.trim()});
+                              await onSaveModel({...m, modelId:editing.value.trim(), apiKey:editing.key?.trim() || undefined});
                               setEditing(null);
                               setFeedback('Saved model for '+m.label);
                             } catch (error) { setFeedback(String(error)); }
                             finally { setBusy(false); }
                           }}>
-                            <input aria-label="Model ID" className="input mono" value={editing.value} onChange={e=>setEditing({id:m.id,value:e.target.value})}/>
+                            <input aria-label="Model ID" className="input mono" value={editing.value} onChange={e=>setEditing({...editing,value:e.target.value})}/>
+                            {m.authMode === 'api_key' && <input className="input" type="password" autoComplete="off"
+                              aria-label="Replacement API key" placeholder={m.hasSecret ? 'Leave blank to keep key' : 'Enter API key'}
+                              value={editing.key || ''} onChange={e => setEditing({...editing,key:e.target.value})} />}
                             {isCli && <button type="button" className="btn btn-sm" onClick={()=>setEditing({id:m.id,value:'default'})}>Account default</button>}
                             <button className="btn btn-primary btn-sm" disabled={busy || !editing.value.trim()}>Save</button>
                             <button type="button" className="btn btn-sm" onClick={()=>setEditing(null)}>Cancel</button>
-                          </form> : <button className="btn btn-sm" onClick={()=>setEditing({id:m.id,value:m.modelId})}>Change model</button>}
+                          </form> : <button className="btn btn-sm" onClick={()=>setEditing({id:m.id,value:m.modelId})}>{m.authMode === 'api_key' ? 'Change model or key' : 'Change model'}</button>}
                           {m.baseUrl && <div className="muted mono">{m.baseUrl}</div>}
                         </div>
                         <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
                           {m.isDefault && m.enabled && m.connector === 'local_ollama' && <span className="pill pill-info">Default</span>}
-                          <span className={m.connector === 'local_ollama' && m.enabled ? 'pill pill-info' : 'pill pill-warn'}>
-                            {m.connector === 'local_ollama' ? (m.enabled ? 'Enabled' : 'Disabled') : 'On HOLD'}
+                          <span className={selectableProfile(m) ? 'pill pill-info' : 'pill pill-warn'}>
+                            {!supportsProvider(m.connector) ? 'On HOLD' : !m.enabled ? 'Disabled' : selectableProfile(m) ? 'Enabled' : 'Key needed'}
                           </span>
                         </div>
                       </div>
                       <div className="muted" style={{ fontSize: 12 }}>
-                        {m.connector !== 'local_ollama'
-                          ? 'On HOLD (execution disabled in Community Preview)'
+                        {!supportsProvider(m.connector) ? 'Reference only'
+                          : m.connector !== 'local_ollama' ? (m.baseUrl || m.connector) + ' · confirmation required'
                           : 'Local Ollama loopback runtime (verify OLLAMA_NO_CLOUD=1)'}
                       </div>
                       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 'auto' }}>
@@ -1083,13 +1119,13 @@ export const ConnectionsView: React.FC<{
                         )}
                         <button
                           className="btn btn-sm"
-                          disabled={busy || !m.enabled || m.connector !== 'local_ollama'}
+                          disabled={busy || !selectableProfile(m)}
                           onClick={async () => {
                             setBusy(true);
                             try {
                               const res = await onTestModel(m.id);
                               setFeedback(`${m.label} · ${res.status} — ${res.detail}`);
-                            } catch { setFeedback('Could not test this local profile. Check the model and endpoint.'); }
+                            } catch { setFeedback('Could not test this profile. Check access and the endpoint.'); }
                             finally { setBusy(false); }
                           }}
                         >
@@ -1105,7 +1141,7 @@ export const ConnectionsView: React.FC<{
                             finally { setBusy(false); }
                           }}
                         >
-                          {m.connector === 'local_ollama' ? (m.enabled ? 'Disable' : 'Enable') : (m.enabled ? 'Hide in lists' : 'Show in lists')}
+                          {supportsProvider(m.connector) ? (m.enabled ? 'Disable' : 'Enable') : (m.enabled ? 'Hide in lists' : 'Show in lists')}
                         </button>
                         <button
                           className="btn btn-danger btn-sm"

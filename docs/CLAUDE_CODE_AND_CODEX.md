@@ -1,7 +1,6 @@
 # Claude Code & OpenAI Codex Status (Community Preview)
 
-> **Status: On `HOLD` in Community Preview.**  
-> Automated sign-in launch (`claude auth login`, `codex login`) and automated CLI execution are intentionally disabled fail-closed in the current Nexora AI Community Preview source build pending provider terms and account-scope clearance.
+Desktop Preview.10 supports opt-in [Codex execution](models-codex-cli.md) via the installed CLI. For Claude select **Anthropic API** and provide an API key. Claude Code subscription sign-in is unavailable. See [Anthropic's account guidance](https://code.claude.com/docs/en/legal-and-compliance).
 
 ## Available Today in Community Preview
 - **Offline Deterministic Engine (`offline_fixture`):** Works immediately with zero external accounts or API spend.

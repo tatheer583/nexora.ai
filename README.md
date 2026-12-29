@@ -26,7 +26,8 @@ Nexora AI runs as a **local-first, offline-capable Electron 45 desktop app and N
 - **Offline Deterministic Engine & Workflow Studio:** Multi-step DAG validation (cycle & duplicate-ID rejection), AI Employee Studio (inactive-by-default templates, role ceilings, version rollback, mid-run revocation), immutable version-bound owner approval gates (**Zero Auto-Send**), scoped company memory with prompt-injection stripping, multi-currency integer-cents finance ledger, and exact token accounting.
 - **Optional Local Ollama (Loopback Only):** Restricted to `127.0.0.1` / `localhost` / `[::1]` with `/api/show` local metadata checks rejecting `:cloud` tags and remote-host aliases. *(Optional and user-verified; live local Ollama hardware egress testing has not yet been certified — set `OLLAMA_NO_CLOUD=1` on your Ollama server for strict offline use.)*
 - **Google Colab Data-Only JSON Exchange:** Export strictly allowlisted plain `.json` job packages (zero `.ipynb` notebooks) and import validated result JSON with GPU runtime minutes separated from AI tokens and forged approval flags stripped.
-- **Intentionally Held (`HOLD`) in Community Preview:** All external hosted AI APIs (`gemini_api`, `openai_api`, `anthropic_api`, OpenRouter/Groq/DeepSeek/custom presets), model execution through subscription CLIs (`claude_code`, `codex_cli`, `antigravity`), `t3` MCP, live `colab-mcp` subprocesses, live background update downloads, and unattended background scheduling timers are disabled fail-closed (`HOLD`) in this source release.
+- **Desktop Preview.10 source** supports opt-in ChatGPT through Codex, OpenAI, Gemini and Anthropic API keys, and compatible chat endpoints including Groq, OpenRouter and DeepSeek. [Set up a provider](docs/CUSTOM_AI_PROVIDERS.md). Account access and model availability vary. No automatic fallback. Existing Preview.9 downloads do not include these changes.
+- **Still on HOLD** — Claude Code subscription automation, Antigravity and T3 host bridges, live Colab MCP, automatic updates and unattended schedules. Use an Anthropic API key for Claude models.
 
 ---
 
@@ -36,7 +37,7 @@ Use the **/** button or type a command and press Enter. These controls run local
 
 | Command | Action |
 | --- | --- |
-| `/model add` | Save a named profile with your own model ID. Use a locally installed Ollama model to run chat. |
+| `/model add` | Save a named profile with your own model ID and provider. |
 | `/model` | Pick a profile for this conversation. You can also enter a unique label or model ID. |
 | `/model offline` or `/model default` | Choose templates or follow the workspace default. |
 | `/usage` | View recorded workspace usage. Provider subscription balances are separate. |
@@ -109,7 +110,7 @@ flowchart TD
 | **Proposal, Architecture & Build Roles** | *Proposal Writer*, *Technical Architect*, *UI/UX Designer*, *Frontend/Backend Developers* — draft scoped plans, milestones, and private proposal drafts grounded in owner-supplied facts. | Custom display role labels never elevate system privileges; every step checks `assertEmployeeToolAccess()` live before executing. |
 | **QA, Security, DevOps & Finance Roles** | *QA Reviewer*, *Security Engineer*, *DevOps Engineer*, *Finance Manager* — check evidence, surface issues, and support budget/cost tracking. | Demo fixtures and unaccepted invoice drafts are strictly excluded from actual collected revenue; token counts and Colab runtime minutes stay separate. |
 
-> **Community Preview Execution Note:** All 13 seeded employee templates start **inactive** until you inspect their tools and activate them. Workflows execute **only on manual launch** (via Desktop or CLI) using deterministic offline templates or an explicit user-configured loopback **Local Ollama** profile (`OLLAMA_NO_CLOUD=1`). External cloud APIs, live Colab MCP, and background schedulers remain on **HOLD**.
+> **Community Preview Execution Note:** All 13 seeded employee templates start **inactive** until you inspect their tools and activate them. Workflows execute **only on manual launch** (via Desktop or CLI) using deterministic offline templates or an explicit user-configured loopback **Local Ollama** profile (`OLLAMA_NO_CLOUD=1`). Desktop can also use an explicitly selected provider after owner confirmation. Standalone CLI execution remains local.
 
 ---
 

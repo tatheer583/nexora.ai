@@ -1,6 +1,6 @@
 # Custom provider profiles
 
-HOLD until endpoint, permissions, data recipients, model and billing are reviewed. Use a dedicated key for each approved profile. Check the complete URL before entering credentials. Remote URLs require HTTPS. HTTP is limited to loopback. Do not place secrets in the path. URL user information, query strings and fragments are rejected. Changing an endpoint or provider on a keyed profile requires a separate profile.
+Review the endpoint, permissions, data recipients, model and billing before use in Desktop Preview.10. Use a dedicated key for each approved profile. Check the complete URL before entering credentials. Remote URLs require HTTPS. HTTP is limited to loopback. Do not place secrets in the path. URL user information, query strings and fragments are rejected. Changing an endpoint or provider on a keyed profile requires a separate profile.
 
 Model discovery contacts the configured host. Generation can send system context, a prompt and twelve previous messages. Redirects are refused. The custom adapter does not automatically replay a failed POST. Check the request outcome before retrying.
 

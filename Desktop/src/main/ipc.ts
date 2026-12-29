@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { app, clipboard, dialog, ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
+import { needsProviderKey } from '../shared/communityStatus';
 import { ACCOUNTING_ACCEPTANCE_FIXTURE } from '../shared/fixtures';
 import type { ConnectorId, WorkspaceRecord } from '../shared/types';
 import { AntigravityAcpAdapter } from './adapters/antigravity';
@@ -105,6 +106,9 @@ export function registerIpcHandlers(ctx: AppRuntimeContext): void {
   handle('nexora:workspace:update', (workspaceId: unknown, patch: unknown) => {
     const p = (patch || {}) as Partial<WorkspaceRecord>;
     if (typeof p !== 'object' || Array.isArray(p) || 'role' in p) throw new Error('Invalid workspace preferences.');
+    if ('strictCostMode' in p && (typeof p.strictCostMode !== 'boolean' || ctx.db.getWorkspace(String(workspaceId))?.role !== 'owner')) {
+      throw new Error('Only the owner can change provider cost permissions.');
+    }
     const ws = updateWorkspaceAndProfile(ctx.db, String(workspaceId), p);
     if (typeof p.autostartEnabled === 'boolean') {
       try {
@@ -218,6 +222,9 @@ export function registerIpcHandlers(ctx: AppRuntimeContext): void {
   handle('nexora:connections:test', async (workspaceId: unknown, connector: unknown) => {
     const wsId = String(workspaceId);
     const connId = String(connector) as ConnectorId;
+    if (['openai_compatible', 'openai_api', 'anthropic_api', 'gemini_api'].includes(connId)) {
+      throw new Error('Test the specific model profile in Connections.');
+    }
     const saved = getSavedConnectorConfigs(ctx.db, wsId)[connId] || {};
     const cfg = { workspaceId: wsId, endpoint: saved.endpoint || '' };
 
@@ -591,7 +598,7 @@ export function registerIpcHandlers(ctx: AppRuntimeContext): void {
       throw new Error('Unsupported AI provider connector.');
     }
     if (data.isDefault && data.connector !== 'local_ollama') {
-      throw new Error('Only Local Ollama may be set as the workspace default while external providers are on HOLD.');
+      throw new Error('Only local Ollama models can be the default. Choose external models explicitly.');
     }
     if (data.baseUrl?.trim() && !['openai_compatible', 'local_ollama', 't3'].includes(data.connector)) {
       throw new Error('This provider does not accept custom endpoints.');
@@ -608,6 +615,12 @@ export function registerIpcHandlers(ctx: AppRuntimeContext): void {
       validateT3Endpoint(data.baseUrl);
     }
 
+    if (typeof data.modelId !== 'string' || data.modelId.length > 200 || /[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/u.test(data.modelId)) {
+      throw new Error('Enter a valid model ID.');
+    }
+    if (data.connector === 'codex_cli' && !/^[\w][\w.:/-]*$/.test(data.modelId)) throw new Error('Invalid Codex model ID.');
+    if (data.apiKey && (data.apiKey.length > 4096 || /[\r\n]/.test(data.apiKey))) throw new Error('Invalid API key format.');
+    if (!data.id && needsProviderKey(data.connector, data.baseUrl) && !data.apiKey?.trim()) throw new Error('Enter the API key for this model.');
     const existing = data.id ? ctx.db.getUserModel(wsId, data.id) : null;
     if (data.connector === 't3' && data.apiKey?.trim() && !data.baseUrl) throw new Error('Provide the T3 endpoint.');
     if (data.id && !existing) throw new Error('Model profile no longer exists.');

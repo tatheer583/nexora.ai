@@ -106,7 +106,7 @@ export class CodexBrowserLogin {
               expected = 2;
               send('account/read', { refreshToken: false }, expected);
             } else if (id === 2 || id === 4) {
-              if (result.account?.type === 'chatgpt') return finish('ChatGPT signed in through Codex. Hosted chat remains on HOLD.', true);
+              if (result.account?.type === 'chatgpt') return finish('ChatGPT signed in through Codex. Choose a Codex model in Chat to request access.', true);
               if (id === 4 || !('account' in result)) return fail();
               if (result.account !== null) return finish('A different Codex login is active. Manage it in Codex first.');
               expected = 3;
@@ -121,7 +121,7 @@ export class CodexBrowserLogin {
           } catch { return fail(); }
         }
       });
-      send('initialize', { clientInfo: { name: 'nexora_ai', title: 'Nexora AI', version: '1.0.1-preview.9' } }, 1);
+      send('initialize', { clientInfo: { name: 'nexora_ai', title: 'Nexora AI', version: '1.0.1-preview.10' } }, 1);
     });
   }
 }

@@ -76,7 +76,7 @@ async function fetchJsonWithTimeoutAndRetry<T>(
     const onExtAbort = () => timerAc.abort();
     opts.externalSignal?.addEventListener('abort', onExtAbort, { once: true });
     try {
-      const res = await fetchImpl(url, { ...init, redirect: 'error', signal: timerAc.signal });
+      const res = await fetchImpl(url, { ...init, redirect: 'error', signal: AbortSignal.any([timerAc.signal, AbortSignal.timeout(timeoutMs)]) });
       if ((res.status === 502 || res.status === 503 || res.status === 504) && attempt < maxRetries) {
         await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
         continue;
@@ -118,7 +118,7 @@ async function fetchWithTimeoutAndRetry(
     const onExtAbort = () => timerAc.abort();
     opts.externalSignal?.addEventListener('abort', onExtAbort, { once: true });
     try {
-      const res = await fetchImpl(url, { ...init, redirect: 'error', signal: timerAc.signal });
+      const res = await fetchImpl(url, { ...init, redirect: 'error', signal: AbortSignal.any([timerAc.signal, AbortSignal.timeout(timeoutMs)]) });
       if ((res.status === 502 || res.status === 503 || res.status === 504) && attempt < maxRetries) {
         await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
         continue;
@@ -162,9 +162,9 @@ export class DirectProviderAdapter implements ExecutionAdapter {
   ) {
     this.id = id;
     this.secrets = secrets;
-    // No remote transport is wired into this build. In-memory doubles are used by tests.
+    // Only the desktop main process opts in to external transports.
     this.fetchImpl = fetchImpl ?? (id === 'local_ollama' ? fetch : undefined);
-    this.capabilities.supportsRemoteHost = false;
+    this.capabilities.supportsRemoteHost = !!fetchImpl && id !== 'local_ollama';
     this.capabilities.supportsLaunch = !!this.fetchImpl;
     const labels: Record<typeof id, string> = {
       gemini_api: 'Google Gemini API',
@@ -286,17 +286,19 @@ export class DirectProviderAdapter implements ExecutionAdapter {
       return {
         installed: true,
         signedIn: 'yes',
-        modelSelectable: models.length > 0 ? 'yes' : 'unknown',
+        modelSelectable: models.some(m => !config.selectedModel || m.id === config.selectedModel) ? 'yes' : 'unknown',
         tested: true,
-        ready: true,
-        status: 'ready',
+        ready: !config.selectedModel || models.some(m => m.id === config.selectedModel),
+        status: config.selectedModel && !models.some(m => m.id === config.selectedModel) ? 'installed' : 'ready',
         publisher: this.label,
         prerequisites: [`${keyName} verified`],
         installSummary: 'Direct metered HTTPS API.',
         permissionsSummary: 'Explicit owner selection required; never silent fallback.',
         officialSetupUrl: 'https://ai.google.dev/gemini-api/docs/tokens',
         lastCheckedAt: now,
-        detail: `${this.label} key verified (${models.length} model(s)).`,
+        detail: models.some(m => m.id === config.selectedModel)
+          ? 'Model listed. Inference has not been tested.'
+          : 'Key accepted. Selected model not confirmed by the list. Check its ID before sending.',
         models,
         capabilities: this.capabilities,
       };
@@ -331,14 +333,14 @@ export class DirectProviderAdapter implements ExecutionAdapter {
 
     if (this.id === 'gemini_api' && apiKey) {
       const res = await this.fetchImpl(`https://generativelanguage.googleapis.com/v1beta/models`, {
-        redirect: 'error',
+        redirect: 'error', signal: AbortSignal.timeout(15000),
         headers: { 'x-goog-api-key': apiKey },
       });
       if (!res.ok) throw Object.assign(new Error(`Gemini HTTP ${res.status}`), { status: res.status });
       const data = (await res.json()) as { models?: Array<{ name?: string; displayName?: string }> };
       return (data.models ?? [])
         .filter((m) => m.name && /gemini/i.test(m.name))
-        .slice(0, 12)
+        .slice(0, 500)
         .map((m) => ({
           id: String(m.name).replace(/^models\//, ''),
           label: m.displayName || String(m.name).replace(/^models\//, ''),
@@ -351,14 +353,14 @@ export class DirectProviderAdapter implements ExecutionAdapter {
 
     if (this.id === 'openai_api' && apiKey) {
       const res = await this.fetchImpl('https://api.openai.com/v1/models', {
-        redirect: 'error',
+        redirect: 'error', signal: AbortSignal.timeout(15000),
         headers: { authorization: `Bearer ${apiKey}` },
       });
       if (!res.ok) throw Object.assign(new Error(`OpenAI HTTP ${res.status}`), { status: res.status });
       const data = (await res.json()) as { data?: Array<{ id?: string }> };
       return (data.data ?? [])
         .filter((m) => m.id && /^gpt-|^o[134]/i.test(m.id) && !/codex/i.test(m.id))
-        .slice(0, 12)
+        .slice(0, 500)
         .map((m) => ({
           id: String(m.id),
           label: String(m.id),
@@ -371,12 +373,12 @@ export class DirectProviderAdapter implements ExecutionAdapter {
 
     if (this.id === 'anthropic_api' && apiKey) {
       const res = await this.fetchImpl('https://api.anthropic.com/v1/models', {
-        redirect: 'error',
+        redirect: 'error', signal: AbortSignal.timeout(15000),
         headers: { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
       });
       if (!res.ok) throw Object.assign(new Error(`Anthropic HTTP ${res.status}`), { status: res.status });
       const data = (await res.json()) as { data?: Array<{ id?: string; display_name?: string }> };
-      return (data.data ?? []).slice(0, 12).map((m) => ({
+      return (data.data ?? []).slice(0, 500).map((m) => ({
         id: String(m.id),
         label: m.display_name || String(m.id),
         provider: 'Anthropic API',
@@ -440,6 +442,7 @@ export class DirectProviderAdapter implements ExecutionAdapter {
         if (typeof data.message?.content !== 'string' || !data.message.content.trim()) {
           throw new Error('No assistant text returned.');
         }
+        if (!data.message?.content?.trim()) throw new Error('No Ollama message.');
         const input = typeof data.prompt_eval_count === 'number' ? data.prompt_eval_count : null;
         const output = typeof data.eval_count === 'number' ? data.eval_count : null;
         return {
@@ -496,6 +499,7 @@ export class DirectProviderAdapter implements ExecutionAdapter {
         };
         const norm = normalizeProviderUsage('gemini_generate_content', data.usageMetadata ?? {});
         const text = (data.candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? '').join('');
+        if (!text.trim()) throw new Error('No Gemini message.');
         return {
           remoteId: req.clientRequestId,
           executionHost: 'Google Gemini API',
@@ -513,6 +517,7 @@ export class DirectProviderAdapter implements ExecutionAdapter {
         ];
         const payload: Record<string, unknown> = {
           model: req.model,
+          store: false,
           input: historyMsgs.length > 0 ? inputItems : req.prompt,
         };
         if (req.systemPrompt?.trim()) payload.instructions = req.systemPrompt.trim();
@@ -533,6 +538,8 @@ export class DirectProviderAdapter implements ExecutionAdapter {
           id?: string;
           model?: string;
           output_text?: string;
+          status?: string;
+          output?: Array<{ type?: string; content?: Array<{ type?: string; text?: string }> }>;
           usage?: {
             input_tokens?: number;
             output_tokens?: number;
@@ -541,6 +548,9 @@ export class DirectProviderAdapter implements ExecutionAdapter {
             output_tokens_details?: { reasoning_tokens?: number };
           };
         };
+        const answer = data.output_text || data.output?.filter(item => item.type === 'message')
+          .flatMap(item => item.content ?? []).filter(block => block.type === 'output_text').map(block => block.text).join('\n');
+        if (!answer?.trim() || (data.status && data.status !== 'completed')) throw new Error('No completed response.');
         const norm = normalizeProviderUsage('openai_responses', {
           input_tokens: data.usage?.input_tokens,
           cached_tokens: data.usage?.input_tokens_details?.cached_tokens,
@@ -552,7 +562,7 @@ export class DirectProviderAdapter implements ExecutionAdapter {
           remoteId: data.id || req.clientRequestId,
           executionHost: 'OpenAI API',
           status: 'completed',
-          output: data.output_text ?? '',
+          output: answer,
           actualModel: data.model ?? req.model,
           usage: { ...norm, model: data.model ?? req.model },
         };
@@ -593,6 +603,7 @@ export class DirectProviderAdapter implements ExecutionAdapter {
       };
       const norm = normalizeProviderUsage('anthropic_messages', data.usage ?? {});
       const text = (data.content ?? []).map((c) => c.text ?? '').join('');
+      if (!text.trim()) throw new Error('No Claude message.');
       return {
         remoteId: data.id || req.clientRequestId,
         executionHost: 'Anthropic API',

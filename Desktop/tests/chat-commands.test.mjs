@@ -5,13 +5,17 @@ import { EventEmitter } from 'node:events';
 import { BusinessService, CodexBrowserLogin, DesktopDatabase, OrchestratorService, SecretStore, UsageService,
   chatAction, validCodexLoginUrl } from '../dist/main/core-exports.mjs';
 
-test('commands select unambiguous enabled local profiles, never hosted profiles', () => {
+test('commands select available profiles, excluding unsupported and keyless hosted profiles', () => {
   const owl = { enabled: true, label: 'My Owl', id: 'a', modelId: 'owl:tiny', connector: 'local_ollama' };
-  const profiles = [owl, { ...owl, label: 'Held', connector: 'codex_cli' }, { ...owl, enabled: false, label: 'Paused' }];
+  const profiles = [owl, { ...owl, label: 'Held', connector: 'claude_code' }, { ...owl, enabled: false, label: 'Paused' }];
   const parse = text => chatAction(text, profiles, []);
   assert.deepEqual(parse('/model MY  OWL'), { kind: 'model', value: 'um:a' });
   assert.equal(parse('/model owl:tiny').value, 'um:a');
   for (const x of ['Held','Paused','missing']) assert.equal(parse('/model ' + x).kind, 'error');
+  profiles.push({ ...owl, id: 'external', connector: 'openai_api', label: 'Remote' });
+  assert.equal(parse('/model Remote').kind, 'error');
+  profiles.at(-1).hasSecret = true;
+  assert.equal(parse('/model Remote').value, 'um:external');
   profiles.push({ ...owl, id: 'b' });
   assert.equal(parse('/model owl:tiny').kind, 'error');
   assert.equal(parse('/model offline').value, 'offline_fixture');

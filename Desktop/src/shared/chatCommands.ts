@@ -1,3 +1,4 @@
+import { selectableProfile } from './communityStatus';
 import type { EmployeeProfile, UserModelProfile } from './types';
 
 export type ChatAction =
@@ -21,9 +22,9 @@ export function chatAction(text: string, profiles: UserModelProfile[], agents: E
       if (arg === 'add') return { kind: 'connections' };
       if (arg === 'offline') return { kind: 'model', value: 'offline_fixture' };
       if (arg === 'default') return { kind: 'model', value: '' };
-      const found = profiles.filter(p => p.enabled && p.connector === 'local_ollama' && matches(p.id, p.modelId, p.label));
+      const found = profiles.filter(p => selectableProfile(p) && matches(p.id, p.modelId, p.label));
       return found.length === 1 ? { kind: 'model', value: 'um:' + found[0].id }
-        : { kind: 'error', value: found.length ? 'Multiple matches. Pick a profile with /model.' : 'No enabled local match. Use /model to choose a profile.' };
+        : { kind: 'error', value: found.length ? 'Multiple matches. Pick a profile with /model.' : 'No available match. Use /model to choose a profile.' };
     }
     case '/agent': {
       if (!arg) return { kind: 'agents' };
