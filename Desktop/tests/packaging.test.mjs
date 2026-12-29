@@ -47,6 +47,10 @@ test('CLI, Desktop, lock, SBOM and installer use the same release and sort above
   assert.equal(deb.version, version.split('-')[0]);
   assert.equal(deb.maintainer, 'Muhammad Tatheer <nexora.community.com@gmail.com>');
   assert.match(deb.maintainer, /^.+ <[^>\s]+@[^>\s]+>$/);
+  // Squirrel removes the separator in preview.10. Its NuGet comparer sorts
+  // "preview10" below "preview9", so this release must increase the numeric base.
+  const [major10, minor10, patch10] = deb.version.split('.').map(Number);
+  assert.ok(major10 > 1 || (major10 === 1 && (minor10 > 0 || patch10 > 1)));
   // NuGet sees preview.8 as the stable version 1.0.0.
   const [major, minor, patch] = deb.version.split('.').map(Number);
   assert.ok(major > 1 || (major === 1 && (minor > 0 || patch > 0)));

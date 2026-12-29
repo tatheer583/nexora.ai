@@ -121,7 +121,7 @@ export class CodexBrowserLogin {
           } catch { return fail(); }
         }
       });
-      send('initialize', { clientInfo: { name: 'nexora_ai', title: 'Nexora AI', version: '1.0.1-preview.10' } }, 1);
+      send('initialize', { clientInfo: { name: 'nexora_ai', title: 'Nexora AI', version: '1.0.2-preview.10' } }, 1);
     });
   }
 }

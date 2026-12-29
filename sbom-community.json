@@ -13,7 +13,7 @@
       "type": "application",
       "bom-ref": "nexora-ai-community",
       "name": "nexora-ai-community",
-      "version": "1.0.1-preview.10",
+      "version": "1.0.2-preview.10",
       "description": "Nexora AI Community Preview source tree (Desktop/, CLI/, and 11 community docs; Apache-2.0)",
       "licenses": [
         {
