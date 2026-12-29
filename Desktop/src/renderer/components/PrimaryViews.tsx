@@ -469,7 +469,16 @@ export const ChatView: React.FC<{
         </div>
 
         <form className="chat-composer" onSubmit={handleSubmit}>
-          {error && <div role="alert" className="banner banner-danger" style={{ marginBottom: 8 }}>{error}</div>}
+          {error && (
+            <div role="alert" className="banner banner-danger" style={{ marginBottom: 8 }}>
+              <span>{error}</span>
+              {/External requests are off|Add the API key|Connections/i.test(error) && (
+                <button type="button" className="btn btn-sm" onClick={() => onNavigate('connections')}>
+                  Open Connections
+                </button>
+              )}
+            </div>
+          )}
           {choiceUnavailable && (
             <div className="banner banner-warn" role="alert">
               The selected model is unavailable. Choose another model or Offline Mode to keep working.

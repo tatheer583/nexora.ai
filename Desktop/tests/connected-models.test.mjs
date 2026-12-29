@@ -92,3 +92,30 @@ test('Codex workflow requires owner opt-in and uses the selected model with a re
   assert.equal(result.steps.at(-1).output, 'Synthetic response');
   assert.equal(calls, 1);
 });
+
+test('Gemini HTTP 400 API_KEY_INVALID is classified as expired and start() surfaces safe status categories without leaking raw bodies', async t => {
+  const { ws, keys } = fixture(t, () => true);
+  keys.setSecret(ws.id, 'GEMINI_API_KEY', 'bad-key-secret');
+  const gemini = new DirectProviderAdapter('gemini_api', keys, async () =>
+    new Response(JSON.stringify({ error: { status: 'INVALID_ARGUMENT', message: 'API key not valid. bad-key-secret', details: [{ reason: 'API_KEY_INVALID' }] } }), { status: 400 }),
+  );
+  const det = await gemini.detect({ workspaceId: ws.id });
+  assert.equal(det.status, 'expired');
+  assert.equal(det.signedIn, 'expired');
+  assert.doesNotMatch(det.detail, /bad-key-secret/);
+
+  const startRes = await gemini.start({ workspaceId: ws.id, runId: 'r', stepId: 's', clientRequestId: 'c', prompt: 'hi', model: 'gemini-2.5-flash', accessMode: 'read_only' });
+  assert.equal(startRes.status, 'failed');
+  assert.match(startRes.error, /API key rejected/i);
+  assert.doesNotMatch(startRes.error, /bad-key-secret/);
+
+  keys.setSecret(ws.id, 'um_key_p1', 'secret-or');
+  const custom404 = new OpenAiCompatibleAdapter(keys, async () => new Response('raw-body-secret-or', { status: 404 }));
+  const res404 = await custom404.start(
+    { workspaceId: ws.id, runId: 'r', stepId: 's', clientRequestId: 'c', prompt: 'hi', model: 'missing/model', accessMode: 'read_only' },
+    { baseUrl: 'https://openrouter.ai/api/v1', profileId: 'p1', secretKeyName: 'um_key_p1' },
+  );
+  assert.equal(res404.status, 'failed');
+  assert.match(res404.error, /404/);
+  assert.doesNotMatch(res404.error, /raw-body-secret-or/);
+});

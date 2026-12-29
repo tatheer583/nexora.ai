@@ -616,8 +616,8 @@ const PROVIDER_TEMPLATES: ProviderTemplate[] = [
     connector: 'anthropic_api',
     authMode: 'api_key',
     defaultLabel: 'Claude API',
-    defaultModel: '',
-    suggestedModels: [],
+    defaultModel: 'claude-sonnet-4-5',
+    suggestedModels: ['claude-sonnet-4-5', 'claude-opus-4-1', 'claude-haiku-4-5'],
     defaultBaseUrl: '',
     needsBaseUrl: false,
     docsUrl: 'https://console.anthropic.com/',
@@ -628,8 +628,8 @@ const PROVIDER_TEMPLATES: ProviderTemplate[] = [
     connector: 'openai_compatible',
     authMode: 'api_key',
     defaultLabel: 'OpenRouter',
-    defaultModel: 'deepseek/deepseek-r1',
-    suggestedModels: ['deepseek/deepseek-r1', 'anthropic/claude-sonnet-4', 'google/gemini-2.5-flash', 'meta-llama/llama-3.3-70b-instruct'],
+    defaultModel: 'deepseek/deepseek-chat',
+    suggestedModels: ['deepseek/deepseek-chat', 'openai/gpt-4.1-mini', 'meta-llama/llama-3.3-70b-instruct', 'nvidia/nemotron-3.5-lightning:free', 'z-ai/glm-5.3:free'],
     defaultBaseUrl: 'https://openrouter.ai/api/v1',
     needsBaseUrl: true,
     docsUrl: 'https://openrouter.ai/keys',
@@ -788,6 +788,8 @@ export const ConnectionsView: React.FC<{
   const [busy, setBusy] = useState(false);
   const [scanningOllama, setScanningOllama] = useState(false);
   const [discoveredOllama, setDiscoveredOllama] = useState<string[]>([]);
+  const [testedModels, setTestedModels] = useState<Record<string, string[]>>({});
+  const [modelFilter, setModelFilter] = useState<Record<string, string>>({});
   const [feedback, setFeedback] = useState('');
 
   // Local file exchange only. A new visit must not reuse a previous chat's text.
@@ -879,7 +881,7 @@ export const ConnectionsView: React.FC<{
                 try { await onUpdateWorkspace({ strictCostMode }); }
                 catch { setFeedback('Could not update provider permissions.'); }
                 finally { setBusy(false); }
-              }} /> Allow requests with unknown costs
+              }} /> Allow requests to external models (unknown provider costs)
           </label>
           <p className="muted">Off by default. Enabling this disables strict cost mode. Provider charges may exceed budgets. You must confirm each send or workflow run.</p>
         </div>
@@ -1100,6 +1102,47 @@ export const ConnectionsView: React.FC<{
                           : m.connector !== 'local_ollama' ? (m.baseUrl || m.connector) + ' · confirmation required'
                           : 'Local Ollama loopback runtime (verify OLLAMA_NO_CLOUD=1)'}
                       </div>
+                      {(testedModels[m.id]?.length ?? 0) > 0 && (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                          {testedModels[m.id].length > 8 && (
+                            <input
+                              className="input mono"
+                              style={{ padding: '4px 8px', fontSize: 12 }}
+                              aria-label={`Filter verified models for ${m.label}`}
+                              placeholder={`Filter ${testedModels[m.id].length} verified models…`}
+                              value={modelFilter[m.id] || ''}
+                              onChange={(e) => setModelFilter((prev) => ({ ...prev, [m.id]: e.target.value }))}
+                            />
+                          )}
+                          <div className="tag-strip" style={{ margin: 0 }}>
+                            {testedModels[m.id]
+                              .filter((id) => !modelFilter[m.id]?.trim() || id.toLowerCase().includes(modelFilter[m.id].trim().toLowerCase()))
+                              .slice(0, 10)
+                              .map((mid) => (
+                                <button
+                                  key={mid}
+                                  type="button"
+                                  className="tag-chip"
+                                  disabled={busy || mid === m.modelId}
+                                  style={{ cursor: 'pointer', color: mid === m.modelId ? 'var(--text)' : undefined, borderColor: mid === m.modelId ? 'var(--ok)' : undefined }}
+                                  onClick={async () => {
+                                    setBusy(true);
+                                    try {
+                                      await onSaveModel({ ...m, modelId: mid });
+                                      setFeedback(`Updated ${m.label} to ${mid}.`);
+                                    } catch (err) {
+                                      setFeedback(String((err as Error)?.message || 'Could not update model ID.'));
+                                    } finally {
+                                      setBusy(false);
+                                    }
+                                  }}
+                                >
+                                  {mid === m.modelId ? `✓ ${mid}` : mid}
+                                </button>
+                              ))}
+                          </div>
+                        </div>
+                      )}
                       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 'auto' }}>
                         {m.connector === 'local_ollama' && m.enabled && !m.isDefault && (
                           <button
@@ -1124,7 +1167,9 @@ export const ConnectionsView: React.FC<{
                             setBusy(true);
                             try {
                               const res = await onTestModel(m.id);
-                              setFeedback(`${m.label} · ${res.status} — ${res.detail}`);
+                              const ids = (res.models || []).map((item) => item.id).filter(Boolean);
+                              setTestedModels((prev) => ({ ...prev, [m.id]: ids }));
+                              setFeedback(`${m.label} · ${res.status} — ${res.detail}${ids.length > 0 ? ` (${ids.length} model${ids.length === 1 ? '' : 's'} returned)` : ''}`);
                             } catch { setFeedback('Could not test this profile. Check access and the endpoint.'); }
                             finally { setBusy(false); }
                           }}

@@ -591,6 +591,15 @@ export class OpenAiCompatibleAdapter implements ExecutionAdapter {
       if (res.status === 429) {
         return { remoteId: null, executionHost: baseUrl, status: 'quota_exhausted', error: `Rate limit / quota reached on ${baseUrl} (HTTP 429).` };
       }
+      if (res.status === 401 || res.status === 403) {
+        return { remoteId: null, executionHost: baseUrl, status: 'failed', error: `API key rejected by ${baseUrl} (HTTP ${res.status}). Check your key in Connections.` };
+      }
+      if (res.status === 402) {
+        return { remoteId: null, executionHost: baseUrl, status: 'failed', error: `Insufficient credits or billing required on ${baseUrl} (HTTP 402).` };
+      }
+      if (res.status === 404) {
+        return { remoteId: null, executionHost: baseUrl, status: 'failed', error: `Model ID not found on ${baseUrl} (HTTP 404). Click Test in Connections to pick an available model.` };
+      }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = (await res.json()) as {
         id?: string;

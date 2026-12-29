@@ -304,20 +304,26 @@ export class DirectProviderAdapter implements ExecutionAdapter {
       };
     } catch (err: unknown) {
       const e = err as { status?: number; message?: string };
+      const isAuth = e.status === 401 || e.status === 403;
+      const isQuota = e.status === 429;
       return {
         installed: true,
-        signedIn: e.status === 401 || e.status === 403 ? 'expired' : 'no',
+        signedIn: isAuth ? 'expired' : 'no',
         modelSelectable: 'no',
         tested: true,
         ready: false,
-        status: e.status === 429 ? 'quota_reached' : e.status === 401 || e.status === 403 ? 'expired' : 'disconnected',
+        status: isQuota ? 'quota_reached' : isAuth ? 'expired' : 'disconnected',
         publisher: this.label,
         prerequisites: [`Valid ${keyName}`],
         installSummary: 'Check key validity and quota.',
         permissionsSummary: 'Disconnected.',
         officialSetupUrl: 'https://ai.google.dev/gemini-api/docs/tokens',
         lastCheckedAt: now,
-        detail: 'Provider check failed. Check account access and network settings.',
+        detail: isAuth
+          ? 'API key rejected by provider. Check your key in Connections.'
+          : isQuota
+            ? 'Provider rate limit or quota reached (HTTP 429).'
+            : 'Provider check failed. Check account access and network settings.',
         models: [],
         capabilities: this.capabilities,
       };
@@ -336,7 +342,15 @@ export class DirectProviderAdapter implements ExecutionAdapter {
         redirect: 'error', signal: AbortSignal.timeout(15000),
         headers: { 'x-goog-api-key': apiKey },
       });
-      if (!res.ok) throw Object.assign(new Error(`Gemini HTTP ${res.status}`), { status: res.status });
+      if (!res.ok) {
+        let status = res.status;
+        if (status === 400) {
+          // Gemini returns HTTP 400 with API_KEY_INVALID for rejected keys rather than 401.
+          const snippet = await readBoundedText(res, 16 * 1024).catch(() => '');
+          if (/API_KEY_INVALID|API key not valid/i.test(snippet)) status = 401;
+        }
+        throw Object.assign(new Error(`Gemini HTTP ${status}`), { status });
+      }
       const data = (await res.json()) as { models?: Array<{ name?: string; displayName?: string }> };
       return (data.models ?? [])
         .filter((m) => m.name && /gemini/i.test(m.name))
@@ -491,6 +505,15 @@ export class DirectProviderAdapter implements ExecutionAdapter {
           { externalSignal: ac.signal },
         );
         if (res.status === 429) return { remoteId: null, executionHost: this.label, status: 'quota_exhausted', error: 'Gemini API quota reached (HTTP 429).' };
+        if (res.status === 401 || res.status === 403) return { remoteId: null, executionHost: this.label, status: 'failed', error: 'Gemini API key rejected (HTTP ' + res.status + '). Check your key in Connections.' };
+        if (res.status === 400) {
+          const snippet = await readBoundedText(res, 16 * 1024).catch(() => '');
+          if (/API_KEY_INVALID|API key not valid/i.test(snippet)) {
+            return { remoteId: null, executionHost: this.label, status: 'failed', error: 'Gemini API key rejected. Check your key in Connections.' };
+          }
+          return { remoteId: null, executionHost: this.label, status: 'failed', error: 'Gemini rejected the request (HTTP 400). Check the model ID in Connections.' };
+        }
+        if (res.status === 404) return { remoteId: null, executionHost: this.label, status: 'failed', error: 'Gemini model ID not found (HTTP 404). Click Test in Connections to verify available models.' };
         if (!res.ok) throw new Error(`Gemini HTTP ${res.status}`);
         const data = (await res.json()) as {
           candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
@@ -533,6 +556,9 @@ export class DirectProviderAdapter implements ExecutionAdapter {
           { externalSignal: ac.signal },
         );
         if (res.status === 429) return { remoteId: null, executionHost: this.label, status: 'quota_exhausted', error: 'OpenAI API quota reached (HTTP 429).' };
+        if (res.status === 401 || res.status === 403) return { remoteId: null, executionHost: this.label, status: 'failed', error: 'OpenAI API key rejected (HTTP ' + res.status + '). Check your key in Connections.' };
+        if (res.status === 402) return { remoteId: null, executionHost: this.label, status: 'failed', error: 'OpenAI reported billing or credits required (HTTP 402).' };
+        if (res.status === 404) return { remoteId: null, executionHost: this.label, status: 'failed', error: 'OpenAI model ID not found (HTTP 404). Click Test in Connections to verify available models.' };
         if (!res.ok) throw new Error(`OpenAI HTTP ${res.status}`);
         const data = (await res.json()) as {
           id?: string;
@@ -594,6 +620,9 @@ export class DirectProviderAdapter implements ExecutionAdapter {
         { externalSignal: ac.signal },
       );
       if (res.status === 429) return { remoteId: null, executionHost: this.label, status: 'quota_exhausted', error: 'Anthropic API quota reached (HTTP 429).' };
+      if (res.status === 401 || res.status === 403) return { remoteId: null, executionHost: this.label, status: 'failed', error: 'Anthropic API key rejected (HTTP ' + res.status + '). Check your key in Connections.' };
+      if (res.status === 402) return { remoteId: null, executionHost: this.label, status: 'failed', error: 'Anthropic reported billing or credits required (HTTP 402).' };
+      if (res.status === 404) return { remoteId: null, executionHost: this.label, status: 'failed', error: 'Anthropic model ID not found (HTTP 404). Click Test in Connections to verify available models.' };
       if (!res.ok) throw new Error(`Anthropic HTTP ${res.status}`);
       const data = (await res.json()) as {
         id?: string;
