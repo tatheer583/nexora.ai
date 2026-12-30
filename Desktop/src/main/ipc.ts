@@ -5,6 +5,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { app, clipboard, dialog, ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
+import { pathToFileURL } from 'node:url';
+import { localOwner, type TeamEngine } from './team/engine';
+import { TeamError } from './team/plan';
+import type { TeamCommand } from '../shared/team';
 import { needsProviderKey } from '../shared/communityStatus';
 import { ACCOUNTING_ACCEPTANCE_FIXTURE } from '../shared/fixtures';
 import type { ConnectorId, WorkspaceRecord } from '../shared/types';
@@ -32,6 +36,7 @@ import { communityStatus } from '../shared/communityStatus';
 
 export interface AppRuntimeContext {
   db: DesktopDatabase;
+  team: TeamEngine;
   secrets: SecretStore;
   usage: UsageService;
   business: BusinessService;
@@ -64,9 +69,28 @@ export function registerIpcHandlers(ctx: AppRuntimeContext): void {
     ipcMain.removeHandler(channel);
     ipcMain.handle(channel, async (ev, ...args) => {
       assertAuthorizedSender(ev, ctx.getMainWindow);
+      if (channel === 'nexora:team:request' && (ev.senderFrame !== ev.sender.mainFrame ||
+        ev.senderFrame?.url !== pathToFileURL(path.join(__dirname, '..', 'renderer', 'index.html')).href)) {
+        throw new Error('Owner window required.');
+      }
       return fn(...args);
     });
   };
+
+  // Work orders are only accessible to the packaged top-level application frame.
+  // No renderer-supplied identity, role, shell, path or credential is accepted.
+  handle('nexora:team:request', (workspaceId: unknown, input: unknown) => {
+    try {
+      const ws = typeof workspaceId === 'string' && ctx.db.getWorkspace(workspaceId);
+      if (!ws || ws.role !== 'owner') return {error:'Open an owner workspace to manage work orders.'};
+      const command = input as TeamCommand;
+      const data = ctx.team.command(localOwner(ws.id), command);
+      if (command.op === 'policy' && command.patch.enabled) ctx.team.start();
+      return {data};
+    } catch (e) {
+      return {error:e instanceof TeamError ? e.message : 'Work order unavailable. Refresh the current workspace.'};
+    }
+  });
 
   // --- Bootstrap & Workspaces ---
   handle('nexora:bootstrap', async () => {

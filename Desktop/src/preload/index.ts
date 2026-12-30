@@ -5,7 +5,13 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { ChatConversation, ChatMessage } from '../shared/types';
 
+import type { TeamCommand, Reply } from '../shared/team';
+
 const nexoraApi = {
+  team: {
+    request: <C extends TeamCommand>(workspaceId: string, command: C): Promise<{data:Reply<C>} | {error:string}> =>
+      ipcRenderer.invoke('nexora:team:request', workspaceId, command),
+  },
   bootstrap: () => ipcRenderer.invoke('nexora:bootstrap'),
   workspace: {
     create: (input: unknown) => ipcRenderer.invoke('nexora:workspace:create', input),

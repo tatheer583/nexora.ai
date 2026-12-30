@@ -18,6 +18,7 @@ const EN: UiStrings = {
   nav: {
     chat: 'Chat',
     workflow: 'Workflows',
+    team: 'Work orders',
     approvals: 'Approvals',
     employees: 'Employees',
     usage: 'Usage',
@@ -43,6 +44,7 @@ const UR: UiStrings = {
   nav: {
     chat: 'ہوم اور چیٹ',
     workflow: 'ورک فلو',
+    team: 'ٹیم کے کام',
     approvals: 'منظوریاں',
     employees: 'اے آئی ملازمین',
     usage: 'ٹوکن اور کوٹہ',
@@ -68,6 +70,7 @@ const UR_LATN: UiStrings = {
   nav: {
     chat: 'Home aur Chat',
     workflow: 'Workflows',
+    team: 'Team ke kaam',
     approvals: 'Manzooriyan',
     employees: 'AI Mulazmeen',
     usage: 'Tokens aur Quota',

@@ -8,6 +8,7 @@
   "private": true,
   "main": "dist/main/index.cjs",
   "scripts": {
+    "build:web": "node scripts/build-web.mjs",
     "generate:icons": "node scripts/generate-icons.mjs",
     "build": "node scripts/generate-icons.mjs && node scripts/build.mjs",
     "typecheck": "tsc --noEmit",

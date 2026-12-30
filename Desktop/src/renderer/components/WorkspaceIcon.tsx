@@ -2,6 +2,7 @@ import React from 'react';
 
 // Simple stroke icons keep navigation consistent across operating systems and themes.
 const shapes = {
+  team: 'M9 3h6v5H9z M3 16h6v5H3z M15 16h6v5h-6z M12 8v4M6 16v-4h12v4',
   chat: 'M6 4h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-8l-6 3v-3.7A3 3 0 0 1 3 15V7a3 3 0 0 1 3-3Z M8 9h8 M8 13h5',
   workflow: 'M3 3h6v6H3z M15 15h6v6h-6z M15 3h6v6h-6z M9 6h6 M6 9v6a3 3 0 0 0 3 3h6',
   approvals: 'M9 5H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-4 M9 3h6v4H9z M8 14l3 3 5-6',

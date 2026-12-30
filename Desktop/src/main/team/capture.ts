@@ -45,7 +45,7 @@ export function layoutReport(count:number,html:string) {
   return count+' visible cards at 390×844, no horizontal overflow';
 }
 
-// CLI-only capture. No PATH, shell, inherited provider configuration or user profile.
+// Desktop and CLI capture. No PATH, shell, inherited provider configuration or user profile.
 // Input must be canonical local template output, verified before this call.
 export function localBrowser():string | undefined {
   const names=process.platform==='win32' ?
@@ -57,7 +57,7 @@ export function localBrowser():string | undefined {
 export const captureLocal:Capture=async (html,signal)=>{
   signal.throwIfAborted();
   const file=localBrowser();
-  check(file,'Install Chrome or Chromium for local mobile QA, or run the review inside Desktop.');
+  check(file,'Mobile QA requires an installed Chrome, Edge or Chromium browser. The two draft files remain local.');
   const dir=await fs.mkdtemp(join(tmpdir(),'nexora-review-'));
   try {
     const page=join(dir,'catalog.html'),image=join(dir,'mobile.png');

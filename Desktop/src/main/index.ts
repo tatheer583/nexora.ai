@@ -16,6 +16,7 @@ import { ColabIntegrationService } from './adapters/colab';
 import { DirectProviderAdapter } from './adapters/providers';
 import { T3Adapter } from './adapters/t3';
 import { DesktopDatabase } from './db';
+import { TeamEngine } from './team/engine';
 import { registerIpcHandlers } from './ipc';
 import { SecretStore } from './secrets';
 import { BusinessService } from './services/business';
@@ -48,6 +49,7 @@ let db: DesktopDatabase | null = null;
 let updater: AutoUpdaterService | null = null;
 let colabSvc: ColabIntegrationService | null = null;
 let isQuitting = false;
+let team: TeamEngine | null = null;
 
 function resolveAsset(rel: string): string {
   return path.resolve(__dirname, '..', '..', rel);
@@ -264,8 +266,13 @@ app.whenReady().then(() => {
     },
   });
 
+  // Use the same measured, independent Chromium viewport as the CLI.
+  // Native windows may be clamped to laptop work area and display scale.
+  team = new TeamEngine(db);
+  if (db.conn.prepare("SELECT 1 FROM team_config WHERE json_extract(policy,'$.enabled')=1 LIMIT 1").get()) team.start();
   registerIpcHandlers({
     db,
+    team,
     secrets,
     usage,
     business,
@@ -293,6 +300,7 @@ app.whenReady().then(() => {
 
 app.on('before-quit', () => {
   isQuitting = true;
+  team?.stop();
   updater?.stop();
   colabSvc?.disconnect();
 });
@@ -300,6 +308,7 @@ app.on('before-quit', () => {
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
     updater?.stop();
+    team?.stop();
     db?.close();
     db = null;
     app.quit();

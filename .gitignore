@@ -13,3 +13,4 @@ CLI/out/
 
 # Private integration receipts, workspaces and disposable test profiles
 /.nexora-night/
+/Desktop/web-dist/

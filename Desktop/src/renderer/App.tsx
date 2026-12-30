@@ -25,6 +25,7 @@ import type { NexoraPreloadApi } from '../preload';
 import { ActivitySettingsView, FinanceView, KnowledgeView, ProjectsView, SalesView } from './components/BusinessViews';
 import { OnboardingWizard } from './components/OnboardingWizard';
 import { ConnectionsView, EmployeesView, UsageView } from './components/OperationsViews';
+import { DesktopTeam } from '../team-ui/Desktop';
 import { ApprovalsView, ChatView, WorkflowView } from './components/PrimaryViews';
 
 declare global {
@@ -36,6 +37,7 @@ declare global {
 type NavKey =
   | 'chat'
   | 'workflow'
+  | 'team'
   | 'approvals'
   | 'employees'
   | 'usage'
@@ -358,6 +360,7 @@ export const App: React.FC = () => {
   const navItems: Array<{ key: NavKey; badge?: number }> = [
     { key: 'chat' },
     { key: 'workflow' },
+    { key: 'team' },
     { key: 'approvals', badge: pendingApprovals || undefined },
     { key: 'employees', badge: employees.filter((e) => e.active).length || undefined },
     { key: 'usage' },
@@ -620,6 +623,7 @@ export const App: React.FC = () => {
             />
           </React.Activity>
 
+          {nav === 'team' && <DesktopTeam workspace={workspace.id} />}
           {nav === 'workflow' && (
             <WorkflowView
               workspace={workspace}

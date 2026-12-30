@@ -79,6 +79,7 @@ await esbuild.build({
 
 // 5. Copy renderer static HTML & CSS
 fs.copyFileSync(path.join(ROOT, 'src', 'renderer', 'index.html'), path.join(DIST, 'renderer', 'index.html'));
-fs.copyFileSync(path.join(ROOT, 'src', 'renderer', 'styles.css'), path.join(DIST, 'renderer', 'styles.css'));
+fs.writeFileSync(path.join(DIST, 'renderer', 'styles.css'), ['renderer/styles.css', 'team-ui/team.css']
+  .map(name => fs.readFileSync(path.join(ROOT, 'src', name), 'utf8')).join('\n'));
 
 console.log('Built Nexora AI Desktop bundles into', DIST);
