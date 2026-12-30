@@ -1,0 +1,187 @@
+# Nexora AI — Operations, Verification, Recovery & Rollback Runbook
+
+> **Release honesty notice**: Public download claims for Windows `v1.0.2-preview.10` and Linux/CLI `v1.0.1-preview.9` remain unchanged. The commands below run from a local source checkout on branch `nexora/hybrid-20261230-144506`. No public installer or remote deployment was published during this engineering run.
+
+## 1. Prerequisites
+
+- Node.js `>= 22.14` (tested locally on Node `24.19.0`, npm `11.17.0`, Git `2.55.0.windows.5`)
+- Local Chrome, Edge, or Chromium binary for headless `390×844` mobile QA screenshot verification
+- Locked installs without untrusted lifecycle scripts:
+  ```bash
+  npm ci --ignore-scripts --no-audit --no-fund
+  cd Desktop && npm ci --ignore-scripts --no-audit --no-fund
+  ```
+
+---
+
+## 2. Starting Nexora locally (Windows & Linux)
+
+### A. Build all local bundles
+
+**Windows (PowerShell):**
+```powershell
+Set-Location Desktop
+npm run typecheck
+node scripts/build.mjs
+npm run build:web
+Set-Location ..\CLI
+..\Desktop\node_modules\.bin\tsc.cmd --noEmit --target ES2022 --module ESNext --moduleResolution Bundler --strict --skipLibCheck src/nexora.ts
+node scripts/build.mjs
+Set-Location ..
+npm run typecheck
+npm run build
+```
+
+**Linux (Bash — reproducible commands; not executed on this Windows host):**
+```bash
+(cd Desktop && npm run typecheck && node scripts/build.mjs && npm run build:web)
+(cd CLI && ../Desktop/node_modules/.bin/tsc --noEmit --target ES2022 --module ESNext --moduleResolution Bundler --strict --skipLibCheck src/nexora.ts && node scripts/build.mjs)
+npm run typecheck && npm run build
+```
+
+### B. Launch Desktop app
+
+```bash
+cd Desktop
+npm start
+```
+Inside Desktop: open **Work orders** → **Enable work orders** → **Create work order** → **Use bakery example** → **Review plan** → **Run locally**.
+
+### C. Launch CLI & paired local browser (loopback `127.0.0.1` only)
+
+Store the SQLite database **outside** application resources (for example `%LOCALAPPDATA%\Nexora\team.db` on Windows or `$HOME/.local/share/nexora/team.db` on Linux).
+
+```bash
+# 1. Initialize a brand-new local database (refuses to overwrite existing files)
+node CLI/dist/nexora.mjs team init --db /path/to/nexora-team.db --company "My Company"
+
+# 2. Opt in to independent work orders and loopback browser pairing
+node CLI/dist/nexora.mjs team enable --db /path/to/nexora-team.db
+node CLI/dist/nexora.mjs team web-on --db /path/to/nexora-team.db
+
+# 3. Preview a dry-run AED quote ($0.00 spend, zero writes)
+node CLI/dist/nexora.mjs team dry-run --sample --db /path/to/nexora-team.db
+
+# 4. Start the paired loopback companion in an interactive terminal
+#    Prints a 2-minute one-time pairing code (never written to logs)
+node CLI/dist/nexora.mjs team serve --db /path/to/nexora-team.db
+```
+
+Interactive terminal controls during `team serve`:
+- `o` + Enter: issue a 2-minute **owner** pairing code
+- `v` + Enter: issue a 2-minute **viewer** (read-only) pairing code
+- `hook <routine-id>` + Enter: issue a 30-minute signed local webhook ID & session secret
+- `x` + Enter: immediately revoke all active invites, browser sessions, and webhook secrets
+- `q` + Enter (or `Ctrl+C`): gracefully close HTTP server, pause active leases, and release leader lock
+
+---
+
+## 3. Health checks, job inspection & graceful stop
+
+```bash
+# Check SQLite integrity, schema version (v9), leader status, and local Chromium availability
+node CLI/dist/nexora.mjs team doctor --db /path/to/nexora-team.db --json
+
+# Inspect active orders, queue, approvals, runtime catalog, routing benchmark, and morning digest
+node CLI/dist/nexora.mjs team status --db /path/to/nexora-team.db
+node CLI/dist/nexora.mjs team evidence --goal <GOAL_ID> --db /path/to/nexora-team.db
+node CLI/dist/nexora.mjs team digest --db /path/to/nexora-team.db
+node CLI/dist/nexora.mjs team adapters --db /path/to/nexora-team.db --json
+node CLI/dist/nexora.mjs team benchmark --db /path/to/nexora-team.db --json
+node CLI/dist/nexora.mjs team bridge --db /path/to/nexora-team.db --json
+
+# Emergency pause (persists across restarts and immediately fences active local workers)
+node CLI/dist/nexora.mjs team pause --db /path/to/nexora-team.db
+
+# Stop a specific work order
+node CLI/dist/nexora.mjs team stop --goal <GOAL_ID> --db /path/to/nexora-team.db
+
+# Export verified deliverables to a NEW empty directory (checks SHA-256 hashes before writing)
+node CLI/dist/nexora.mjs team export --goal <GOAL_ID> --out /path/to/new-export-dir --db /path/to/nexora-team.db
+
+# Export a secret-free company portability bundle
+node CLI/dist/nexora.mjs team export-company --out /path/to/company-bundle.json --db /path/to/nexora-team.db
+```
+
+---
+
+## 4. Verification commands
+
+Run tests serially (`--test-concurrency=1`) on memory-constrained machines:
+
+```bash
+# Desktop unit, migration (v1–v8 → v9), API, ledger, schedule, resilience, adapter, coding-worker & Paperclip mock tests
+(cd Desktop && node --test --test-concurrency=1 tests/*.test.mjs)
+
+# Real headless Chromium mobile screenshot verification (390×844)
+(cd Desktop && node --test tests/team-browser.integration.mjs)
+
+# CLI end-to-end binary tests
+(cd CLI && node --test --test-concurrency=1 tests/*.test.mjs)
+
+# Root GitHub Pages portal tests (verifies /nexora.ai/ paths, release checksums, zero secret leaks)
+npm test
+```
+
+---
+
+## 5. Optional per-user background worker (opt-in only; NOT installed automatically)
+
+Closing the Desktop UI stops embedded workers unless you explicitly run `nexora team worker`. System sleep, hibernate, and power-off always halt execution; when the worker restarts, missed scheduled occurrences obey each schedule's recovery policy (`skip`, `coalesce`, or `last-three`).
+
+### Windows (per-user Task Scheduler — opt-in manual setup)
+- **Install**: Create a per-user Scheduled Task running `node.exe "C:\path\to\CLI\dist\nexora.mjs" team worker --minutes 480 --db "C:\path\to\nexora-team.db"` under your normal user account (no elevation).
+- **Status**: `schtasks /Query /TN "NexoraLocalWorker" /V /FO LIST`
+- **Stop**: `schtasks /End /TN "NexoraLocalWorker"` (or `nexora team pause --db ...`)
+- **Uninstall**: `schtasks /Delete /TN "NexoraLocalWorker" /F`
+
+### Linux (`systemd --user` — opt-in manual setup)
+Save `~/.config/systemd/user/nexora-worker.service`:
+```ini
+[Unit]
+Description=Nexora AI Local Work Order Worker (Loopback Only)
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/node /opt/nexora/CLI/dist/nexora.mjs team worker --minutes 480 --db %h/.local/share/nexora/team.db
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target
+```
+- **Enable & start**: `systemctl --user daemon-reload && systemctl --user enable --now nexora-worker.service`
+- **Status**: `systemctl --user status nexora-worker.service`
+- **Stop**: `systemctl --user stop nexora-worker.service`
+- **Uninstall**: `systemctl --user disable --now nexora-worker.service && rm ~/.config/systemd/user/nexora-worker.service`
+
+---
+
+## 6. Optional loopback self-hosted Docker Compose deployment
+
+A hardened loopback-only template is provided in `docker-compose.loopback.yml`, `Dockerfile.local-service`, and `docs/nexora/local-service.env.example`.
+
+- Binds strictly to `127.0.0.1:4173:4173` (never `0.0.0.0`), runs as non-root `node`, `read_only: true`, `no-new-privileges:true`, `cap_drop: [ALL]`, and stores SQLite WAL files in the persistent `nexora_local_data` volume.
+- **Start locally**:
+  ```bash
+  cp docs/nexora/local-service.env.example .env.local
+  docker compose -f docker-compose.loopback.yml up -d
+  docker compose -f docker-compose.loopback.yml ps
+  ```
+- **Graceful stop**: `docker compose -f docker-compose.loopback.yml down` (preserves `nexora_local_data` volume).
+- **Remote access warning**: Remote web access (`policy.remoteAccess`) is **disabled by default**. Never expose the local companion beyond `127.0.0.1` without an authenticated TLS reverse proxy, hardened identity provider, CSRF/CSP enforcement, session revocation, and rate limiting.
+
+---
+
+## 7. WAL-aware backup, recovery & schema rollback
+
+1. **Take a WAL-safe backup** (uses SQLite `VACUUM INTO` via `DesktopDatabase.backupTo`, never raw file copies while a writer is open):
+   ```bash
+   node CLI/dist/nexora.mjs backup --db /path/to/nexora-team.db --out /path/to/backup-20261230.db
+   ```
+2. **Restore from a verified backup**: Stop Desktop and CLI workers first, move the damaged DB (`team.db`, `team.db-wal`, `team.db-shm`) aside, and copy the verified backup into place via `DesktopDatabase.restoreFromBackup(backupPath, targetPath)`.
+3. **Recover from `unknown_remote` Paperclip bridge state**: Never manually re-run an uncertain remote job locally. Run remote status reconciliation (`reconcileRemoteBinding`) to confirm the remote run completed or vanished before transferring authority.
+4. **Roll back schema from `v9` to legacy `v4`**:
+   - First take a WAL-safe backup.
+   - `db.rollbackTo(4)` drops `team_*` tables (`v9` down to `v5`) while keeping all `v1–v4` workspaces, employees, workflows, sales opportunities, proposals, projects, finance entries, and encrypted secret references intact.
+   - Tested automatically for every starting version `v1..v8` in `Desktop/tests/team-migration.test.mjs`.
