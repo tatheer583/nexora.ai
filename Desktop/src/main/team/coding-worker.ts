@@ -5,6 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { sanitizeSecretStrings } from '../secrets';
 import { check, digest, hash, identifier, numberIn, only, safeText, TeamError } from './plan';
+import type { Actor } from '../../shared/team';
+import type { TeamStore } from './store';
 
 /**
  * Supervised workspace-write coding worker.
@@ -677,4 +679,83 @@ export function cleanupCodingWorktree(repoRoot: string, worktreePath: string): v
     fs.rmSync(worktreePath, { recursive: true, force: true, maxRetries: 2 });
     try { runGit(repoRoot, ['worktree', 'prune']); } catch { /* ignore */ }
   }
+}
+
+// ============================================================================
+// SQLite persistence helpers for Project Grants & Supervised Coding Jobs (v8)
+// ============================================================================
+export function listStoredProjectGrants(s: TeamStore): ProjectGrant[] {
+  const now = s.clock();
+  return s
+    .query('SELECT body FROM team_project_grants WHERE workspace=? ORDER BY rowid DESC LIMIT 60', s.workspace)
+    .map((r) => {
+      const g = JSON.parse(String(r.body)) as ProjectGrant;
+      if (g.state === 'active' && g.expiresAt <= now) g.state = 'expired';
+      return g;
+    });
+}
+
+export function saveStoredProjectGrant(s: TeamStore, actor: Actor, input: ProjectGrantInput): ProjectGrant {
+  check(actor.role === 'owner' && actor.id === 'local-owner', 'Only the local owner can create a project coding grant.');
+  check(s.config().policy.enabled, 'Enable independent work in this company first.');
+  const grant = createProjectGrant(s.workspace, actor.id, input, s.clock());
+  s.run(
+    'INSERT INTO team_project_grants VALUES(?,?,?,?,?,?,?)',
+    s.workspace, grant.id, grant.projectId, grant.state, grant.expiresAt, grant.digest, JSON.stringify(grant),
+  );
+  s.event(actor.id, 'coding_grant_created', `Project grant ${grant.projectId} (${grant.allowedPaths.join(', ')})`);
+  return grant;
+}
+
+export function revokeStoredProjectGrant(s: TeamStore, actor: Actor, grantId: string): ProjectGrant {
+  check(actor.role === 'owner' && actor.id === 'local-owner', 'Only the local owner can revoke a project coding grant.');
+  const [row] = s.query('SELECT body FROM team_project_grants WHERE workspace=? AND id=?', s.workspace, identifier(grantId));
+  check(row, 'Project grant not found.');
+  const grant = JSON.parse(String(row.body)) as ProjectGrant;
+  grant.state = 'revoked';
+  s.run('UPDATE team_project_grants SET state=?, body=? WHERE workspace=? AND id=?', grant.state, JSON.stringify(grant), s.workspace, grant.id);
+  s.event(actor.id, 'coding_grant_revoked', `Revoked project grant ${grant.projectId}`);
+  return grant;
+}
+
+export function listStoredCodingJobs(s: TeamStore): CodingJob[] {
+  return s
+    .query('SELECT body FROM team_coding_jobs WHERE workspace=? ORDER BY updated DESC LIMIT 60', s.workspace)
+    .map((r) => JSON.parse(String(r.body)) as CodingJob);
+}
+
+export function saveStoredCodingJob(s: TeamStore, job: CodingJob): void {
+  check(job.workspace === s.workspace, 'Coding job workspace mismatch.');
+  s.run(
+    `INSERT INTO team_coding_jobs(workspace, id, grant_id, status, head_sha, diff_digest, updated, body)
+     VALUES(?,?,?,?,?,?,?,?)
+     ON CONFLICT(workspace, id) DO UPDATE SET
+       status=excluded.status, head_sha=excluded.head_sha, diff_digest=excluded.diff_digest,
+       updated=excluded.updated, body=excluded.body`,
+    s.workspace, job.id, job.grantId, job.status, job.headSha, job.diffDigest, job.updatedAt, JSON.stringify(job),
+  );
+}
+
+export function decideStoredCodingMerge(
+  s: TeamStore,
+  actor: Actor,
+  params: { jobId: string; gateId: string; revision: number; digest: string; accept: boolean },
+): CodingJob {
+  check(actor.role === 'owner', 'Only a workspace owner can decide a coding merge gate.');
+  const [row] = s.query('SELECT body FROM team_coding_jobs WHERE workspace=? AND id=?', s.workspace, identifier(params.jobId));
+  check(row, 'Coding job not found.');
+  const job = JSON.parse(String(row.body)) as CodingJob;
+  const updated = decideCodingMerge({
+    job,
+    actorId: actor.id,
+    actorRole: actor.role,
+    gateId: identifier(params.gateId),
+    revision: params.revision,
+    digest: params.digest,
+    accept: params.accept,
+    now: s.clock(),
+  });
+  saveStoredCodingJob(s, updated);
+  s.event(actor.id, params.accept ? 'coding_merge_approved' : 'coding_merge_rejected', `Merge gate rev ${params.revision} for ${job.branch}`);
+  return updated;
 }

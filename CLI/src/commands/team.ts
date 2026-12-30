@@ -4,7 +4,9 @@ import { parseArgs } from 'node:util';
 import { createInterface } from 'node:readline';
 import {
   DesktopDatabase, TeamEngine, TeamError, SAMPLE_BRIEF, localOwner, openLocalApi, localBrowser, hash,
+  parseLegacyPhoneNotesText,
   type UsageDimension, safeText, check, type TeamCommand, type WorkRequest, type Actor, type Policy, type TeamRole,
+  type ImportConflictView, type BridgeBindingView,
 } from '../../../Desktop/src/main/core-exports';
 import { assertSafeLocalPath, readBoundedLocalFile } from './pathGuard';
 
@@ -18,7 +20,17 @@ const help = [
   '  digest | evidence       Morning digest or full goal-to-delivery evidence trace (--goal ID)',
   '  dry-run                 Preview itemized AED quote and $0 local spend (--sample or --in FILE)',
   '  skills | bridge         Inspect versioned skills or optional Paperclip bridge status',
+  '  skill-preview|skill-draft --in SKILL.json | skill-control --id ID --action approve|revoke|rollback [--digest SHA] [--target N]',
   '  export-company [--out]  Preview or save secret-free company portability bundle',
+  '  import-company-preview --in BUNDLE.json [--conflict skip|rename|overwrite_draft]',
+  '  import-company-apply --in BUNDLE.json --digest SHA [--conflict skip|rename|overwrite_draft]',
+  '  coding-state | grant-create --in GRANT.json | grant-revoke --id ID',
+  '  merge-decide --job ID --gate ID --version N --digest SHA --choice accept|reject',
+  '  bridge-probe --endpoint URL --company ID --project ID [--cred-ref REF]',
+  '  bridge-bind --kind KIND --local ID --remote ID --authority nexora|paperclip',
+  '  bridge-reconcile --id BINDING_ID | bridge-transfer --id ID --authority nexora|paperclip --reason TEXT',
+  '  phone-import-preview --in NOTES.(json|md) [--conflict skip|rename]',
+  '  phone-import-apply --in NOTES.(json|md) --digest SHA [--conflict skip|rename]',
   '  employees | projects | queue | approvals | schedule | budget',
   '  schedule-on | schedule-off    (local service must be awake)',
   '  schedule-preview --in FILE.json',
@@ -52,7 +64,12 @@ const help = [
 const flags:Record<string,string[]> = {
   init:['company'],enable:[],disable:[],pause:[],resume:[],'web-on':[],'web-off':[],
   settings:['in'],staff:['id','version','in'],status:['goal','before','limit'],doctor:[],adapters:[],benchmark:[],
-  digest:[],evidence:['goal'],'dry-run':['sample','in'],skills:[],bridge:[],'export-company':['out'],
+  digest:[],evidence:['goal'],'dry-run':['sample','in'],skills:[],'skill-preview':['in'],'skill-draft':['in'],
+  'skill-control':['id','action','digest','target'],bridge:[],'bridge-probe':['endpoint','company','project','cred-ref'],
+  'bridge-bind':['kind','local','remote','authority'],'bridge-reconcile':['id'],'bridge-transfer':['id','authority','reason'],
+  'export-company':['out'],'import-company-preview':['in','conflict'],'import-company-apply':['in','conflict','digest'],
+  'coding-state':[],'grant-create':['in'],'grant-revoke':['id'],'merge-decide':['job','gate','version','digest','choice'],
+  'phone-import-preview':['in','conflict'],'phone-import-apply':['in','conflict','digest'],
   'test-staff':['id'],history:['id'],'staff-control':['id','version','action','target'],
   'propose-hire':['id','name'],'decide-hire':['id','digest','choice'],
   reassign:['task','version','fence','employee','reason'],
@@ -146,6 +163,7 @@ async function serve(team:TeamEngine,actor:Actor,v:Args) {
 }
 async function actionFor(team:TeamEngine,actor:Actor,name:string,v:Args) {
   const send=<C extends TeamCommand>(command:C)=>team.command(actor,command);
+  const sendAsync=<C extends TeamCommand>(command:C)=>team.commandAsync(actor,command);
   const get=(key:string)=>value(v,key);
   const goal=typeof v.goal==='string'?v.goal:undefined;
   const read=()=>send({op:'state',goal,limit:v.limit===undefined?undefined:Number(v.limit),before:v.before===undefined?undefined:Number(v.before)});
@@ -165,11 +183,56 @@ async function actionFor(team:TeamEngine,actor:Actor,name:string,v:Args) {
     case 'evidence':return send({op:'evidence',goal:get('goal')});
     case 'dry-run':return send({op:'dry-run',work:input(v)});
     case 'skills':return send({op:'skills'});
+    case 'skill-preview':return send({op:'skill-preview',input:jsonFile(v)});
+    case 'skill-draft':return send({op:'skill-draft',input:jsonFile(v)});
+    case 'skill-control':{
+      const action=get('action');
+      check(action==='approve'||action==='revoke'||action==='rollback','Choose approve, revoke or rollback.');
+      return send({op:'skill-control',id:get('id'),action,
+        digest:typeof v.digest==='string'?v.digest:undefined,
+        targetVersion:v.target!==undefined?Number(v.target):undefined});
+    }
     case 'bridge':return send({op:'bridge-status'});
+    case 'bridge-probe':return sendAsync({op:'bridge-probe',endpoint:get('endpoint'),
+      paperclipCompanyId:get('company'),paperclipProjectId:get('project'),
+      credentialRef:typeof v['cred-ref']==='string'?v['cred-ref']:null});
+    case 'bridge-bind':{
+      const authority=get('authority');
+      check(authority==='nexora'||authority==='paperclip','Choose authority nexora or paperclip.');
+      return send({op:'bridge-bind',kind:get('kind') as BridgeBindingView['kind'],localId:get('local'),remoteId:get('remote'),authority});
+    }
+    case 'bridge-reconcile':return sendAsync({op:'bridge-reconcile',bindingId:get('id')});
+    case 'bridge-transfer':{
+      const authority=get('authority');
+      check(authority==='nexora'||authority==='paperclip','Choose authority nexora or paperclip.');
+      return send({op:'bridge-transfer',bindingId:get('id'),toAuthority:authority,reason:get('reason')});
+    }
     case 'export-company':{
       const bundle=send({op:'export-company'});
       if(v.out){save(localPath(get('out')),JSON.stringify(bundle,null,2)+'\n');return {saved:true,bundleSha256:bundle.bundleSha256,secretsIncluded:false};}
       return bundle;
+    }
+    case 'import-company-preview':return send({op:'import-company-preview',bundle:jsonFile(v),conflictPolicy:(v.conflict??'rename') as ImportConflictView});
+    case 'import-company-apply':return send({op:'import-company-apply',bundle:jsonFile(v),conflictPolicy:(v.conflict??'rename') as ImportConflictView,digest:get('digest')});
+    case 'coding-state':return send({op:'coding-state'});
+    case 'grant-create':return send({op:'grant-create',input:jsonFile(v)});
+    case 'grant-revoke':return send({op:'grant-revoke',id:get('id')});
+    case 'merge-decide':{
+      const choice=get('choice');
+      check(choice==='accept'||choice==='reject','Choose accept or reject.');
+      return send({op:'merge-decide',jobId:get('job'),gateId:get('gate'),revision:Number(get('version')),digest:get('digest'),accept:choice==='accept'});
+    }
+    case 'phone-import-preview':{
+      const filePath=localPath(get('in'));
+      const raw=readBoundedLocalFile(filePath,131_072);
+      const items=parseLegacyPhoneNotesText(raw,path.basename(filePath));
+      return send({op:'phone-import-preview',items,conflictPolicy:(v.conflict??'skip') as 'skip'|'rename'});
+    }
+    case 'phone-import-apply':{
+      const filePath=localPath(get('in'));
+      const raw=readBoundedLocalFile(filePath,131_072);
+      const items=parseLegacyPhoneNotesText(raw,path.basename(filePath));
+      return send({op:'phone-import-apply',items,conflictPolicy:(v.conflict??'skip') as 'skip'|'rename',digest:get('digest')});
     }
     case 'employees':return read().staff;
     case 'staff':return send({op:'staff',id:get('id'),version:Number(get('version')),patch:jsonFile(v)});

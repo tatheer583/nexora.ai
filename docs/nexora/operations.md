@@ -99,8 +99,27 @@ node CLI/dist/nexora.mjs team stop --goal <GOAL_ID> --db /path/to/nexora-team.db
 # Export verified deliverables to a NEW empty directory (checks SHA-256 hashes before writing)
 node CLI/dist/nexora.mjs team export --goal <GOAL_ID> --out /path/to/new-export-dir --db /path/to/nexora-team.db
 
-# Export a secret-free company portability bundle
+# Export a secret-free company portability bundle and dry-run import it into another DB
 node CLI/dist/nexora.mjs team export-company --out /path/to/company-bundle.json --db /path/to/nexora-team.db
+node CLI/dist/nexora.mjs team import-company-preview --in /path/to/company-bundle.json --conflict rename --db /path/to/other.db
+
+# Author, preview rights, and approve a versioned skill
+node CLI/dist/nexora.mjs team skill-preview --in /path/to/skill.json --db /path/to/nexora-team.db
+node CLI/dist/nexora.mjs team skill-draft --in /path/to/skill.json --db /path/to/nexora-team.db
+node CLI/dist/nexora.mjs team skill-control --id <SKILL_ID> --action approve --digest <SHA> --db /path/to/nexora-team.db
+
+# Preview & import exported legacy browser phone notes (zero automatic upload)
+node CLI/dist/nexora.mjs team phone-import-preview --in /path/to/nexora-task.md --conflict skip --db /path/to/nexora-team.db
+node CLI/dist/nexora.mjs team phone-import-apply --in /path/to/nexora-task.md --conflict skip --digest <SHA> --db /path/to/nexora-team.db
+
+# Manage per-project supervised coding grants & versioned merge gates
+node CLI/dist/nexora.mjs team coding-state --db /path/to/nexora-team.db
+node CLI/dist/nexora.mjs team grant-create --in /path/to/grant.json --db /path/to/nexora-team.db
+node CLI/dist/nexora.mjs team merge-decide --job <JOB_ID> --gate <GATE_ID> --version 1 --digest <SHA> --choice accept --db /path/to/nexora-team.db
+
+# Optional Paperclip bridge (requires policy.paperclip = true)
+node CLI/dist/nexora.mjs team bridge-probe --endpoint http://127.0.0.1:4200 --company <CO> --project <PR> --db /path/to/nexora-team.db
+node CLI/dist/nexora.mjs team bridge-bind --kind project --local <LOCAL_ID> --remote <REMOTE_ID> --authority nexora --db /path/to/nexora-team.db
 ```
 
 ---

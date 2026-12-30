@@ -4,6 +4,8 @@ import {aed,Blank,Brand,Button,Icon,message,PairLine,short,Tag,when,type Glyph} 
 import {Routines} from './Routines';
 import {RuntimePanel} from './RuntimePanel';
 import {GovernancePanel} from './GovernancePanel';
+import {SkillsPanel} from './SkillsPanel';
+import {CodingPanel} from './CodingPanel';
 import {People} from './People';
 import {Compose} from './Compose';
 import {Costs} from './Costs';
@@ -155,6 +157,8 @@ export function Board({client,desktop=false,logout}:{client:TeamClient;desktop?:
         <Settings state={state} manage={manage} dispatch={dispatch}/>
         <RuntimePanel state={state} client={client} manage={manage} dispatch={dispatch}/>
         <GovernancePanel state={state} client={client} manage={manage}/>
+        <SkillsPanel state={state} client={client} manage={manage}/>
+        <CodingPanel state={state} client={client} manage={manage}/>
         {active&&<Routines state={state} manage={manage} dispatch={dispatch} open={id=>navigate('run',id)}/>}
       </>}
     </div>

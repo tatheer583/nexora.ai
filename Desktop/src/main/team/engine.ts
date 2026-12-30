@@ -7,24 +7,44 @@ import { TeamQueue } from './queue';
 import { decide, editReview } from './review';
 import { report,groupedExport,limitFields,reviewLimits,changeLimits } from './accounting';
 import { buildRuntimeCatalog } from './adapters';
+import { decideStoredCodingMerge, listStoredCodingJobs, listStoredProjectGrants, revokeStoredProjectGrant, saveStoredProjectGrant } from './coding-worker';
 import { buildEvidenceTrace, buildMorningDigest, dryRunQuote } from './evidence';
-import { listBridgeBindings, listBridgeOutbox, readBridgeConfig } from './paperclip-bridge';
-import { exportCompanyPreview, listSkills } from './portability';
+import { bindPaperclipResource, listBridgeBindings, listBridgeOutbox, probeAndConfigurePaperclip, readBridgeConfig, reconcileRemoteBinding, transferBridgeAuthority } from './paperclip-bridge';
+import { applyPhoneNotesImport, previewPhoneNotesImport } from './phone-import';
+import { applyCompanyImport, controlSkill, dryRunCompanyImport, exportCompanyPreview, listSkills, previewSkillImport, saveSkillDraft, type CompanyPortabilityBundle } from './portability';
 import { runRoutingBenchmark } from './routing';
 import { usageExport } from './ledger';
 import type { TeamStore } from './store';
 
 export const localOwner = (workspace:string):Actor => ({id:'local-owner',role:'owner',workspace});
-const readOps = new Set(['state','file','usage','plan','ask','history','test-staff','schedule-preview','report','budget-review','adapters','benchmark','digest','evidence','dry-run','skills','export-company','bridge-status']);
+const readOps = new Set(['state','file','usage','plan','ask','history','test-staff','schedule-preview','report','budget-review','adapters','benchmark','digest','evidence','dry-run','skills','skill-preview','export-company','import-company-preview','coding-state','bridge-status','phone-import-preview']);
 const routingPolicies = new Set(['quality','balanced','economy','private_local','pinned']);
 const ok={ok:true} as const;
 
 export class TeamEngine extends TeamQueue {
   command<C extends TeamCommand>(actor:Actor,cmd:C):Reply<C> {
     check(!!cmd && typeof cmd==='object' && typeof cmd.op==='string','Missing action.');
+    check(cmd.op!=='bridge-probe' && cmd.op!=='bridge-reconcile','Use commandAsync for network bridge operations.');
     const result=()=>this.perform(actor,cmd);
     // A consistent read snapshot never elects a leader or enqueues work.
     return this.db.transaction(result, readOps.has(cmd.op)) as Reply<C>;
+  }
+  async commandAsync<C extends TeamCommand>(actor:Actor,cmd:C):Promise<Reply<C>> {
+    check(!!cmd && typeof cmd==='object' && typeof cmd.op==='string','Missing action.');
+    if(cmd.op==='bridge-probe'){
+      const s=this.store(identifier(actor.workspace));
+      return (await probeAndConfigurePaperclip({
+        store:s, actor, endpoint:cmd.endpoint,
+        paperclipCompanyId:cmd.paperclipCompanyId, paperclipProjectId:cmd.paperclipProjectId,
+        credentialRef:cmd.credentialRef??null,
+      })) as unknown as Reply<C>;
+    }
+    if(cmd.op==='bridge-reconcile'){
+      const s=this.store(identifier(actor.workspace));
+      check(actor.role==='owner' && actor.id==='local-owner','Only the local owner can reconcile bridge bindings.');
+      return (await reconcileRemoteBinding({store:s, bindingId:cmd.bindingId})) as unknown as Reply<C>;
+    }
+    return this.command(actor,cmd);
   }
   private routineDispatch(s:TeamStore):DispatchRoutine{
     return (cmd,project)=>this.perform(localOwner(s.workspace),cmd,project) as {id:string;duplicate:boolean};
@@ -54,6 +74,7 @@ export class TeamEngine extends TeamQueue {
       case 'digest': return buildMorningDigest(s);
       case 'evidence': return buildEvidenceTrace(s,cmd.goal);
       case 'skills': return listSkills(s);
+      case 'coding-state': return { grants: listStoredProjectGrants(s), jobs: listStoredCodingJobs(s) };
       case 'bridge-status': {
         const cfg = readBridgeConfig(s);
         const bindings = listBridgeBindings(s);
@@ -61,17 +82,31 @@ export class TeamEngine extends TeamQueue {
         return {
           enabled: config.policy.paperclip,
           config: cfg ? {
-            endpoint: cfg.endpoint, serverVersion: cfg.serverVersion, mode: cfg.mode,
-            state: cfg.state, capabilities: cfg.capabilities, lastHealthAt: cfg.lastHealthAt, lastError: cfg.lastError,
+            endpoint: cfg.endpoint, serverVersion: cfg.serverVersion, credentialRef: cfg.credentialRef,
+            paperclipCompanyId: cfg.paperclipCompanyId, paperclipProjectId: cfg.paperclipProjectId,
+            mode: cfg.mode, state: cfg.state, capabilities: cfg.capabilities, lastHealthAt: cfg.lastHealthAt, lastError: cfg.lastError,
           } : null,
           bindingsCount: bindings.length,
           conflictsCount: bindings.filter(b => b.state === 'conflict' || b.state === 'unknown_remote').length,
           pendingOutboxCount: outbox.filter(o => o.state === 'pending' || o.state === 'unknown_remote').length,
+          bindings,
         };
       }
     }
     check(actor.role==='owner' && ws.role==='owner','Owner permission required.');
     if(cmd.op==='export-company')return exportCompanyPreview(s);
+    if(cmd.op==='skill-preview')return previewSkillImport(s.workspace,cmd.input);
+    if(cmd.op==='skill-draft')return saveSkillDraft(s,actor,cmd.input);
+    if(cmd.op==='skill-control')return controlSkill(s,actor,cmd);
+    if(cmd.op==='import-company-preview')return dryRunCompanyImport(s,cmd.bundle as CompanyPortabilityBundle,cmd.conflictPolicy);
+    if(cmd.op==='import-company-apply')return applyCompanyImport(s,actor,cmd.bundle as CompanyPortabilityBundle,cmd.conflictPolicy,cmd.digest);
+    if(cmd.op==='grant-create')return saveStoredProjectGrant(s,actor,cmd.input);
+    if(cmd.op==='grant-revoke')return revokeStoredProjectGrant(s,actor,cmd.id);
+    if(cmd.op==='merge-decide')return decideStoredCodingMerge(s,actor,cmd);
+    if(cmd.op==='bridge-bind')return bindPaperclipResource({store:s,actor,kind:cmd.kind,localId:cmd.localId,remoteId:cmd.remoteId,authority:cmd.authority});
+    if(cmd.op==='bridge-transfer')return transferBridgeAuthority({store:s,actor,bindingId:cmd.bindingId,toAuthority:cmd.toAuthority,reason:cmd.reason});
+    if(cmd.op==='phone-import-preview')return previewPhoneNotesImport(s,cmd.items,cmd.conflictPolicy);
+    if(cmd.op==='phone-import-apply')return applyPhoneNotesImport(s,actor,cmd.items,cmd.conflictPolicy,cmd.digest);
     if(cmd.op==='history')return history(s,cmd.id);
     if(cmd.op==='test-staff')return testStaff(s,cmd.id);
     if(cmd.op==='budget-review')return reviewLimits(s,actor,cmd.requested);

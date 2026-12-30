@@ -79,12 +79,12 @@ export function registerIpcHandlers(ctx: AppRuntimeContext): void {
 
   // Work orders are only accessible to the packaged top-level application frame.
   // No renderer-supplied identity, role, shell, path or credential is accepted.
-  handle('nexora:team:request', (workspaceId: unknown, input: unknown) => {
+  handle('nexora:team:request', async (workspaceId: unknown, input: unknown) => {
     try {
       const ws = typeof workspaceId === 'string' && ctx.db.getWorkspace(workspaceId);
       if (!ws || ws.role !== 'owner') return {error:'Open an owner workspace to manage work orders.'};
       const command = input as TeamCommand;
-      const data = ctx.team.command(localOwner(ws.id), command);
+      const data = await ctx.team.commandAsync(localOwner(ws.id), command);
       if (command.op === 'policy' && command.patch.enabled) ctx.team.start();
       return {data};
     } catch (e) {

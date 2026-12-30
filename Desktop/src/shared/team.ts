@@ -105,12 +105,73 @@ export interface EvidenceTraceView {
   financialBoundary: { draftQuoteFils: number; draftCurrency: 'AED'; recordedCashReceivedCentsByCurrency: Record<string, number>; note: string };
   stalledReasons: StalledView[];
 }
+export interface BridgeBindingView {
+  id: string; kind: 'company' | 'project' | 'goal' | 'employee' | 'issue' | 'run' | 'artifact';
+  localId: string; remoteId: string; authority: 'nexora' | 'paperclip'; revision: number;
+  remoteStatus: string; state: string; canonicalCashMicros: number | null;
+  externalApprovalObserved: boolean; localOwnerApproved: boolean; updatedAt: number;
+}
 export interface BridgeStatusView {
   enabled: boolean;
-  config: { endpoint: string; serverVersion: string | null; mode: string; state: string; capabilities: string[]; lastHealthAt: number | null; lastError: string | null } | null;
+  config: { endpoint: string; serverVersion: string | null; credentialRef?: string | null; paperclipCompanyId?: string; paperclipProjectId?: string; mode: string; state: string; capabilities: string[]; lastHealthAt: number | null; lastError: string | null } | null;
   bindingsCount: number;
   conflictsCount: number;
   pendingOutboxCount: number;
+  bindings: BridgeBindingView[];
+}
+export type SkillRightView = 'read_brief' | 'draft_catalog' | 'calculate_quote' | 'run_local_qa' | 'read_workspace_knowledge';
+export interface SkillInputView {
+  slug: string; name: string; description: string; duties: Duty[]; requestedRights: SkillRightView[]; instructions: string; source?: string;
+}
+export interface SkillRecordView {
+  id: string; slug: string; version: number; name: string; description: string; duties: Duty[];
+  requestedRights: SkillRightView[]; instructions: string;
+  provenance: { author: string; source: string; createdAt: number; sha256: string };
+  state: 'draft' | 'approved' | 'revoked'; approvedBy: string | null; approvedAt: number | null; digest: string;
+}
+export interface SkillPreviewView {
+  slug: string; name: string; requestedRights: SkillRightView[]; duties: Duty[];
+  safe: boolean; warnings: string[]; contentSha256: string; approvalDigest: string;
+}
+export type ImportConflictView = 'skip' | 'rename' | 'overwrite_draft';
+export interface CompanyImportPreviewView {
+  dryRun: true; secretsDetected: false; sourceCompanyName: string; idMap: Record<string, string>;
+  staffPlan: Array<{ originalId: string; newId: string; name: string; finalName: string; action: string; conflict: boolean }>;
+  skillPlan: Array<{ slug: string; action: string; conflict: boolean }>;
+  warnings: string[]; importDigest: string;
+}
+export interface ProjectGrantInputView {
+  projectId: string; repoRoot: string; baseBranch: string; baseSha: string;
+  allowedPaths: string[]; forbiddenPaths: string[];
+  allowedChecks: Array<{ id: string; label: string; command: 'node'; args: string[] }>;
+  maxDurationMs?: number; maxOutputBytes?: number; expiresInMs?: number;
+}
+export interface ProjectGrantView {
+  id: string; projectId: string; repoRoot: string; baseBranch: string; baseSha: string;
+  allowedPaths: string[]; forbiddenPaths: string[];
+  allowedChecks: Array<{ id: string; label: string; command: 'node'; args: string[] }>;
+  issuedAt: number; expiresAt: number; state: 'active' | 'revoked' | 'expired'; digest: string;
+}
+export interface MergeGateView {
+  id: string; revision: number; branch: string; baseSha: string; headSha: string;
+  diffDigest: string; qaDigest: string; grantDigest: string; expiresAt: number;
+  state: 'pending' | 'approved' | 'rejected' | 'invalidated' | 'expired';
+  decidedBy: string | null; decidedAt: number | null; digest: string;
+}
+export interface CodingJobView {
+  id: string; grantId: string; projectId: string; employeeId: string; title: string;
+  branch: string; baseSha: string; headSha: string | null; revision: number; status: string;
+  reason: string; changedFiles: string[]; diff: string; diffDigest: string; previewHtml: string | null;
+  qaReports: Array<{ revision: number; status: string; findings: string[]; checkedAt: number }>;
+  mergeGates: MergeGateView[]; createdAt: number; updatedAt: number;
+}
+export interface LegacyPhoneNoteView {
+  title: string; notes: string; done: boolean; app: 'ChatGPT' | 'Claude' | 'Gemini';
+}
+export interface PhoneImportPreviewView {
+  dryRun: true; total: number; newCount: number; duplicateCount: number;
+  items: Array<{ index: number; title: string; finalTitle: string; app: string; done: boolean; sha256: string; duplicate: boolean; action: string }>;
+  warnings: string[]; importDigest: string;
 }
 export type Policy = {
   enabled: boolean; paused: boolean; schedules: boolean; web: boolean; concurrency: number;
@@ -201,8 +262,23 @@ export type TeamCommand =
   | { op:'evidence'; goal:string }
   | { op:'dry-run'; work:WorkRequest }
   | { op:'skills' }
+  | { op:'skill-preview'; input:SkillInputView }
+  | { op:'skill-draft'; input:SkillInputView }
+  | { op:'skill-control'; id:string; action:'approve'|'revoke'|'rollback'; digest?:string; targetVersion?:number }
   | { op:'export-company' }
-  | { op:'bridge-status' };
+  | { op:'import-company-preview'; bundle:unknown; conflictPolicy:ImportConflictView }
+  | { op:'import-company-apply'; bundle:unknown; conflictPolicy:ImportConflictView; digest:string }
+  | { op:'coding-state' }
+  | { op:'grant-create'; input:ProjectGrantInputView }
+  | { op:'grant-revoke'; id:string }
+  | { op:'merge-decide'; jobId:string; gateId:string; revision:number; digest:string; accept:boolean }
+  | { op:'bridge-status' }
+  | { op:'bridge-probe'; endpoint:string; paperclipCompanyId:string; paperclipProjectId:string; credentialRef?:string|null }
+  | { op:'bridge-bind'; kind:BridgeBindingView['kind']; localId:string; remoteId:string; authority:'nexora'|'paperclip' }
+  | { op:'bridge-reconcile'; bindingId:string }
+  | { op:'bridge-transfer'; bindingId:string; toAuthority:'nexora'|'paperclip'; reason:string }
+  | { op:'phone-import-preview'; items:LegacyPhoneNoteView[]; conflictPolicy:'skip'|'rename' }
+  | { op:'phone-import-apply'; items:LegacyPhoneNoteView[]; conflictPolicy:'skip'|'rename'; digest:string };
 export type Reply<C extends TeamCommand> = C extends { op: 'state' } ? Summary :
   C extends { op: 'file' } ? Artifact & FileInfo : C extends {op:'ask'|'plan'} ? TeamPlan :
   C extends {op:'report'} ? UsageReport : C extends {op:'budget-review'} ? BudgetDecision :
@@ -215,9 +291,20 @@ export type Reply<C extends TeamCommand> = C extends { op: 'state' } ? Summary :
   C extends {op:'digest'} ? MorningDigestView :
   C extends {op:'evidence'} ? EvidenceTraceView :
   C extends {op:'dry-run'} ? { dryRun: true; sideEffects: 0; lowCostMode: boolean; company: string; demo: boolean; totalFils: number; formattedAed: string; planDigest: string } :
-  C extends {op:'skills'} ? Array<{ id: string; slug: string; version: number; name: string; state: string; duties: Duty[]; requestedRights: string[] }> :
+  C extends {op:'skills'} ? SkillRecordView[] :
+  C extends {op:'skill-preview'} ? SkillPreviewView :
+  C extends {op:'skill-draft'|'skill-control'} ? SkillRecordView :
   C extends {op:'export-company'} ? { format: 'nexora-company-bundle-v1'; secretsIncluded: false; bundleSha256: string; sourceCompany: { name: string }; staff: unknown[]; skills: unknown[] } :
+  C extends {op:'import-company-preview'} ? CompanyImportPreviewView :
+  C extends {op:'import-company-apply'} ? { importedStaff: number; importedSkills: number; skipped: number; idMap: Record<string, string> } :
+  C extends {op:'coding-state'} ? { grants: ProjectGrantView[]; jobs: CodingJobView[] } :
+  C extends {op:'grant-create'|'grant-revoke'} ? ProjectGrantView :
+  C extends {op:'merge-decide'} ? CodingJobView :
   C extends {op:'bridge-status'} ? BridgeStatusView :
+  C extends {op:'bridge-probe'} ? BridgeStatusView['config'] :
+  C extends {op:'bridge-bind'|'bridge-reconcile'|'bridge-transfer'} ? BridgeBindingView :
+  C extends {op:'phone-import-preview'} ? PhoneImportPreviewView :
+  C extends {op:'phone-import-apply'} ? { imported: number; skipped: number; docIds: string[] } :
   C extends {op:'execute'} ? {id:string; duplicate:boolean} : C extends {op:'usage'} ? string : { ok: true };
 export interface TeamClient {
   request<C extends TeamCommand>(command: C): Promise<Reply<C>>;

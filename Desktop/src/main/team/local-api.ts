@@ -13,8 +13,8 @@ const assets: Record<string,string> = {
 };
 const prefix='/api/v1/';
 const pairLife=120000,sessionLife=1800000;
-const read=new Set(['state','plan','ask','usage','file','report','adapters','benchmark','digest','evidence','dry-run','skills','bridge-status']);
-const owner=new Set([...read,'execute','retry','stop','decide','edit','comment','wake','export-company']);
+const read=new Set(['state','plan','ask','usage','file','report','adapters','benchmark','digest','evidence','dry-run','skills','bridge-status','coding-state']);
+const owner=new Set([...read,'execute','retry','stop','decide','edit','comment','wake','export-company','merge-decide','phone-import-preview','phone-import-apply']);
 const csp="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'none'";
 function headers(response:ServerResponse) {
   response.setHeader('Content-Security-Policy',csp);
@@ -191,7 +191,7 @@ export async function openLocalApi(team:TeamEngine,workspace:string,files:Conten
     }
     if(action==='command' && method==='POST'){
       if(!(session.actor.role==='owner'?owner:read).has(input.op))deny(403,'This action requires additional owner rights.');
-      return send(res,200,team.command(session.actor,input as TeamCommand));
+      return send(res,200,await team.commandAsync(session.actor,input as TeamCommand));
     }
     if(action==='events'&&method==='GET'){
       if(streams.size>=24)deny(429,'Close an unused tab and reconnect.');
