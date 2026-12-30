@@ -1,13 +1,14 @@
 import React,{useCallback,useEffect,useRef,useState} from 'react';
 import type {Summary,TeamClient,TeamCommand,WorkOrder} from '../shared/team';
 import {aed,Blank,Brand,Button,Icon,message,PairLine,short,Stat,Tag,when,type Glyph} from './ui';
+import {People} from './People';
 import {Compose} from './Compose';
 import {RunView,saveOutput,type Dispatch} from './RunView';
 
 const sections={work:'Work orders',review:'Reviews',people:'People',money:'Usage',settings:'Settings'} as const;
 type Section=keyof typeof sections;
 type View=Section|'new'|'run';
-const live=['leased','running'];
+
 const lane=(g:WorkOrder)=>g.status==='awaiting_approval'||g.status==='needs_review'?'Review':
   ['succeeded','cancelled','expired'].includes(g.status)?'Closed':'In progress';
 
@@ -48,29 +49,6 @@ function WorkList({state,open,compose,review,more,previous}:{
       <Button disabled={!previous} onClick={previous}>Newer</Button><Button disabled={!more} onClick={more}>Older</Button>
     </div>}
   </>;
-}
-function People({state,dispatch,manage}:{state:Summary;dispatch:Dispatch;manage:boolean}){
-  return <section className="nx-stack">
-    <div className="nx-panel"><span className="nx-kicker">Reporting line</span><h3>Workspace owner → local planner → specialists</h3>
-      <p>Every assignment has a separate session. The planner can prepare work and request a review. Only the owner can accept it.</p></div>
-    {state.staff.map(p=>{
-      const active=state.tasks.find(t=>t.spec.staff.id===p.id&&live.includes(t.status));
-      const model=state.profiles.find(m=>m.id===p.profile);
-      const recent=state.events.find(e=>e.actor===p.id);
-      return <details className="nx-panel nx-person" key={p.id}>
-        <summary><span className="nx-glyph"><Icon name={p.duty}/></span><div><b>{p.name}</b>
-          <small>{p.profile} · v{p.version}</small></div><span className="nx-tag">{!p.active?'Suspended':active?'Working':'Available'}</span></summary>
-        <p>{p.brief}</p>
-        <PairLine label="Assignment">{active?.spec.title??'No visible active step'}</PairLine>
-        <PairLine label="Selected by">{active?.spec.reason??'Employee binding'}</PairLine>
-        <PairLine label="Profile">{model?.instance} · {model?.model}</PairLine>
-        <PairLine label="Scope">{p.memory} · {p.tools.join(', ')}</PairLine>
-        <PairLine label="Last event">{recent?.detail??'No activity on this page'}</PairLine>
-        <PairLine label="Limits">{p.concurrency} at a time · {p.maxMs/1000}s</PairLine>
-        {manage&&<Button onClick={()=>dispatch({op:'staff',id:p.id,version:p.version,patch:{active:!p.active}})}>{p.active?'Suspend employee':'Restore employee'}</Button>}
-      </details>;
-    })}
-  </section>;
 }
 function Costs({state,client}:{state:Summary;client:TeamClient}){
   const [problem,set]=useState('');
@@ -198,7 +176,7 @@ export function Board({client,desktop=false,logout}:{client:TeamClient;desktop?:
       {active&&view==='new'&&<Compose client={client} state={state} offline={offline} onClose={()=>navigate('work')} onRun={id=>navigate('run',id)}/>}
       {active&&view==='run'&&(goal?<RunView key={goal.id} state={state} order={goal} client={client} dispatch={dispatch} back={()=>navigate('work')} busy={busy||offline}/>:
         <p role="status">Loading work order…</p>)}
-      {active&&view==='people'&&<People state={state} dispatch={dispatch} manage={manage}/>}
+      {active&&view==='people'&&<People state={state} client={client} dispatch={dispatch} manage={manage}/>}
       {active&&view==='money'&&<Costs state={state} client={client}/>}
       {view==='settings'&&<Settings state={state} manage={manage} dispatch={dispatch}/>}
     </div>

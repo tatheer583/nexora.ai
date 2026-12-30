@@ -78,7 +78,7 @@ export function validateGraph(nodes: {key:string;depends:string[]}[], maxDepth =
 }
 
 export function normalize(input: WorkRequest): WorkRequest {
-  only(input,['brief','overrides','priority','deadlineMs']);
+  only(input,['brief','overrides','assignees','priority','deadlineMs']);
   const b = input.brief;
   only(b,['company','goal','products','rates','demo']);
   check(typeof b.demo === 'boolean', 'Choose sample or own brief.');
@@ -101,12 +101,18 @@ export function normalize(input: WorkRequest): WorkRequest {
     only(input.overrides, duties);
     for (const k of duties) if (Object.hasOwn(input.overrides,k)) overrides[k] = identifier(input.overrides[k]);
   }
-  return {brief, overrides, priority:numberIn(input.priority ?? 1,0,3), deadlineMs:numberIn(input.deadlineMs ?? 1800000,10000,86400000)};
+  // Omission must retain the canonical hash of v5 requests after upgrade.
+  const assignees:WorkRequest['assignees']={};
+  if(input.assignees!==undefined){
+    only(input.assignees,duties);
+    for(const k of duties)if(Object.hasOwn(input.assignees,k))assignees[k]=identifier(input.assignees[k]);
+  }
+  return {brief, overrides,...(Object.keys(assignees).length?{assignees}:{}), priority:numberIn(input.priority ?? 1,0,3), deadlineMs:numberIn(input.deadlineMs ?? 1800000,10000,86400000)};
 }
 export function selectProfile(staff: Staff, profiles: Profile[], override?: string, companyDefault?: string) {
   const requested = override ?? (staff.profile || companyDefault);
   const profile = profiles.find(p=>p.id===requested);
-  check(staff.active && staff.tools.includes(staff.duty), 'Assignment suspended. Review employees.');
+  check(!staff.revoked && staff.active && staff.tools.includes(staff.duty), 'Assignment suspended. Review employees.');
   check(profile && profile.enabled && staff.allowed.includes(profile.id) && profile.skills.includes(staff.duty),
     'Selected profile is not available for this employee.');
   check(profile.engine === 'local' && profile.id === 'offline-' + staff.duty, 'This execution route is not authorized.');
@@ -115,8 +121,13 @@ export function selectProfile(staff: Staff, profiles: Profile[], override?: stri
 export function buildPlan(work: WorkRequest, config: TeamConfig): TeamPlan {
   const input = normalize(work);
   const steps = duties.map((key,i): PlanStep => {
-    const staff = config.staff.find(s=>s.duty===key);
-    check(staff,'No employee assigned.');
+    const who=input.assignees?.[key];
+    const found = config.staff.find(s=>s.duty===key && (who?s.id===who:s.primary!==false));
+    check(found,'No employee assigned.');
+    // Pinning only affects display order, never a signed-off plan or running lease.
+    const {pinned:_pinned,...staff}=found;
+    const remaining=input.deadlineMs!;
+    check(remaining>=10000 && staff.maxMs>0 && staff.tools.includes(key),'Check the employee time and tool limits.');
     return {
       key, title:['Build a responsive catalog','Prepare the AED quote','Verify both deliverables'][i],
       depends:key==='review'?['catalog','estimate']:[], staff,

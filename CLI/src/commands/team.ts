@@ -21,6 +21,11 @@ const help = [
   '  pause | resume          Suspend/resume independent work',
   '  settings --in FILE      Change the local policy with an explicit JSON patch',
   '  staff --id ID --version N --in PATCH.json',
+  '  test-staff | history --id ID',
+  '  staff-control --id ID --version N --action revoke|restore|rollback [--target N]',
+  '  propose-hire --id TEMPLATE_ID --name NAME',
+  '  decide-hire --id REQUEST_ID --digest SHA --choice accept|reject',
+  '  reassign --task ID --version REVISION --fence N --employee ID --reason TEXT',
   '  decide --id ID --version N --digest SHA --choice accept|reject',
   '  edit --id ID --version N --in FILE   JSON proposal and integer quoteFils',
   '  export --goal ID --out NEW_FOLDER    Save checked revisions for manual review',
@@ -34,6 +39,9 @@ const help = [
 const flags:Record<string,string[]> = {
   init:['company'],enable:[],disable:[],pause:[],resume:[],'web-on':[],'web-off':[],
   settings:['in'],staff:['id','version','in'],status:['goal','before','limit'],doctor:[],
+  'test-staff':['id'],history:['id'],'staff-control':['id','version','action','target'],
+  'propose-hire':['id','name'],'decide-hire':['id','digest','choice'],
+  reassign:['task','version','fence','employee','reason'],
   employees:[],projects:['before','limit'],queue:['goal'],approvals:['goal'],schedule:[],budget:[],
   plan:['sample','in'],ask:['sample','in'],run:['sample','in','id','digest','wait'],
   stop:['goal'],retry:['goal'],process:[],export:['goal','out'],usage:['goal','format','out'],
@@ -130,6 +138,21 @@ async function actionFor(team:TeamEngine,actor:Actor,name:string,v:Args) {
       rendererAvailable:Boolean(localBrowser()),externalExecution:false,localOnly:true};
     case 'employees':return read().staff;
     case 'staff':return send({op:'staff',id:get('id'),version:Number(get('version')),patch:jsonFile(v)});
+    case 'test-staff':case 'history':return send({op:name,id:get('id')});
+    case 'propose-hire':return send({op:name,id:get('id'),name:get('name')});
+    case 'decide-hire':{
+      const choice=get('choice');
+      check(choice==='accept'||choice==='reject','Choose accept or reject.');
+      return send({op:name,id:get('id'),digest:get('digest'),accept:choice==='accept'});
+    }
+    case 'staff-control':{
+      const action=get('action');
+      check(action==='revoke'||action==='restore'||action==='rollback','Choose revoke, restore or rollback.');
+      check((action==='rollback')===(v.target!==undefined),'Specify --target only for rollback.');
+      return send({op:name,id:get('id'),version:Number(get('version')),action,target:v.target?Number(get('target')):undefined});
+    }
+    case 'reassign':return send({op:name,task:get('task'),revision:Number(get('version')),
+      fence:Number(get('fence')),employee:get('employee'),reason:get('reason')});
     case 'projects':return read().goals;
     case 'queue':return read().tasks;
     case 'schedule':return {enabled:read().policy.schedules,items:[]};

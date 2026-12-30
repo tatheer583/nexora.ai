@@ -1,3 +1,4 @@
+import {HandoffForm} from './People';
 import React,{useEffect,useState} from 'react';
 import type {Artifact,FileInfo,Review,Summary,TeamClient,TeamCommand,WorkOrder} from '../shared/team';
 import {aed,Button,decimal,fromDecimal,Icon,message,PairLine,short,Stat,Tag,when} from './ui';
@@ -120,9 +121,10 @@ export function RunView({state,client,order,dispatch,back,busy}:{state:Summary;c
       <div className="nx-stack">
         <section className="nx-panel">
           <div className="nx-row"><h3>Assignments</h3><small>Local templates</small></div>
-          {order.plan.steps.map(s=>{
-            const t=tasks.find(t=>t.key===s.key);
+          {order.plan.steps.map(original=>{
+            const t=tasks.find(t=>t.key===original.key);
             if(!t)return null;
+            const s=t.spec;
             const taskAttempts=attempts.filter(a=>a.task===t.id);
             return <details className="nx-task" key={t.id}>
               <summary><span className="nx-glyph"><Icon name={s.key}/></span>
@@ -137,6 +139,15 @@ export function RunView({state,client,order,dispatch,back,busy}:{state:Summary;c
               <PairLine label="Employee">{s.staff.id} · v{s.staff.version}</PairLine>
               <PairLine label="Last event">{events.find(e=>e.task===t.id)?.detail??'Waiting to start'}</PairLine>
               <PairLine label="Verified files">{files.filter(f=>f.task===t.id).map(f=>f.name).join(', ')||'None yet'}</PairLine>
+              {canAct&&state.actor.id==='local-owner'&&['queued','blocked','running','leased','retry_wait'].includes(t.status)&&
+                <HandoffForm state={state} t={t} dispatch={dispatch} key={t.revision}/>}
+              {state.handoffs.filter(h=>h.task===t.id).map(h=><details className="nx-fold" key={h.id}>
+                <summary>Handoff · v{h.revision} · {when(h.at)}</summary>
+                <p>{h.from} → {h.to} · {h.reason}</p>
+                <PairLine label="Verified files">{h.files.map(f=>f.name).join(', ')||'None'}</PairLine>
+                <PairLine label="Next">{h.next}</PairLine>
+                <PairLine label="Approved tools">{h.scope.join(', ')}</PairLine>
+              </details>)}
               {taskAttempts.map(a=><div key={a.session} className="nx-soft">
                 <strong>{a.status} · {short(a.session)}</strong>
                 <PairLine label="Requested">{a.requested}</PairLine>

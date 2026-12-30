@@ -15,7 +15,7 @@ const sample:Input={
   ...SAMPLE_BRIEF,products:SAMPLE_BRIEF.products.map(p=>({...p,price:decimal(p.fils)})),
   rates:SAMPLE_BRIEF.rates.map(r=>({item:r.item,hours:String(r.hours),price:decimal(r.filsPerHour)})),
 };
-function prepare(form:Input,overrides:WorkRequest['overrides']):WorkRequest {
+function prepare(form:Input,overrides:WorkRequest['overrides'],assignees:WorkRequest['assignees']):WorkRequest {
   const brief={
     company:form.company.trim(),goal:form.goal.trim(),demo:form.demo,
     products:form.products.map(p=>({name:p.name.trim(),description:p.description.trim(),fils:fromDecimal(p.price)})),
@@ -25,7 +25,7 @@ function prepare(form:Input,overrides:WorkRequest['overrides']):WorkRequest {
   if(brief.products.some(p=>!p.name||!p.description||!Number.isSafeInteger(p.fils)))throw Error('Check product names, descriptions and AED prices.');
   if(brief.rates.some(r=>!r.item||!Number.isInteger(r.hours)||r.hours<1||!Number.isSafeInteger(r.filsPerHour)||r.filsPerHour<1))
     throw Error('Add a service, whole hours and an hourly price for each rate.');
-  return {brief,overrides};
+  return {brief,overrides,...(assignees&&Object.keys(assignees).length?{assignees}:{})};
 }
 function overridesFor(overrides:WorkRequest['overrides'],k:Duty,value:string) {
   const next={...overrides};
@@ -37,6 +37,7 @@ export function Compose({client,state,onRun,onClose,offline}:{
   client:TeamClient;state:Summary;onRun:(id:string)=>void;onClose:()=>void;offline:boolean;
 }) {
   const [form,set]=useState<Input>(blank);
+  const [assignees,setPeople]=useState<WorkRequest['assignees']>({});
   const [overrides,setOverrides]=useState<WorkRequest['overrides']>({});
   const [view,setView]=useState<{plan:TeamPlan;work:WorkRequest;readOnly:boolean}|null>(null);
   const [error,setError]=useState('');
@@ -51,7 +52,7 @@ export function Compose({client,state,onRun,onClose,offline}:{
   async function preview(readOnly:boolean) {
     setBusy(true);setError('');
     try{
-      const work=prepare(form,overrides);
+      const work=prepare(form,overrides,assignees);
       const plan=await client.request({op:readOnly?'ask':'plan',work});
       setView({plan,work,readOnly});focusTitle();
     }catch(e){setDetails(true);setError(message(e));}
@@ -117,12 +118,27 @@ export function Compose({client,state,onRun,onClose,offline}:{
       <Button icon="plus" disabled={form.rates.length>=20} onClick={()=>update({...form,rates:[...form.rates,blank.rates[0]]})}>Add service</Button>
     </details>
     <details className="nx-fold"><summary>Choose work profiles</summary>
-      {state.staff.map(p=><label key={p.id}>{p.name}
+      {state.staff.filter(p=>p.primary!==false).map(base=>{
+        const p=state.staff.find(s=>s.duty===base.duty&&s.id===assignees?.[base.duty])??base;
+        return <div className="nx-soft" key={base.id}>
+        <label>Specialist · {base.duty}
+          <select value={assignees?.[base.duty]??''} onChange={e=>{
+            setPeople(overridesFor(assignees,base.duty,e.target.value));
+            setOverrides(overridesFor(overrides,base.duty,''));update(form);
+          }}>
+            <option value="">{base.name} · {base.active?'Default':'Inactive'}</option>
+            {state.staff.filter(s=>s.duty===base.duty&&s.primary===false&&s.active&&!s.revoked)
+              .map(s=><option key={s.id} value={s.id}>{s.name} · v{s.version}</option>)}
+          </select>
+        </label>
+        <label>Profile · {p.name}
         <select value={overrides?.[p.duty]??''} onChange={e=>{setOverrides(overridesFor(overrides,p.duty,e.target.value));update(form);}}>
           <option value="">Employee setting · {p.profile}</option>
           {state.profiles.filter(s=>s.enabled&&p.allowed.includes(s.id)).map(s=><option key={s.id} value={s.id}>{s.model}</option>)}
         </select>
-      </label>)}
+        </label>
+        </div>;
+      })}
     </details>
     {alert}
     <div className="nx-actions"><Button tone="solid" icon="next" disabled={offline||busy} onClick={()=>preview(false)}>Review plan</Button>

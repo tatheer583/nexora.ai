@@ -1,13 +1,14 @@
 import { randomUUID } from 'node:crypto';
-import type { Actor, Policy, Reply, Staff, TeamCommand, WorkOrder } from '../../shared/team';
-import { buildPlan, check, digest, identifier, normalize, numberIn, only, rules, safeText, TeamError } from './plan';
+import type { Actor, Policy, Reply, Handoff, TeamCommand, WorkOrder } from '../../shared/team';
+import { buildPlan, check, digest, identifier, normalize, numberIn, only, rules, safeText, selectProfile, TeamError } from './plan';
+import { decideHire, history, propose, testStaff, updatePerson } from './roster';
 import { TeamQueue } from './queue';
 import { decide, editReview } from './review';
 import { usageExport } from './ledger';
 import type { TeamStore } from './store';
 
 export const localOwner = (workspace:string):Actor => ({id:'local-owner',role:'owner',workspace});
-const readOps = new Set(['state','file','usage','plan','ask']);
+const readOps = new Set(['state','file','usage','plan','ask','history','test-staff']);
 const ok={ok:true} as const;
 
 export class TeamEngine extends TeamQueue {
@@ -30,6 +31,8 @@ export class TeamEngine extends TeamQueue {
       case 'plan': return buildPlan(cmd.work,config);
     }
     check(actor.role==='owner' && ws.role==='owner','Owner permission required.');
+    if(cmd.op==='history')return history(s,cmd.id);
+    if(cmd.op==='test-staff')return testStaff(s,cmd.id);
     if(cmd.op==='policy')return this.configure(s,actor,cmd.patch);
     if(cmd.op==='stop'){
       const g=s.get('goals',cmd.goal);
@@ -38,9 +41,15 @@ export class TeamEngine extends TeamQueue {
       s.event(actor.id,'cancelled',g.reason,g.id);return ok;
     }
     check(config.policy.enabled,'Enable independent work in this company first.');
-    if(cmd.op==='staff')return this.updateStaff(s,actor,cmd);
+    if(cmd.op==='staff'||cmd.op==='staff-control'){
+      if(updatePerson(s,actor,cmd))this.hold(s,'Employee changed. Review assignments.',cmd.id);
+      return ok;
+    }
     check(!ws.globalPaused && !config.policy.paused,'Work is paused. Resume first.');
     switch (cmd.op) {
+      case 'propose-hire': return propose(s,actor,cmd.id,cmd.name);
+      case 'decide-hire': decideHire(s,actor,cmd);return ok;
+      case 'reassign': return this.reassign(s,actor,cmd);
       case 'execute': {
         const trigger=identifier(cmd.trigger),input=normalize(cmd.work);
         const requestHash=digest(input);
@@ -100,22 +109,44 @@ export class TeamEngine extends TeamQueue {
     s.writeConfig(cfg);s.event(actor.id,'policy','Updated '+Object.keys(patch).join(', '));
     return ok;
   }
-  private updateStaff(s:TeamStore, actor:Actor, cmd:Extract<TeamCommand,{op:'staff'}>) {
-    const cfg=s.config();
-    const person=cfg.staff.find(p=>p.id===cmd.id);
-    check(person && person.version===cmd.version,'Employee settings changed. Refresh first.');
-    only(cmd.patch,['active','name','maxMs','profile','brief']);
-    const p:Partial<Staff> = cmd.patch;
-    if(p.active!==undefined)check(typeof p.active==='boolean','Invalid employee status.');
-    if(p.name!==undefined)p.name=safeText(p.name,60,'employee name');
-    if(p.brief!==undefined)p.brief=safeText(p.brief,500,'responsibility');
-    if(p.maxMs!==undefined)numberIn(p.maxMs,1000,120000);
-    if(p.profile!==undefined)check(person.allowed.includes(p.profile),'Unapproved profile.');
-    check(Object.keys(p).length>0,'Specify a change.');
-    this.hold(s,'Employee changed. Review assignments.',person.id);
-    Object.assign(person,p);person.version++;
-    s.writeConfig(cfg);
-    s.event(actor.id,'staff','Updated '+person.id+' · revision '+person.version);
+  private reassign(s:TeamStore,actor:Actor,cmd:Extract<TeamCommand,{op:'reassign'}>){
+    const cfg=s.config(),t=s.get('tasks',cmd.task),g=s.get('goals',t.goal);
+    check(t.revision===cmd.revision && t.fence===cmd.fence,'Assignment changed. Refresh first.');
+    check(['queued','blocked','running','leased','retry_wait'].includes(t.status)&&
+      ['queued','blocked','running','retry_wait'].includes(g.status)&&this.clock()<g.deadline,'Step already closed or expired.');
+    const staff=cfg.staff.find(p=>p.id===cmd.employee);
+    check(staff?.duty===t.key,'Choose a specialist with the right skill.');
+    check(staff.id!==t.spec.staff.id||staff.version!==t.spec.staff.version,'Select a different employee or updated version.');
+    const selected=selectProfile(staff,cfg.profiles);
+    const reason=safeText(cmd.reason,300,'reason');
+    const files=s.rows('files','AND goal=?',g.id);
+    for(const f of files)s.file(f.id);
+    const tasks=s.rows('tasks','AND goal=?',g.id);
+    const revision=t.revision+1;
+    check(revision<=12,'Too many handoffs. Review the original brief.');
+    const used=s.rows('attempts','AND goal=?',g.id).reduce((sum,a)=>sum+(a.cost?.cashMicros??a.reserved),0);
+    const handoff:Handoff={
+      id:randomUUID(),workspace:s.workspace,goal:g.id,task:t.id,at:s.clock(),revision,
+      from:t.spec.staff.id,to:staff.id,actor:actor.id,reason,scope:[...staff.tools],
+      remainingMicros:Math.max(0,cfg.policy.runMicros-used),commit:null,
+      files:files.map(({id,name,sha256})=>({id,name,sha256})),
+      completed:tasks.filter(step=>step.status==='succeeded').map(step=>step.key),
+      references:[g.plan.digest],openQuestions:tasks.filter(x=>x.status==='blocked').map(x=>x.reason),
+      pendingEffects:[],next:'Run the reassigned step in a fresh session and wait for verification.',
+    };
+    this.fence(s,t,'cancelled','Previous assignment withdrawn.');
+    const prior=t.revision;
+    t.revision=revision;t.attempt=0;t.session=null;t.started=null;t.finished=null;t.nextAt=this.clock();
+    t.spec={...t.spec,staff,...selected,reason:'Owner reassignment'};
+    t.status='queued';t.reason='New assignment approved.';s.task(t,t.fence,prior);
+    s.run('INSERT INTO team_handoffs VALUES (?,?,?,?,?,?)',s.workspace,handoff.id,g.id,t.id,revision,JSON.stringify(handoff));
+    for(const other of tasks){
+      if(other.spec.depends.includes(t.key)&&other.status==='blocked'&&!other.attempt){
+        other.status='queued';other.reason='Waiting for reassigned inputs.';s.task(other);
+      }
+    }
+    g.status='queued';g.reason='Owner approved a new assignment.';s.goal(g);
+    s.event(actor.id,'handoff','Revision '+revision+' assigned to '+staff.name+'.',g.id,t.id);
     return ok;
   }
 }

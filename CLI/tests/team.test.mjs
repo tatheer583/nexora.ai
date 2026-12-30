@@ -29,6 +29,13 @@ test('team CLI: explicit database, opt-in, plan digest, identity, retry and stop
   good('enable');
   assert.equal(good('doctor').integrity,true);
   assert.equal(good('employees').length,3);
+  assert.equal(good('test-staff','--id','team-catalog').invoked,false);
+  const hire=good('propose-hire','--id','team-catalog','--name','Morning Studio');
+  good('decide-hire','--id',hire.id,'--digest',hire.digest,'--choice','accept');
+  const studio=good('employees').find(e=>e.name==='Morning Studio');
+  assert.equal(studio.active,false);
+  good('staff-control','--id',studio.id,'--version','1','--action','revoke');
+  assert.equal(good('history','--id',studio.id)[0].record.revoked,true);
   const result=good(...run);
   assert.deepEqual(good(...run),{id:result.id,duplicate:true});
   assert.equal(good('queue').length,3);

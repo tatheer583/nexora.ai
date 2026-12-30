@@ -36,7 +36,7 @@ test('team v1: legacy workspaces stay off, Ask / Plan have no side effects and e
   assert.throws(()=>start(f),/enable/i);
   assert.throws(()=>start(f,'wrong-model',{...work(),overrides:{catalog:'bogus'}}),/profile/i);
   assert.deepEqual(f.request({op:'state'}),before);
-  assert.equal(f.db.getSchemaVersion(),5);
+  assert.equal(f.db.getSchemaVersion(),nx.LATEST_SCHEMA_VERSION);
 });
 test('team v1: validate DAG before any write',()=>{
   assert.throws(()=>nx.validateGraph([{key:'a',depends:['x']}]),/missing/i);

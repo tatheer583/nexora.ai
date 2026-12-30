@@ -3,7 +3,7 @@ import type { DesktopDatabase } from '../db';
 import type { Actor, Artifact, Attempt, FileInfo, Observation, Review, Summary, TeamCommand, WorkItem, WorkOrder } from '../../shared/team';
 import { check, defaults, hash, identifier, numberIn, type TeamConfig } from './plan';
 
-type Rows = {goals:WorkOrder; tasks:WorkItem; attempts:Attempt; reviews:Review; files:FileInfo};
+type Rows = {hires:import('../../shared/team').Hire; handoffs:import('../../shared/team').Handoff;goals:WorkOrder; tasks:WorkItem; attempts:Attempt; reviews:Review; files:FileInfo};
 type Table = keyof Rows;
 const json = JSON.stringify;
 export const evidenceBytes = (file:Artifact) => Buffer.from(file.content,file.encoding ?? 'utf8');
@@ -95,6 +95,8 @@ export class TeamStore {
       (cmd.goal?'AND goal=? ':'')+'ORDER BY id DESC LIMIT 100',this.workspace,...(cmd.goal?[cmd.goal]:[])) as unknown as Observation[];
     return {version:1,workspace:this.workspace,actor,company:ws.companyName,globalPaused:ws.globalPaused,
       ...this.config(),now:this.clock(),seq:this.seq(),goals,hasMore,events,
+      hires:this.rows('hires',"AND state='pending' ORDER BY rowid DESC LIMIT 30"),
+      handoffs:this.rows('handoffs',clause+' ORDER BY rowid DESC',...ids),
       nextCursor:hasMore? Number(this.query('SELECT rowid FROM team_goals WHERE workspace=? AND id=?',this.workspace,ids.at(-1))[0].rowid):null,
       tasks:this.rows('tasks',clause,...ids),attempts:this.rows('attempts',clause+' ORDER BY started DESC',...ids),
       files:this.rows('files',clause,...ids),reviews:this.rows('reviews',clause+' ORDER BY revision DESC',...ids),

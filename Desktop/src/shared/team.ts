@@ -12,6 +12,7 @@ export interface Profile {
 }
 export interface Staff {
   id: string; name: string; duty: Duty; manager: string; version: number; active: boolean;
+  pinned?: boolean; revoked?: boolean; primary?: boolean;
   profile: string; allowed: string[]; brief: string; sourceEmployee: string | null;
   maxMs: number; tools: string[]; memory: 'assigned-inputs'; concurrency: number;
 }
@@ -67,18 +68,36 @@ export type Policy = {
   dailyMicros: number; monthlyMicros: number; runMicros: number; projectMicros: number;
   employeeMicros: number; modelMicros: number; strict: boolean;
 }
+export interface Hire {
+  id:string; workspace:string; source:string; version:number; proposal:Staff; digest:string;
+  action:'create_inactive_staff'; expires:number; created:number; proposer:string;
+  state:'pending'|'accepted'|'rejected'|'expired'; decidedBy?:string; decidedAt?:number;
+}
+export interface StaffVersion { at:number; actor:string; action:string; record:Staff }
+export interface Handoff {
+  id:string; workspace:string; goal:string; task:string; at:number; revision:number; from:string; to:string;
+  reason:string; scope:string[]; remainingMicros:number; commit:string|null; actor:string; completed:Duty[];
+  files:{id:string;name:string;sha256:string}[]; references:string[]; pendingEffects:string[];
+  openQuestions:string[]; next:string;
+}
 export interface Summary {
   version: 1; workspace: string; company: string; actor: Actor; policy: Policy; globalPaused: boolean;
+  hires: Hire[]; handoffs: Handoff[];
   now: number; seq: number; profiles: Profile[]; staff: Staff[]; goals: WorkOrder[]; tasks: WorkItem[]; files: FileInfo[];
   reviews: Review[]; events: Observation[]; attempts: Attempt[]; hasMore: boolean; nextCursor: number | null; service: boolean;
 }
-export type WorkRequest = { brief: Brief; overrides?: Partial<Record<Duty, string>>; priority?: number; deadlineMs?: number };
+export type WorkRequest = { brief: Brief; assignees?: Partial<Record<Duty,string>>; overrides?: Partial<Record<Duty, string>>; priority?: number; deadlineMs?: number };
 export type TeamCommand =
   | { op: 'state'; before?: number; limit?: number; goal?: string }
   | { op: 'plan' | 'ask'; work: WorkRequest }
   | { op: 'execute'; work: WorkRequest; trigger: string; digest: string }
   | { op: 'policy'; patch: Partial<Policy> }
   | { op: 'staff'; id: string; version: number; patch: Partial<Staff> }
+  | { op:'staff-control'; id:string; version:number; action:'revoke'|'restore'|'rollback'; target?:number }
+  | { op:'test-staff'|'history'; id:string }
+  | { op:'propose-hire'; id:string; name:string }
+  | { op:'decide-hire'; id:string; digest:string; accept:boolean }
+  | { op:'reassign'; task:string; revision:number; fence:number; employee:string; reason:string }
   | { op: 'stop' | 'retry'; goal: string }
   | { op: 'decide'; id: string; revision: number; digest: string; accept: boolean }
   | { op: 'edit'; id: string; revision: number; quoteFils: number; proposal: string }
@@ -86,6 +105,8 @@ export type TeamCommand =
   | { op: 'usage'; format: 'csv' | 'json'; goal?: string };
 export type Reply<C extends TeamCommand> = C extends { op: 'state' } ? Summary :
   C extends { op: 'file' } ? Artifact & FileInfo : C extends {op:'ask'|'plan'} ? TeamPlan :
+  C extends {op:'propose-hire'} ? Hire : C extends {op:'history'} ? StaffVersion[] :
+  C extends {op:'test-staff'} ? {status:'profile_checked';instance:string;model:string;invoked:false} :
   C extends {op:'execute'} ? {id:string; duplicate:boolean} : C extends {op:'usage'} ? string : { ok: true };
 export interface TeamClient {
   request<C extends TeamCommand>(command: C): Promise<Reply<C>>;

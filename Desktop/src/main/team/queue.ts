@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Artifact, Attempt, WorkItem, WorkOrder } from '../../shared/team';
 import type { DesktopDatabase } from '../db';
+import { expireHires } from './roster';
 import { TeamStore } from './store';
 import { check, digest, selectProfile, TeamError } from './plan';
 import { capacity, LOCAL_USAGE } from './ledger';
@@ -91,14 +92,15 @@ export class TeamQueue {
   protected hold(s:TeamStore,reason:string,person?:string) {
     for(const t of s.rows('tasks',activeQuery)) {
       if(person && t.spec.staff.id!==person)continue;
-      this.fence(s,t,person?'blocked':'queued',reason);
+      if(person){this.block(s,t,reason);continue;}
+      this.fence(s,t,'queued',reason);
       const g=s.get('goals',t.goal);
-      g.status=person?'blocked':'queued';g.reason=reason;s.goal(g);
+      g.status='queued';g.reason=reason;s.goal(g);
     }
   }
   private recover(s:TeamStore) {
     const now=this.clock();
-    expire(s);
+    expire(s);expireHires(s);
     const ws=this.db.getWorkspace(s.workspace)!;
     const policy=s.config().policy;
     if (!policy.enabled || policy.paused || ws.globalPaused) {

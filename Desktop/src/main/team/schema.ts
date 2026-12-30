@@ -40,3 +40,20 @@ export const teamSchema: MigrationStep = {
     DROP TABLE team_attempts; DROP TABLE team_tasks; DROP TABLE team_goals;
     DROP TABLE team_leader; DROP TABLE team_config;`,
 };
+
+// Owners can recover assignments without mutating the plan or losing evidence.
+export const rosterSchema:MigrationStep={
+  version:6,name:'work_order_roster_and_handoffs',
+  upSql:`
+    CREATE TABLE team_staff_versions (${scoped}, employee TEXT NOT NULL, version INTEGER NOT NULL,
+      body TEXT NOT NULL,PRIMARY KEY(workspace,employee,version));
+    CREATE TABLE team_hires (${scoped}, id TEXT NOT NULL, state TEXT NOT NULL, body TEXT NOT NULL,
+      PRIMARY KEY(workspace,id));
+    CREATE INDEX team_hire_requests ON team_hires(workspace,state);
+    CREATE TABLE team_handoffs (${scoped}, id TEXT NOT NULL, goal TEXT NOT NULL, task TEXT NOT NULL,
+      revision INTEGER NOT NULL, body TEXT NOT NULL, PRIMARY KEY(workspace,id), UNIQUE(workspace,task,revision),
+      FOREIGN KEY(workspace,task) REFERENCES team_tasks(workspace,id) ON DELETE CASCADE);
+    CREATE INDEX team_handoff_history ON team_handoffs(workspace,goal);
+  `,
+  downSql:'DROP TABLE team_handoffs; DROP TABLE team_hires; DROP TABLE team_staff_versions;',
+};
