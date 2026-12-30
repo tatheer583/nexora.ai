@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { teamWorker } from '../../Desktop/src/team-worker.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const DIST = path.join(ROOT, 'dist');
@@ -25,6 +26,7 @@ await esbuild.build({
   external: ['node:sqlite', 'electron'],
   define: {
     __NEXORA_CLI_VERSION__: JSON.stringify(CLI_VERSION),
+    __TEAM_WORKER__: await teamWorker(),
   },
   sourcemap: false,
   minify: false,

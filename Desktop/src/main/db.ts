@@ -17,7 +17,8 @@ export interface SqliteDatabase {
   close(): void;
 }
 
-export const LATEST_SCHEMA_VERSION = 4;
+import { teamSchema } from './team/schema';
+export const LATEST_SCHEMA_VERSION = 5;
 
 function checkedTimeZone(value: string): string {
   if (typeof value === 'string' && isValidTimeZone(value.trim())) return value.trim();
@@ -547,6 +548,7 @@ export const MIGRATIONS: MigrationStep[] = [
       DROP TABLE IF EXISTS user_ai_models;
     `,
   },
+  teamSchema,
 ];
 
 export class DesktopDatabase {
@@ -590,6 +592,8 @@ export class DesktopDatabase {
     for (const step of allSteps) {
       if (step.version > current && step.version <= targetVersion) {
         this.transaction(() => {
+          // Another local client can complete this migration while we wait for the write lock.
+          if (this.getSchemaVersion() >= step.version) return;
           this.conn.exec(step.upSql);
           this.conn
             .prepare('INSERT OR REPLACE INTO schema_migrations(version, name, applied_at) VALUES(?, ?, ?)')
@@ -616,10 +620,10 @@ export class DesktopDatabase {
 
   private txDepth = 0;
 
-  public transaction<T>(fn: () => T): T {
+  public transaction<T>(fn: () => T, readSnapshot = false): T {
     const nested = this.txDepth > 0;
     const savepoint = `nexora_sp_${this.txDepth + 1}`;
-    this.conn.exec(nested ? `SAVEPOINT ${savepoint}` : 'BEGIN IMMEDIATE');
+    this.conn.exec(nested ? `SAVEPOINT ${savepoint}` : readSnapshot ? 'BEGIN DEFERRED' : 'BEGIN IMMEDIATE');
     this.txDepth += 1;
     try {
       const result = fn();

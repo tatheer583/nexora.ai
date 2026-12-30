@@ -70,7 +70,7 @@ export type Policy = {
 export interface Summary {
   version: 1; workspace: string; company: string; actor: Actor; policy: Policy; globalPaused: boolean;
   now: number; seq: number; profiles: Profile[]; staff: Staff[]; goals: WorkOrder[]; tasks: WorkItem[]; files: FileInfo[];
-  reviews: Review[]; events: Observation[]; attempts: Attempt[]; hasMore: boolean; service: boolean;
+  reviews: Review[]; events: Observation[]; attempts: Attempt[]; hasMore: boolean; nextCursor: number | null; service: boolean;
 }
 export type WorkRequest = { brief: Brief; overrides?: Partial<Record<Duty, string>>; priority?: number; deadlineMs?: number };
 export type TeamCommand =

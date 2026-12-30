@@ -1,0 +1,42 @@
+import type { MigrationStep } from '../db';
+
+// Composite keys retain the company boundary even when records are imported.
+// Tasks, approval payloads and immutable artifacts never share an external ID.
+const scoped = 'workspace TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE';
+export const teamSchema: MigrationStep = {
+  version: 5, name: 'local_work_orders_v1',
+  upSql: `
+    CREATE TABLE team_config (${scoped} PRIMARY KEY, policy TEXT NOT NULL, staff TEXT NOT NULL, profiles TEXT NOT NULL);
+    CREATE TABLE team_leader (singleton INTEGER PRIMARY KEY CHECK(singleton=1), owner TEXT NOT NULL, epoch INTEGER NOT NULL, until_ms INTEGER NOT NULL);
+    CREATE TABLE team_goals (${scoped}, id TEXT NOT NULL, trigger_id TEXT NOT NULL, request_hash TEXT NOT NULL,
+      status TEXT NOT NULL, priority INTEGER NOT NULL, updated INTEGER NOT NULL, body TEXT NOT NULL,
+      PRIMARY KEY(workspace,id), UNIQUE(workspace,trigger_id));
+    CREATE INDEX team_goals_recent ON team_goals(workspace,updated DESC);
+    CREATE TABLE team_tasks (${scoped}, id TEXT NOT NULL, goal TEXT NOT NULL, duty TEXT NOT NULL, status TEXT NOT NULL,
+      fence INTEGER NOT NULL, revision INTEGER NOT NULL, due INTEGER NOT NULL, body TEXT NOT NULL,
+      PRIMARY KEY(workspace,id), UNIQUE(workspace,goal,duty),
+      FOREIGN KEY(workspace,goal) REFERENCES team_goals(workspace,id) ON DELETE CASCADE);
+    CREATE INDEX team_queue ON team_tasks(workspace,status,due);
+    CREATE TABLE team_attempts (${scoped}, id TEXT NOT NULL, task TEXT NOT NULL, goal TEXT NOT NULL, fence INTEGER NOT NULL,
+      revision INTEGER NOT NULL, status TEXT NOT NULL, started INTEGER NOT NULL, body TEXT NOT NULL,
+      PRIMARY KEY(workspace,id), UNIQUE(workspace,task,fence),
+      FOREIGN KEY(workspace,task) REFERENCES team_tasks(workspace,id) ON DELETE CASCADE);
+    CREATE UNIQUE INDEX team_active ON team_attempts(workspace,task) WHERE status IN ('leased','running','unknown_remote');
+    CREATE UNIQUE INDEX team_accepted ON team_attempts(workspace,task,revision) WHERE status='succeeded';
+    CREATE INDEX team_cost_window ON team_attempts(workspace,started);
+    CREATE TABLE team_files (${scoped}, id TEXT NOT NULL, task TEXT NOT NULL, goal TEXT NOT NULL, name TEXT NOT NULL,
+      revision INTEGER NOT NULL, body TEXT NOT NULL, content TEXT NOT NULL, PRIMARY KEY(workspace,id),
+      UNIQUE(workspace,task,revision,name), FOREIGN KEY(workspace,task) REFERENCES team_tasks(workspace,id) ON DELETE CASCADE);
+    CREATE INDEX team_evidence ON team_files(workspace,goal);
+    CREATE TABLE team_reviews (${scoped}, id TEXT NOT NULL, goal TEXT NOT NULL, revision INTEGER NOT NULL,
+      state TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY(workspace,id), UNIQUE(workspace,goal,revision),
+      FOREIGN KEY(workspace,goal) REFERENCES team_goals(workspace,id) ON DELETE CASCADE);
+    CREATE UNIQUE INDEX team_pending ON team_reviews(workspace,goal) WHERE state='pending';
+    CREATE TABLE team_events (id INTEGER PRIMARY KEY AUTOINCREMENT, ${scoped}, at INTEGER NOT NULL,
+      goal TEXT NOT NULL, task TEXT NOT NULL, type TEXT NOT NULL, actor TEXT NOT NULL, detail TEXT NOT NULL);
+    CREATE INDEX team_events_seq ON team_events(workspace,id);
+  `,
+  downSql: `DROP TABLE team_events; DROP TABLE team_reviews; DROP TABLE team_files;
+    DROP TABLE team_attempts; DROP TABLE team_tasks; DROP TABLE team_goals;
+    DROP TABLE team_leader; DROP TABLE team_config;`,
+};

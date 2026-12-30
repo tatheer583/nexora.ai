@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import esbuild from 'esbuild';
+import { teamWorker } from '../src/team-worker.mjs';
+const worker = await teamWorker();
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const DIST = path.join(ROOT, 'dist');
@@ -23,6 +25,7 @@ await esbuild.build({
   external: ['electron'],
   define: {
     __NEXORA_DESKTOP_VERSION__: JSON.stringify(PRODUCT_VERSION),
+    __TEAM_WORKER__: worker,
   },
   sourcemap: false,
   minify: false,
@@ -40,6 +43,7 @@ await esbuild.build({
   external: ['electron', 'node:sqlite'],
   define: {
     __NEXORA_DESKTOP_VERSION__: JSON.stringify(PRODUCT_VERSION),
+    __TEAM_WORKER__: worker,
   },
   sourcemap: false,
 });
