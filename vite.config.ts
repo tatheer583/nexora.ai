@@ -15,6 +15,8 @@ export default defineConfig({
     __INITIAL_RELEASES_MANIFEST__: JSON.stringify(initialReleases),
   },
   plugins: [react(), tailwindcss()],
+  // Restrict the development portal to its own source, including on Windows.
+  server: { fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/.nexora-night/**', '**/*.db*', '**/Desktop/**', '**/CLI/**'] } },
   build: {
     outDir: 'dist',
     sourcemap: false,

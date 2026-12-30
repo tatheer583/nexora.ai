@@ -10,3 +10,6 @@ CLI/out/
 *.nupkg
 *.zip
 *.tar.gz
+
+# Private integration receipts, workspaces and disposable test profiles
+/.nexora-night/

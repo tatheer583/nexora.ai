@@ -1,0 +1,5 @@
+# The portal serves these bytes directly. Automatic CRLF conversion corrupts
+# the script and breaks the digest of the frozen update feed on Windows.
+/public/*.json text eol=lf
+/public/install.sh text eol=lf
+/public/install.ps1 text eol=lf
