@@ -2,13 +2,15 @@ import { randomUUID } from 'node:crypto';
 import type { Actor, Policy, Reply, Handoff, TeamCommand, WorkOrder } from '../../shared/team';
 import { buildPlan, check, digest, identifier, normalize, numberIn, only, rules, safeText, selectProfile, TeamError } from './plan';
 import { decideHire, history, propose, testStaff, updatePerson } from './roster';
+import { addRoutine, comment, controlRoutine, schedulePreview, tickRoutines, wake, type DispatchRoutine } from './routines';
 import { TeamQueue } from './queue';
 import { decide, editReview } from './review';
+import { report,groupedExport,limitFields,reviewLimits,changeLimits } from './accounting';
 import { usageExport } from './ledger';
 import type { TeamStore } from './store';
 
 export const localOwner = (workspace:string):Actor => ({id:'local-owner',role:'owner',workspace});
-const readOps = new Set(['state','file','usage','plan','ask','history','test-staff']);
+const readOps = new Set(['state','file','usage','plan','ask','history','test-staff','schedule-preview','report','budget-review']);
 const ok={ok:true} as const;
 
 export class TeamEngine extends TeamQueue {
@@ -18,7 +20,15 @@ export class TeamEngine extends TeamQueue {
     // A consistent read snapshot never elects a leader or enqueues work.
     return this.db.transaction(result, readOps.has(cmd.op)) as Reply<C>;
   }
-  private perform(actor:Actor,cmd:TeamCommand):unknown {
+  private routineDispatch(s:TeamStore):DispatchRoutine{
+    return (cmd,project)=>this.perform(localOwner(s.workspace),cmd,project) as {id:string;duplicate:boolean};
+  }
+  protected override tick(s:TeamStore){tickRoutines(s,this.routineDispatch(s));}
+  receiveHook(workspace:string,id:string,event:string){
+    const s=this.store(identifier(workspace));
+    return this.db.transaction(()=>wake(s,id,event,'webhook',this.routineDispatch(s)));
+  }
+  private perform(actor:Actor,cmd:TeamCommand,scheduledProject?:string):unknown {
     const s=this.store(identifier(actor.workspace)), ws=this.db.getWorkspace(s.workspace);
     check(ws && ['viewer','owner','admin','manager','member','reviewer'].includes(actor.role),'Company access denied.');
     identifier(actor.id);
@@ -26,14 +36,20 @@ export class TeamEngine extends TeamQueue {
     switch(cmd.op) {
       case 'state': return s.snapshot(actor,cmd);
       case 'file': return s.file(cmd.id);
-      case 'usage': return usageExport(cmd.goal?s.rows('attempts','AND goal=?',s.get('goals',cmd.goal).id):s.rows('attempts'),cmd.format);
+      case 'report':return report(s,cmd.group,cmd.goal);
+      case 'usage':
+        if(cmd.group!==undefined)return groupedExport(s,cmd.group,cmd.format,cmd.goal);
+        return usageExport(cmd.goal?s.rows('attempts','AND goal=?',s.get('goals',cmd.goal).id):s.rows('attempts'),cmd.format);
       case 'ask':
       case 'plan': return buildPlan(cmd.work,config);
     }
     check(actor.role==='owner' && ws.role==='owner','Owner permission required.');
     if(cmd.op==='history')return history(s,cmd.id);
     if(cmd.op==='test-staff')return testStaff(s,cmd.id);
+    if(cmd.op==='budget-review')return reviewLimits(s,actor,cmd.requested);
+    if(cmd.op==='budget-accept'){changeLimits(s,actor,cmd);return ok;}
     if(cmd.op==='policy')return this.configure(s,actor,cmd.patch);
+    if(cmd.op==='schedule-control')return controlRoutine(s,actor,cmd);
     if(cmd.op==='stop'){
       const g=s.get('goals',cmd.goal);
       if(g.status==='cancelled')return ok;
@@ -47,11 +63,18 @@ export class TeamEngine extends TeamQueue {
     }
     check(!ws.globalPaused && !config.policy.paused,'Work is paused. Resume first.');
     switch (cmd.op) {
+      case 'schedule-preview':return schedulePreview(s,actor,cmd.input);
+      case 'schedule-add':return addRoutine(s,actor,cmd);
+      case 'wake':
+        check((cmd.mode==='api'&&actor.id.startsWith('browser-'))||(cmd.mode==='manual'&&actor.id==='local-owner'),'Trigger origin denied.');
+        return wake(s,cmd.id,cmd.event,cmd.mode,this.routineDispatch(s));
+      case 'comment':comment(s,actor,cmd);return ok;
       case 'propose-hire': return propose(s,actor,cmd.id,cmd.name);
       case 'decide-hire': decideHire(s,actor,cmd);return ok;
       case 'reassign': return this.reassign(s,actor,cmd);
       case 'execute': {
         const trigger=identifier(cmd.trigger),input=normalize(cmd.work);
+        check(trigger.startsWith('rt:')===!!scheduledProject,'Reserved request ID.');
         const requestHash=digest(input);
         const [old]=s.query('SELECT id,request_hash FROM team_goals WHERE workspace=? AND trigger_id=?',s.workspace,trigger);
         if(old) {
@@ -64,7 +87,7 @@ export class TeamEngine extends TeamQueue {
           'Queue full. Resolve or stop existing work.');
         const now=this.clock(),id=randomUUID();
         const goal:WorkOrder={workspace:s.workspace,id,trigger,created:now,updated:now,priority:input.priority!,
-          project:id,revision:1,deadline:now+input.deadlineMs!,plan,status:'queued',reason:'Waiting for a local worker.'};
+          project:scheduledProject??id,revision:1,deadline:now+input.deadlineMs!,plan,status:'queued',reason:'Waiting for a local worker.'};
         s.createGoal(goal,requestHash);
         for(const spec of plan.steps) s.createTask({id:randomUUID(),goal:id,revision:1,key:spec.key,status:'queued',
           fence:0,session:null,owner:'',leaseUntil:0,attempt:0,started:null,finished:null,nextAt:now,
@@ -101,8 +124,9 @@ export class TeamEngine extends TeamQueue {
       else if(k==='concurrency')numberIn(v,1,4);
       else numberIn(v,0,1e12);
     }
+    check(!limitFields.some(k=>Object.hasOwn(patch,k)),'Review budget changes separately before confirming.');
     check(patch.strict!==false,'Remote costs are not enabled for independent work.');
-    check(patch.schedules!==true,'Schedules require separate authorization.');
+    check(patch.schedules===undefined||actor.id==='local-owner','Only the local owner can change schedules.');
     check(patch.web===undefined || actor.id==='local-owner','Only the local owner can change browser access.');
     Object.assign(cfg.policy,patch);
     if(!cfg.policy.enabled || cfg.policy.paused)this.hold(s,cfg.policy.enabled?'Paused by owner.':'Independent mode disabled.');

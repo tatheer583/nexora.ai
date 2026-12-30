@@ -1,9 +1,11 @@
 import React,{useCallback,useEffect,useRef,useState} from 'react';
 import type {Summary,TeamClient,TeamCommand,WorkOrder} from '../shared/team';
-import {aed,Blank,Brand,Button,Icon,message,PairLine,short,Stat,Tag,when,type Glyph} from './ui';
+import {aed,Blank,Brand,Button,Icon,message,PairLine,short,Tag,when,type Glyph} from './ui';
+import {Routines} from './Routines';
 import {People} from './People';
 import {Compose} from './Compose';
-import {RunView,saveOutput,type Dispatch} from './RunView';
+import {Costs} from './Costs';
+import {RunView,type Dispatch} from './RunView';
 
 const sections={work:'Work orders',review:'Reviews',people:'People',money:'Usage',settings:'Settings'} as const;
 type Section=keyof typeof sections;
@@ -49,37 +51,6 @@ function WorkList({state,open,compose,review,more,previous}:{
       <Button disabled={!previous} onClick={previous}>Newer</Button><Button disabled={!more} onClick={more}>Older</Button>
     </div>}
   </>;
-}
-function Costs({state,client}:{state:Summary;client:TeamClient}){
-  const [problem,set]=useState('');
-  const records=state.attempts;
-  const total=records.reduce((sum,a)=>sum+(a.cost?.cashMicros??0),0);
-  const tokens=records.reduce((s,a)=>s+(a.cost?.input??0)+(a.cost?.output??0),0);
-  const unknown=records.filter(a=>a.cost?.cashMicros==null).length;
-  async function download(format:'json'|'csv'){
-    try{
-      const raw=await client.request({op:'usage',format});
-      saveOutput('team-usage.'+format,new Blob([raw],{type:format==='csv'?'text/csv':'application/json'}));
-    }catch(e){set(message(e));}
-  }
-  return <div className="nx-stack">
-    <div className="nx-stats"><Stat label="Known provider spend" value={'$'+(total/1000000).toFixed(2)} note={unknown+' unknown or pending'}/>
-      <Stat label="Reported tokens" value={tokens} note="No cached subtotals added"/>
-      <Stat label="Attempts" value={records.length} note="Includes review and retries"/></div>
-    <section className="nx-panel">
-      <div className="nx-row"><h3>Work on this page</h3><small>{state.goals.length} orders</small></div>
-      <p>Local templates do not use AI tokens. Draft prices are estimates for the owner, separate from provider spend and recorded income.</p>
-      {records.map(a=><div key={a.session} className="nx-cost">
-        <div><b>{a.employee}</b><code>{a.actual??a.requested} · {short(a.session)}</code><small>{a.provider} · {a.account}</small></div>
-        <div><b>{a.cost?.cashMicros==null?'Pending':'$'+(a.cost.cashMicros/1000000).toFixed(2)}</b><small>{a.status}</small></div>
-      </div>)}
-      <h3>Export all team attempts</h3>
-      <div className="nx-actions">
-        <Button icon="down" onClick={()=>download('csv')}>CSV</Button>
-        <Button icon="down" onClick={()=>download('json')}>JSON</Button>
-      </div>{problem&&<p role="alert">{problem}</p>}
-    </section>
-  </div>;
 }
 function Settings({state,manage,dispatch}:{state:Summary;manage:boolean;dispatch:Dispatch}){
   const p=state.policy;
@@ -177,8 +148,11 @@ export function Board({client,desktop=false,logout}:{client:TeamClient;desktop?:
       {active&&view==='run'&&(goal?<RunView key={goal.id} state={state} order={goal} client={client} dispatch={dispatch} back={()=>navigate('work')} busy={busy||offline}/>:
         <p role="status">Loading work order…</p>)}
       {active&&view==='people'&&<People state={state} client={client} dispatch={dispatch} manage={manage}/>}
-      {active&&view==='money'&&<Costs state={state} client={client}/>}
-      {view==='settings'&&<Settings state={state} manage={manage} dispatch={dispatch}/>}
+      {active&&view==='money'&&<Costs state={state} client={client} manage={manage} dispatch={dispatch}/>}
+      {view==='settings'&&<>
+        <Settings state={state} manage={manage} dispatch={dispatch}/>
+        {active&&<Routines state={state} manage={manage} dispatch={dispatch} open={id=>navigate('run',id)}/>}
+      </>}
     </div>
   </div>;
 }

@@ -29,7 +29,7 @@ export function identifier(s: unknown): string {
   return s;
 }
 export const rules: Policy = { enabled: false, paused: false, web: false, schedules: false, concurrency: 2,
-  dailyMicros: 0, monthlyMicros: 0, runMicros: 0, projectMicros: 0, employeeMicros: 0, modelMicros: 0, strict: true };
+  dailyMicros: 0, monthlyMicros: 0, runMicros: 0, projectMicros: 0, employeeMicros: 0, modelMicros: 0, companyMicros:0, headroomMicros:0, strict: true };
 export const duties: Duty[] = ['catalog', 'estimate', 'review'];
 const names = ['Studio', 'Estimator', 'Quality review'];
 const responsibilities = [

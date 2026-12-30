@@ -40,6 +40,16 @@ test('team CLI: explicit database, opt-in, plan digest, identity, retry and stop
   assert.deepEqual(good(...run),{id:result.id,duplicate:true});
   assert.equal(good('queue').length,3);
   assert.equal(good('projects')[0].id,result.id);
+  assert.notEqual(invoke('worker','--minutes','0','--db',db).status,0);
+  good('schedule-on');
+  const schedule=join(dir,'schedule.json');
+  fs.writeFileSync(schedule,JSON.stringify({goal:result.id,name:'Manual review',mode:'manual',zone:'UTC',missed:'skip'}));
+  const planTime=good('schedule-preview','--in',schedule);
+  const routine=good('schedule-add','--in',schedule,'--digest',planTime.digest,'--issued',String(planTime.issued));
+  assert.equal(good('schedule').items[0].id,routine.id);
+  assert.equal(good('schedule-control','--id',routine.id,'--version','1','--action','pause').state,'paused');
+  good('schedule-off');
+  assert.equal(good('usage','--group','project').total.count,0);
   assert.equal(good('approvals').length,0);
   assert.equal(good('budget').policy.dailyMicros,0);
   good('stop','--goal',result.id);

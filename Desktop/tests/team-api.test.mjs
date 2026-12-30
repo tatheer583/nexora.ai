@@ -107,3 +107,31 @@ test('local API refuses to bind for a workspace with no explicit web opt-in',asy
     await assert.rejects(()=>nx.openLocalApi(team,db.ensureDefaultWorkspace().id,{}),/browser access/i);
   } finally{db.close();}
 });
+
+test('local event hook binds raw bytes to one routine, rate-limits, denies browsers, expires and revokes',async t=>{
+  const f=await fixture(t),{createHmac}=await import('node:crypto');
+  f.policy({schedules:true});
+  const cmd=c=>f.team.command(nx.localOwner(f.ws),c);
+  const {id:goal}=cmd({op:'execute',trigger:'first',digest:cmd({op:'plan',work:demo}).digest,work:demo});
+  const input={goal,name:'Stock review',zone:'UTC',mode:'webhook',missed:'skip'};
+  const {issued,digest}=cmd({op:'schedule-preview',input});
+  const r=cmd({op:'schedule-add',input,digest,issued});
+  const {key,secret}=f.api.issueHook(r.id);
+  const data={at:f.team.clock(),event:'sample'};
+  const call=(value=data,body=JSON.stringify(value),extra={})=>fetch(f.api.url+'/api/v1/hook',{
+    method:'POST',body,headers:{'Content-Type':'application/json','X-Nexora-Hook':key,
+      'X-Nexora-Signature':'sha256='+createHmac('sha256',Buffer.from(secret,'base64url')).update(JSON.stringify(value)).digest('hex'),...extra}});
+  assert.equal((await call(data,JSON.stringify({...data,event:'tampered'}))).status,401);
+  assert.equal((await call(data,undefined,{Origin:f.api.url})).status,403);
+  assert.equal((await call({...data,command:'unsupported'})).status,422);
+  assert.equal((await call({...data,at:data.at-62000})).status,422);
+  assert.deepEqual(await (await call()).json(),{accepted:true,duplicate:false});
+  assert.deepEqual(await (await call()).json(),{accepted:true,duplicate:true});
+  assert.equal(cmd({op:'state'}).goals.length,2);
+  assert.ok(!JSON.stringify(cmd({op:'state'})).includes(secret));
+  f.api.revoke();
+  assert.equal((await call()).status,401);
+  const next=f.api.issueHook(r.id);
+  f.advance(1800001);
+  assert.equal((await call(data,undefined,{'X-Nexora-Hook':next.key})).status,401);
+});

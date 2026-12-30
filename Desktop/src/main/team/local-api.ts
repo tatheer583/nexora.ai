@@ -1,8 +1,8 @@
-import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { Actor, TeamCommand, TeamRole } from '../../shared/team';
 import type { TeamEngine } from './engine';
-import { check, hash, identifier, TeamError } from './plan';
+import { check, hash, identifier, only, TeamError } from './plan';
 
 type Contents = Record<string, string | Buffer>;
 type Pair = { role: TeamRole; expires: number };
@@ -13,8 +13,8 @@ const assets: Record<string,string> = {
 };
 const prefix='/api/v1/';
 const pairLife=120000,sessionLife=1800000;
-const read=new Set(['state','plan','ask','usage','file']);
-const owner=new Set([...read,'execute','retry','stop','decide','edit']);
+const read=new Set(['state','plan','ask','usage','file','report']);
+const owner=new Set([...read,'execute','retry','stop','decide','edit','comment','wake']);
 const csp="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'none'";
 function headers(response:ServerResponse) {
   response.setHeader('Content-Security-Policy',csp);
@@ -34,7 +34,7 @@ class Denied extends Error {
   constructor(readonly status:number,message:string){super(message);}
 }
 function deny(status:number,message:string):never{throw new Denied(status,message);}
-async function body(req:IncomingMessage) {
+async function body(req:IncomingMessage,verify?:(raw:Buffer)=>void) {
   const parts:Buffer[]=[];
   let count=0;
   if(!/^application\/json(?:;\s*charset=utf-8)?$/i.test(req.headers['content-type']??''))deny(415,'Expected JSON.');
@@ -44,8 +44,10 @@ async function body(req:IncomingMessage) {
     if(count>65536)deny(413,'Request too large.');
     parts.push(bytes);
   }
+  const raw=Buffer.concat(parts);
+  verify?.(raw);
   try {
-    const value=JSON.parse(Buffer.concat(parts).toString('utf8'));
+    const value=JSON.parse(raw.toString('utf8'));
     if(value && typeof value==='object'&&!Array.isArray(value))return value;
   }catch { /* Never echo malformed bodies. */ }
   return deny(400,'Invalid request.');
@@ -75,6 +77,11 @@ export async function openLocalApi(team:TeamEngine,workspace:string,files:Conten
   check(port===0 || (Number.isInteger(port)&&port>=1024&&port<=65535),'Choose an unprivileged port.');
   const clock=team.clock;
   const codes=new Map<string,Pair>();
+  const hooks=new Map<string,{routine:string;expires:number;secret:Buffer}>();
+  function forgetHook(key:string){
+    hooks.get(key)?.secret.fill(0);
+    hooks.delete(key);
+  }
   const sessions=new Map<string,Session>();
   const streams=new Set<Stream>();
   let host='',url='',cookie='',closed=false;
@@ -85,9 +92,11 @@ export async function openLocalApi(team:TeamEngine,workspace:string,files:Conten
   }
   function revoke() {
     codes.clear();
+    for(const key of hooks.keys())forgetHook(key);
     for(const key of sessions.keys())drop(key);
   }
   function clean() {
+    for(const [key,h] of hooks)if(h.expires<=clock())forgetHook(key);
     for(const [key,s] of sessions)if(s.expires<=clock())drop(key);
     for(const [key,c] of codes)if(c.expires<=clock())codes.delete(key);
   }
@@ -99,6 +108,18 @@ export async function openLocalApi(team:TeamEngine,workspace:string,files:Conten
     const code=randomBytes(12).toString('base64url');
     codes.set(hash(code),{role,expires:clock()+pairLife});
     return code;
+  }
+  function issueHook(routine:string) {
+    clean();
+    const store=team.store(workspace),r=store.get('routines',routine),policy=store.config().policy;
+    check(!closed&&active()&&policy.enabled&&policy.schedules&&r.input.mode==='webhook'&&r.state==='active',
+      'Enable an approved webhook routine on this device first.');
+    for(const [key,h] of hooks)if(h.routine===routine)forgetHook(key);
+    check(hooks.size<6,'Revoke unused hooks before issuing more.');
+    const key=randomUUID(),secret=randomBytes(32),expires=clock()+sessionLife;
+    hooks.set(key,{routine,expires,secret});
+    store.event('local-owner','hook_issued','Local webhook access for 30 minutes.',r.input.goal);
+    return {key,secret:secret.toString('base64url'),expires};
   }
   function current(req:IncomingMessage) {
     const matches=(req.headers.cookie??'').split(/;\s*/).filter(v=>v.startsWith(cookie+'='));
@@ -119,6 +140,25 @@ export async function openLocalApi(team:TeamEngine,workspace:string,files:Conten
       res.end(files[path]);return;
     }
     if(!path.startsWith(prefix)||path.includes('?'))deny(404,'Missing page.');
+    // This is a dedicated loopback-only event intake. Browser requests, ambient
+    // cookies and caller-supplied work or destinations are all forbidden.
+    if(path===prefix+'hook'&&method==='POST'){
+      if(h.origin||h.cookie||h['sec-fetch-site']||!active())deny(403,'Local events only.');
+      const signature=h['x-nexora-signature'],key=h['x-nexora-hook'];
+      if(typeof signature!=='string'||typeof key!=='string'||!/^sha256=[0-9a-f]{64}$/.test(signature))deny(401,'Signed event required.');
+      const hook=hooks.get(key);
+      if(!hook||hook.expires<=clock())deny(401,'Hook unavailable.');
+      const data=await body(req,raw=>{
+        const expected=createHmac('sha256',hook.secret).update(raw).digest();
+        if(!timingSafeEqual(expected,Buffer.from(signature.slice(7),'hex')))deny(401,'Invalid event signature.');
+      });
+      if(!active()||closed||hooks.get(key)!==hook||hook.expires<=clock())deny(401,'Hook expired.');
+      only(data,['at','event']);
+      if(typeof data.at!=='number'||!Number.isSafeInteger(data.at)||Math.abs(clock()-data.at)>60_000)
+        deny(422,'Event time is outside the allowed window.');
+      const receipt=team.receiveHook(workspace,hook.routine,identifier(data.event));
+      return send(res,200,{accepted:!!receipt.job,duplicate:receipt.duplicate});
+    }
     if(h['x-nexora-client']!=='browser-v1'||(h['sec-fetch-site']!==undefined&&h['sec-fetch-site']!=='same-origin')||
         (method==='POST'&&h.origin!==url))deny(403,'Same-origin requests only.');
     if(method!=='GET' && method!=='POST')deny(405,'Unsupported method.');
@@ -186,7 +226,7 @@ export async function openLocalApi(team:TeamEngine,workspace:string,files:Conten
   const timer=setInterval(()=>{
     try{
       clean();
-      if(!sessions.size && !codes.size)return;
+      if(!sessions.size && !codes.size && !hooks.size)return;
       if(!active()){revoke();return;}
       if(!streams.size)return;
       const seq=team.store(workspace).seq();
@@ -200,7 +240,7 @@ export async function openLocalApi(team:TeamEngine,workspace:string,files:Conten
   },550);
   timer.unref();
   return {
-    url,issue,revoke,
+    url,issue,revoke,issueHook,
     async close(){
       if(closed)return;
       closed=true; clearInterval(timer);revoke();

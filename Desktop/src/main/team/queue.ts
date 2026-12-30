@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import type { Artifact, Attempt, WorkItem, WorkOrder } from '../../shared/team';
 import type { DesktopDatabase } from '../db';
+import { failurePlan } from './failure';
 import { expireHires } from './roster';
 import { TeamStore } from './store';
-import { check, digest, selectProfile, TeamError } from './plan';
+import { check, digest, selectProfile } from './plan';
 import { capacity, LOCAL_USAGE } from './ledger';
 import { requestReview, expire, invalidate } from './review';
 import { captureLocal, pngViewport, type Capture } from './capture';
@@ -45,8 +46,9 @@ export class TeamQueue {
   }
   private elect() {
     const now=this.clock(),prev=this.leader();
-    if(prev && Number(prev.until_ms)>now && prev.owner!==this.owner)return false;
-    const same=prev?.owner===this.owner && Number(prev.until_ms)>now;
+    const valid=!!prev&&Number(prev.until_ms)>now&&Number(prev.until_ms)<=now+this.leaseMs;
+    if(valid&&prev?.owner!==this.owner)return false;
+    const same=valid&&prev?.owner===this.owner;
     this.epoch=Number(prev?.epoch??0)+(same?0:1);
     if(!same || Number(prev?.until_ms)-now < this.leaseMs*0.7){
       this.db.conn.prepare('INSERT OR REPLACE INTO team_leader VALUES(1,?,?,?)').run(this.owner,this.epoch,now+this.leaseMs);
@@ -74,7 +76,7 @@ export class TeamQueue {
     s.attempt(a);
   }
   protected fence(s:TeamStore,t:WorkItem,status:WorkItem['status'],why:string) {
-    if(running(t)) this.settle(s,t,status==='retry_wait'?'expired':status);
+    if(running(t)) this.settle(s,t,status==='retry_wait'?'expired':status==='queued'?'cancelled':status);
     const old=t.fence;
     t.fence++; t.owner=''; t.leaseUntil=0; t.status=status;t.reason=why;t.finished=this.clock();
     s.task(t,old);
@@ -95,16 +97,18 @@ export class TeamQueue {
       if(person){this.block(s,t,reason);continue;}
       this.fence(s,t,'queued',reason);
       const g=s.get('goals',t.goal);
-      g.status='queued';g.reason=reason;s.goal(g);
+      const [blocked]=s.rows('tasks',"AND goal=? AND status='blocked' ORDER BY rowid LIMIT 1",g.id);
+      g.status=blocked?'blocked':'queued';g.reason=blocked?.reason??reason;s.goal(g);
     }
   }
+  protected tick(_s:TeamStore) {}
   private recover(s:TeamStore) {
     const now=this.clock();
     expire(s);expireHires(s);
     const ws=this.db.getWorkspace(s.workspace)!;
     const policy=s.config().policy;
-    if (!policy.enabled || policy.paused || ws.globalPaused) {
-      this.hold(s,'Paused by owner.');
+    if (!policy.enabled || policy.paused || ws.globalPaused || ws.role!=='owner') {
+      this.hold(s,ws.role==='owner'?'Paused by owner.':'Owner permission changed.');
       return false;
     }
     for(const g of s.rows('goals',pendingQuery+" AND json_extract(body,'$.deadline')<=?",now)) {
@@ -113,10 +117,14 @@ export class TeamQueue {
     for (const t of s.rows('tasks', activeQuery)) {
       try {this.authorized(s,t);}
       catch { this.block(s,t,'Authorization changed. Re-plan with an active employee.');continue; }
-      if(now >= (t.started??0)+t.spec.staff.maxMs) {
+      const executionLimit=(t.started??0)+t.spec.staff.maxMs;
+      // A lost local worker whose lease ended first was interrupted. Time spent
+      // asleep does not prove a running worker exceeded its execution limit.
+      const lostFirst=t.owner!==this.owner&&t.leaseUntil<executionLimit&&t.leaseUntil<=now;
+      if(!lostFirst&&now >= executionLimit) {
         this.block(s,t,'Task time limit reached. Review before retrying.'); continue;
       }
-      if(t.leaseUntil<=now || t.owner!==this.owner) {
+      if(t.leaseUntil<=now || t.owner!==this.owner || (t.started??0)>now) {
         if(t.attempt>=2) {this.block(s,t,'Repeated interruption. Owner review needed.');continue;}
         t.nextAt=now;
         this.fence(s,t,'retry_wait','Local attempt interrupted. Recovered by current leader.');
@@ -125,6 +133,7 @@ export class TeamQueue {
         s.task(t);
       }
     }
+    if(policy.schedules&&ws.role==='owner')this.tick(s);
     return true;
   }
 
@@ -159,7 +168,7 @@ export class TeamQueue {
          live.filter(active=>active.spec.profile.instance===t.spec.profile.instance).length>=t.spec.profile.concurrency)continue;
       try { this.authorized(s,t); }
       catch {this.block(s,t,'Assignment no longer authorized. Review employees and plan again.');continue;}
-      const a:Attempt={session:randomUUID(),task:t.id,goal:g.id,employee:t.spec.staff.id,version:t.spec.staff.version,
+      const a:Attempt={session:randomUUID(),task:t.id,goal:g.id,project:g.project,activity:t.key==='review'?'review':'work',employee:t.spec.staff.id,version:t.spec.staff.version,
         revision:t.revision,fence:t.fence+1,requested:t.spec.profile.model,actual:null,provider:t.spec.profile.instance,
         account:t.spec.profile.account,host:'local',started:now,finished:null,status:'leased',cost:null,reserved:t.spec.maxCashMicros??0};
       try {
@@ -208,7 +217,8 @@ export class TeamQueue {
       t.owner===this.owner && t.status===stage && t.leaseUntil>now && t.session===lease.session && t.revision===lease.revision &&
       t.fence===lease.fence && !terminal(g) && g.deadline>now && now<(t.started??0)+t.spec.staff.maxMs,'Stale attempt.');
     const policy=s.config().policy;
-    check(policy.enabled && !policy.paused && !this.db.getWorkspace(s.workspace)?.globalPaused,'Team paused.');
+    const ws=this.db.getWorkspace(s.workspace);
+    check(ws?.role==='owner'&&policy.enabled&&!policy.paused&&!ws.globalPaused&&now>=(t.started??0),'Team paused.');
     this.authorized(s,t);
     return {s,t,g};
   }
@@ -264,7 +274,14 @@ export class TeamQueue {
       if(!t||!running(t))return;
       try {this.current(lease,t.status==='running'?'running':'leased');}
       catch {return;} // recovery alone may resolve expired, revoked or superseded attempts
-      this.block(s,t,error instanceof TeamError?error.message:'Local task failed. Review inputs, browser and system resources.');
+      const g=s.get('goals',t.goal);
+      const resolution=failurePlan(error,this.clock(),t.attempt,g.deadline);
+      if(resolution.at!==null){
+        t.nextAt=resolution.at;
+        const why='Retry after '+new Date(t.nextAt).toISOString()+'. '+resolution.reason;
+        this.fence(s,t,'retry_wait',why);
+        if(g.status!=='blocked'){g.status='retry_wait';g.reason=why;s.goal(g);}
+      }else this.block(s,t,resolution.reason);
     });
   }
   pump() {
@@ -306,6 +323,7 @@ export class TeamQueue {
       if(transient){clearInterval(this.interval);this.interval=undefined;}
     }
   }
+  get stopped(){return this.closed;}
   start() {
     if(this.interval || this.closed)return;
     this.interval=setInterval(()=>{

@@ -59,14 +59,29 @@ export interface Review {
 }
 export interface Observation { id: number; at: number; goal: string; task: string; type: string; actor: string; detail: string }
 export interface Attempt {
-  session: string; task: string; goal: string; employee: string; version: number; fence: number; revision: number;
+  session: string; task: string; goal: string; project?: string; activity?: 'work'|'review'|'planning'; employee: string; version: number; fence: number; revision: number;
   requested: string; actual: string | null; provider: string; host: string; account: string; started: number;
   finished: number | null; status: Stage; cost: Spend | null; reserved: number;
 }
 export type Policy = {
   enabled: boolean; paused: boolean; schedules: boolean; web: boolean; concurrency: number;
   dailyMicros: number; monthlyMicros: number; runMicros: number; projectMicros: number;
-  employeeMicros: number; modelMicros: number; strict: boolean;
+  employeeMicros: number; modelMicros: number; companyMicros:number; headroomMicros:number; strict: boolean;
+}
+export type Limits=Pick<Policy,'dailyMicros'|'monthlyMicros'|'companyMicros'|'projectMicros'|'runMicros'|'employeeMicros'|'modelMicros'|'headroomMicros'>;
+export interface BudgetDecision {
+  current:Limits; requested:Limits; issued:number; expires:number; digest:string; scope:string;
+}
+export type UsageDimension='task'|'employee'|'model'|'provider'|'project'|'goal'|'day'|'activity'|'account';
+export interface Totals {
+  cashMicros:number; estimatedMicros:number; unknown:number; pending:number; tokens:number; missingTokens:number;
+  computeMinutes:number; count:number; unpricedReserve:number; measuredCash:number; unsettled:number;
+  input:number; output:number; cached:number; reasoning:number; subscription:number; missingSubscription:number;
+  missingEstimates:number; missingCompute:number; overshoot:number; cancelled:number; retries:number;
+}
+export interface UsageReport {
+  total:Totals; today:Totals; month:Totals; warnings:string[]; zone:string; asOf:number;
+  groups:{name:string;values:Totals}[]; forecast:{maximumMicros:number|null;pendingTasks:number;basis:string};
 }
 export interface Hire {
   id:string; workspace:string; source:string; version:number; proposal:Staff; digest:string;
@@ -80,8 +95,26 @@ export interface Handoff {
   files:{id:string;name:string;sha256:string}[]; references:string[]; pendingEffects:string[];
   openQuestions:string[]; next:string;
 }
+export type TriggerKind='once'|'daily'|'weekdays'|'weekly'|'manual'|'assignment'|'completion'|'comment'|'api'|'webhook';
+export type MissedRuns='skip'|'coalesce'|'last-three';
+export interface RoutineInput{
+  name:string; goal:string; mode:TriggerKind; zone:string; start?:string; missed:MissedRuns;
+  quiet?:{from:string;until:string};
+}
+export interface RoutineReview{
+  input:RoutineInput; issued:number; expires:number; digest:string; planDigest:string;
+  first:number|null; staff:string[]; company:string;
+}
+export interface Routine extends RoutineReview{
+  id:string; workspace:string; project:string; revision:number; owner:string; created:number;
+  state:'active'|'paused'|'blocked'|'retired'|'finished';
+  next:number|null; last:number|null; lastJob:string|null; reason:string; cursor:number;
+}
+export interface WakeResult {job:string|null;duplicate:boolean;reason:string}
+export interface WorkComment {id:string;goal:string;author:string;at:number;text:string}
 export interface Summary {
   version: 1; workspace: string; company: string; actor: Actor; policy: Policy; globalPaused: boolean;
+  routines:Routine[]; comments:WorkComment[]; zone:string;
   hires: Hire[]; handoffs: Handoff[];
   now: number; seq: number; profiles: Profile[]; staff: Staff[]; goals: WorkOrder[]; tasks: WorkItem[]; files: FileInfo[];
   reviews: Review[]; events: Observation[]; attempts: Attempt[]; hasMore: boolean; nextCursor: number | null; service: boolean;
@@ -92,6 +125,11 @@ export type TeamCommand =
   | { op: 'plan' | 'ask'; work: WorkRequest }
   | { op: 'execute'; work: WorkRequest; trigger: string; digest: string }
   | { op: 'policy'; patch: Partial<Policy> }
+  | { op:'schedule-preview'; input:RoutineInput }
+  | { op:'schedule-add'; input:RoutineInput; issued:number; digest:string }
+  | { op:'schedule-control'; id:string; revision:number; action:'pause'|'resume'|'retire' }
+  | { op:'wake'; id:string; event:string; mode:'api'|'manual' }
+  | { op:'comment'; id:string; goal:string; text:string }
   | { op: 'staff'; id: string; version: number; patch: Partial<Staff> }
   | { op:'staff-control'; id:string; version:number; action:'revoke'|'restore'|'rollback'; target?:number }
   | { op:'test-staff'|'history'; id:string }
@@ -102,9 +140,15 @@ export type TeamCommand =
   | { op: 'decide'; id: string; revision: number; digest: string; accept: boolean }
   | { op: 'edit'; id: string; revision: number; quoteFils: number; proposal: string }
   | { op: 'file'; id: string }
-  | { op: 'usage'; format: 'csv' | 'json'; goal?: string };
+  | { op: 'usage'; format: 'csv' | 'json'; goal?: string; group?:UsageDimension }
+  | { op:'report'; group:UsageDimension; goal?:string }
+  | { op:'budget-review'; requested:Limits }
+  | { op:'budget-accept'; requested:Limits; issued:number; digest:string };
 export type Reply<C extends TeamCommand> = C extends { op: 'state' } ? Summary :
   C extends { op: 'file' } ? Artifact & FileInfo : C extends {op:'ask'|'plan'} ? TeamPlan :
+  C extends {op:'report'} ? UsageReport : C extends {op:'budget-review'} ? BudgetDecision :
+  C extends {op:'schedule-preview'} ? RoutineReview :
+  C extends {op:'schedule-add'|'schedule-control'} ? Routine : C extends {op:'wake'} ? WakeResult :
   C extends {op:'propose-hire'} ? Hire : C extends {op:'history'} ? StaffVersion[] :
   C extends {op:'test-staff'} ? {status:'profile_checked';instance:string;model:string;invoked:false} :
   C extends {op:'execute'} ? {id:string; duplicate:boolean} : C extends {op:'usage'} ? string : { ok: true };

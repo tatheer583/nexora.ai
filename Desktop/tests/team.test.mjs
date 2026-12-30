@@ -231,7 +231,7 @@ test('viewer and cross-company calls, forged settings and pasted credentials sta
 });
 test('budgets account for unsettled attempts, cached breakdown, unknown costs and CSV formula safety',()=>{
   const now=Date.UTC(2026,11,30,23);
-  const p={...nx.rules,dailyMicros:100,monthlyMicros:100,modelMicros:100,employeeMicros:100,projectMicros:100,runMicros:100};
+  const p={...nx.rules,companyMicros:100,dailyMicros:100,monthlyMicros:100,modelMicros:100,employeeMicros:100,projectMicros:100,runMicros:100};
   const a={session:'a',reserved:30,started:now,finished:null,provider:'=fixture',cost:null};
   const b={...a,session:'b',reserved:50,cost:{...nx.UNKNOWN_USAGE}};
   assert.ok(nx.capacity([a],b,p,now,'Asia/Karachi').includes('daily'));

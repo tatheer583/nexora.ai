@@ -27,7 +27,7 @@ function seed(db) {
 function rows(db,tables){
   return Object.fromEntries(tables.map(([table,cols])=>[table,db.conn.prepare('SELECT '+cols.join(',')+' FROM '+table).all()]));
 }
-for(const version of [1,2,3,4]){
+for(const version of Array.from({length:LATEST_SCHEMA_VERSION-1},(_,i)=>i+1)){
   test('SQLite v'+version+' → current on a WAL-safe copy, failure rollback, read-only facts and restore',()=>{
     const root=mkdtempSync(join(tmpdir(),'nexora-migrations-'));
     const paths=['original','copy','upgrade','restore'].map(n=>join(root,n+'.db'));

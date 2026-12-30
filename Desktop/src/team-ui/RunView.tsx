@@ -1,3 +1,4 @@
+import {ScheduleForm,Notes} from './Routines';
 import {HandoffForm} from './People';
 import React,{useEffect,useState} from 'react';
 import type {Artifact,FileInfo,Review,Summary,TeamClient,TeamCommand,WorkOrder} from '../shared/team';
@@ -161,6 +162,8 @@ export function RunView({state,client,order,dispatch,back,busy}:{state:Summary;c
           <details className="nx-fold"><summary>Goal &amp; run ID</summary><p>{order.plan.brief.goal}</p><code data-testid="order-id">{order.id}</code></details>
         </section>
         {reviews[0]&&<Decision key={reviews[0].id} review={reviews[0]} previous={reviews[1]} canAct={canAct} dispatch={dispatch}/>}
+        <ScheduleForm state={state} client={client} order={order} dispatch={dispatch}/>
+        <Notes state={state} order={order} dispatch={dispatch} canAct={canAct}/>
         <section className="nx-panel">
           <h3>Run timeline</h3>
           <label className="nx-find">Search events<input type="search" value={filter} onChange={e=>search(e.target.value)}/></label>

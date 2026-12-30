@@ -196,3 +196,8 @@ body:has(> #app > main > .nx),body:has(> #app > .nx-login){background:#0c0e11;ma
 .nx .nx-org li small{margin-left:auto}
 .nx .nx-person .nx-stack{margin-top:1rem}
 .nx .nx-fold select,.nx .nx-person select{max-width:100%;min-width:0}
+
+.nx .nx-limit-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,172px),1fr));gap:12px;margin:1rem 0}
+.nx .nx-actions label{min-width:0;flex:1 1 9rem}
+.nx input[type="time"],.nx input[type="datetime-local"]{color-scheme:dark;min-width:0;max-width:100%}
+.nx .nx-row select{width:auto;max-width:100%}

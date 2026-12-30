@@ -4,7 +4,7 @@ import { parseArgs } from 'node:util';
 import { createInterface } from 'node:readline';
 import {
   DesktopDatabase, TeamEngine, TeamError, SAMPLE_BRIEF, localOwner, openLocalApi, localBrowser, hash,
-  usageTotals, safeText, check, type TeamCommand, type WorkRequest, type Actor, type Policy, type TeamRole,
+  type UsageDimension, safeText, check, type TeamCommand, type WorkRequest, type Actor, type Policy, type TeamRole,
 } from '../../../Desktop/src/main/core-exports';
 import { assertSafeLocalPath, readBoundedLocalFile } from './pathGuard';
 
@@ -15,6 +15,12 @@ const help = [
   '  status [--goal ID]      Show the latest runs, attempts, files and activity',
   '  doctor                  Check SQLite, schema, leader and browser prerequisites',
   '  employees | projects | queue | approvals | schedule | budget',
+  '  schedule-on | schedule-off    (local service must be awake)',
+  '  schedule-preview --in FILE.json',
+  '  schedule-add --in FILE.json --issued MS --digest SHA',
+  '  schedule-control --id ID --version REVISION --action pause|resume|retire',
+  '  wake --id MANUAL_ROUTINE_ID --event UNIQUE_ID',
+  '  comment --id UNIQUE_ID --goal ID --text NOTE',
   '  ask | plan              Give --sample or --in WORK.json to preview without running',
   '  run                     Add --id UNIQUE --digest PLAN_SHA [--wait] to a reviewed brief',
   '  stop | retry            Supply --goal ID. Retry only after resolving a local blocker.',
@@ -29,8 +35,10 @@ const help = [
   '  decide --id ID --version N --digest SHA --choice accept|reject',
   '  edit --id ID --version N --in FILE   JSON proposal and integer quoteFils',
   '  export --goal ID --out NEW_FOLDER    Save checked revisions for manual review',
-  '  usage [--goal ID] [--format json|csv] [--out NEW_FILE]',
+  '  budget-review --in LIMITS.json | budget-accept --in LIMITS.json --issued MS --digest SHA',
+  '  usage [--goal ID] [--group task|employee|model|account|provider|project|goal|day|activity] [--format json|csv] [--out NEW_FILE]',
   '  process                 Work through ready local jobs in enabled companies, then stop',
+  '  worker --minutes 1..480   Run the opt-in queue without a UI or port. Ctrl+C stops.',
   '  serve [--port N]        Start a paired browser on 127.0.0.1. Enable web access first.',
   '  web-on | web-off        Permit or revoke local browser access for this company',
   '  --wait also processes other ready local jobs if no other service holds the lease.',
@@ -42,9 +50,12 @@ const flags:Record<string,string[]> = {
   'test-staff':['id'],history:['id'],'staff-control':['id','version','action','target'],
   'propose-hire':['id','name'],'decide-hire':['id','digest','choice'],
   reassign:['task','version','fence','employee','reason'],
+  'schedule-on':[],'schedule-off':[],'schedule-preview':['in'],'schedule-add':['in','digest','issued'],
+  'schedule-control':['id','version','action'],wake:['id','event'],comment:['id','text','goal'],
   employees:[],projects:['before','limit'],queue:['goal'],approvals:['goal'],schedule:[],budget:[],
+  'budget-review':['in'],'budget-accept':['in','issued','digest'],
   plan:['sample','in'],ask:['sample','in'],run:['sample','in','id','digest','wait'],
-  stop:['goal'],retry:['goal'],process:[],export:['goal','out'],usage:['goal','format','out'],
+  stop:['goal'],retry:['goal'],process:[],worker:['minutes'],export:['goal','out'],usage:['goal','format','out','group'],
   edit:['id','version','in'],decide:['id','version','digest','choice'],serve:['port'],
 };
 const switches=new Set(['json','sample','wait']);
@@ -108,6 +119,12 @@ async function serve(team:TeamEngine,actor:Actor,v:Args) {
       rl.on('SIGINT',()=>rl.close());
       rl.on('line',line=>{
         try {
+          const hook=/^hook ([a-z0-9-]+)$/i.exec(line.trim());
+          if(hook){
+            const item=api.issueHook(hook[1]);
+            display('Local hook ID '+item.key+' · session secret (30 minutes, keep private) '+item.secret);
+            return;
+          }
           switch(line.trim()){
             case 'o': invite('owner'); break;
             case 'v': invite('viewer'); break;
@@ -155,15 +172,48 @@ async function actionFor(team:TeamEngine,actor:Actor,name:string,v:Args) {
       fence:Number(get('fence')),employee:get('employee'),reason:get('reason')});
     case 'projects':return read().goals;
     case 'queue':return read().tasks;
-    case 'schedule':return {enabled:read().policy.schedules,items:[]};
+    case 'schedule':{const s=read();return {enabled:s.policy.schedules,items:s.routines};}
+    case 'schedule-on':case 'schedule-off':return update({schedules:name==='schedule-on'});
+    case 'schedule-preview':return send({op:name,input:jsonFile(v)});
+    case 'schedule-add':return send({op:name,input:jsonFile(v),digest:get('digest'),issued:Number(get('issued'))});
+    case 'schedule-control':{
+      const action=get('action');
+      check(action==='pause'||action==='resume'||action==='retire','Choose pause, resume or retire.');
+      return send({op:name,id:get('id'),revision:Number(get('version')),action});
+    }
+    case 'wake':return send({op:name,id:get('id'),mode:'manual',event:get('event')});
+    case 'comment':return send({op:name,id:get('id'),goal:get('goal'),text:get('text')});
     case 'approvals':return read().reviews;
-    case 'budget':return {policy:read().policy,usage:usageTotals(JSON.parse(send({op:'usage',format:'json'})))};
+    case 'budget':{
+      const details=send({op:'report',group:'project'});
+      return {policy:read().policy,usage:details.total,details};
+    }
+    case 'budget-review':return send({op:name,requested:jsonFile(v)});
+    case 'budget-accept':return send({op:name,requested:jsonFile(v),issued:Number(get('issued')),digest:get('digest')});
     case 'ask':case 'plan':return send({op:name,work:input(v)});
     case 'run':{
       const result=send({op:'execute',work:input(v),trigger:get('id'),digest:get('digest')});
       if(!v.wait || result.duplicate)return result;
       await team.drain();
       return {...result,state:send({op:'state',goal:result.id})};
+    }
+    case 'worker':{
+      const minutes=Number(get('minutes'));
+      check(Number.isSafeInteger(minutes)&&minutes>=1&&minutes<=480,'Choose a duration of 1 to 480 minutes.');
+      check(read().policy.enabled,'Enable work orders before starting the worker.');
+      team.start();
+      await new Promise<void>(resolve=>{
+        const done=()=>{
+          clearTimeout(timeout); clearInterval(watch);
+          process.off('SIGINT',done);process.off('SIGTERM',done);
+          resolve();
+        };
+        const timeout=setTimeout(done,minutes*60000);
+        const watch=setInterval(()=>{if(team.stopped)done();},1000);
+        process.once('SIGINT',done);process.once('SIGTERM',done);
+      });
+      check(!team.stopped,'Service stopped after repeated storage errors. Check the database before starting again.');
+      return {stopped:true};
     }
     case 'process':await team.drain();return read();
     case 'stop':case 'retry':return send({op:name,goal:get('goal')});
@@ -179,7 +229,7 @@ async function actionFor(team:TeamEngine,actor:Actor,name:string,v:Args) {
     case 'usage':{
       const format=v.format??'json';
       check(format==='csv'||format==='json','Choose csv or json.');
-      const body=send({op:'usage',format,goal});
+      const body=send({op:'usage',format,goal,group:v.group as UsageDimension|undefined});
       if(v.out){save(localPath(get('out')),body);return {format,saved:true};}
       return format==='json'?JSON.parse(body):body;
     }

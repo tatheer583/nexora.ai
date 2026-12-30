@@ -57,3 +57,26 @@ export const rosterSchema:MigrationStep={
   `,
   downSql:'DROP TABLE team_handoffs; DROP TABLE team_hires; DROP TABLE team_staff_versions;',
 };
+
+export const routineSchema:MigrationStep={
+  version:7,name:'work_order_local_routines',
+  upSql:`
+    CREATE TABLE team_budget_changes (${scoped}, digest TEXT NOT NULL, at INTEGER NOT NULL, actor TEXT NOT NULL,
+      body TEXT NOT NULL, PRIMARY KEY(workspace,digest));
+    CREATE TABLE team_routines (${scoped}, id TEXT NOT NULL, goal TEXT NOT NULL, revision INTEGER NOT NULL,
+      state TEXT NOT NULL, next INTEGER, mode TEXT NOT NULL, digest TEXT NOT NULL, body TEXT NOT NULL,
+      PRIMARY KEY(workspace,id), UNIQUE(workspace,digest),
+      FOREIGN KEY(workspace,goal) REFERENCES team_goals(workspace,id) ON DELETE CASCADE);
+    CREATE INDEX team_due ON team_routines(workspace,state,next);
+    CREATE INDEX team_wake_source ON team_routines(workspace,state,goal,mode);
+    CREATE TABLE team_occurrences (${scoped}, routine TEXT NOT NULL, event TEXT NOT NULL,
+      at INTEGER NOT NULL, job TEXT, reason TEXT NOT NULL, PRIMARY KEY(workspace,routine,event),
+      FOREIGN KEY(workspace,routine) REFERENCES team_routines(workspace,id) ON DELETE CASCADE);
+    CREATE INDEX team_occurrence_rate ON team_occurrences(workspace,routine,at);
+    CREATE TABLE team_comments (${scoped}, id TEXT NOT NULL, goal TEXT NOT NULL, at INTEGER NOT NULL,
+      author TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY(workspace,id),
+      FOREIGN KEY(workspace,goal) REFERENCES team_goals(workspace,id) ON DELETE CASCADE);
+    CREATE INDEX team_comment_history ON team_comments(workspace,goal,at);
+  `,
+  downSql:'DROP TABLE team_comments; DROP TABLE team_occurrences; DROP TABLE team_routines; DROP TABLE team_budget_changes;',
+};

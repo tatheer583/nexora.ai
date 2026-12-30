@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import type { DesktopDatabase } from '../db';
 import type { Actor, Artifact, Attempt, FileInfo, Observation, Review, Summary, TeamCommand, WorkItem, WorkOrder } from '../../shared/team';
-import { check, defaults, hash, identifier, numberIn, type TeamConfig } from './plan';
+import { check, rules, defaults, hash, identifier, numberIn, type TeamConfig } from './plan';
 
-type Rows = {hires:import('../../shared/team').Hire; handoffs:import('../../shared/team').Handoff;goals:WorkOrder; tasks:WorkItem; attempts:Attempt; reviews:Review; files:FileInfo};
+type Rows = {routines:import('../../shared/team').Routine; hires:import('../../shared/team').Hire; handoffs:import('../../shared/team').Handoff;goals:WorkOrder; tasks:WorkItem; attempts:Attempt; reviews:Review; files:FileInfo};
 type Table = keyof Rows;
 const json = JSON.stringify;
 export const evidenceBytes = (file:Artifact) => Buffer.from(file.content,file.encoding ?? 'utf8');
@@ -15,7 +15,7 @@ export class TeamStore {
   config(): TeamConfig {
     const [row] = this.query('SELECT * FROM team_config WHERE workspace=?',this.workspace);
     if (!row) return defaults();
-    return {policy:JSON.parse(String(row.policy)),staff:JSON.parse(String(row.staff)),profiles:JSON.parse(String(row.profiles))};
+    return {policy:{...rules,...JSON.parse(String(row.policy))},staff:JSON.parse(String(row.staff)),profiles:JSON.parse(String(row.profiles))};
   }
   writeConfig(c:TeamConfig) {
     this.run(`INSERT INTO team_config(workspace,policy,staff,profiles) VALUES(?,?,?,?)
@@ -95,6 +95,10 @@ export class TeamStore {
       (cmd.goal?'AND goal=? ':'')+'ORDER BY id DESC LIMIT 100',this.workspace,...(cmd.goal?[cmd.goal]:[])) as unknown as Observation[];
     return {version:1,workspace:this.workspace,actor,company:ws.companyName,globalPaused:ws.globalPaused,
       ...this.config(),now:this.clock(),seq:this.seq(),goals,hasMore,events,
+      zone:ws.timezone,
+      routines:this.rows('routines',"ORDER BY CASE WHEN state IN ('retired','finished') THEN 1 ELSE 0 END,rowid DESC LIMIT 80"),
+      comments:this.query('SELECT id,goal,author,at,body AS text FROM team_comments WHERE workspace=? '+clause+
+        ' ORDER BY rowid DESC LIMIT 100',this.workspace,...ids) as unknown as Summary['comments'],
       hires:this.rows('hires',"AND state='pending' ORDER BY rowid DESC LIMIT 30"),
       handoffs:this.rows('handoffs',clause+' ORDER BY rowid DESC',...ids),
       nextCursor:hasMore? Number(this.query('SELECT rowid FROM team_goals WHERE workspace=? AND id=?',this.workspace,ids.at(-1))[0].rowid):null,
