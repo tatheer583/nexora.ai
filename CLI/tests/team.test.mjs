@@ -1,0 +1,46 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {spawnSync} from 'node:child_process';
+
+test('team CLI: explicit database, opt-in, plan digest, identity, retry and stop',t=>{
+  const dir=fs.mkdtempSync(join(tmpdir(),'team-cli-'));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true,maxRetries:2}));
+  const db=join(dir,'fixture.sqlite');
+  const invoke=(...args)=>spawnSync(process.execPath,[join(import.meta.dirname,'../dist/nexora.mjs'),'team',...args],{encoding:'utf8'});
+  const good=(...args)=>{
+    const res=invoke(...args,'--json','--db',db);
+    assert.equal(res.status,0,res.stderr);
+    return JSON.parse(res.stdout);
+  };
+  assert.notEqual(invoke('init').status,0);
+  assert.notEqual(invoke('init','--db',db,'--db',db).status,0);
+  assert.equal(fs.existsSync(db),false);
+  const init=good('init','--company','Fixture Bakery');
+  assert.equal(init.company,'Fixture Bakery');
+  assert.equal(init.policy.enabled,false);
+  assert.notEqual(invoke('init','--db',db).status,0);
+  const plan=good('plan','--sample');
+  assert.equal(plan.totalFils,190000);
+  const run=['run','--sample','--id','demo-1','--digest',plan.digest];
+  assert.notEqual(invoke(...run,'--db',db).status,0);
+  good('enable');
+  assert.equal(good('doctor').integrity,true);
+  assert.equal(good('employees').length,3);
+  const result=good(...run);
+  assert.deepEqual(good(...run),{id:result.id,duplicate:true});
+  assert.equal(good('queue').length,3);
+  assert.equal(good('projects')[0].id,result.id);
+  assert.equal(good('approvals').length,0);
+  assert.equal(good('budget').policy.dailyMicros,0);
+  good('stop','--goal',result.id);
+  assert.equal(good('status','--goal',result.id).goals[0].status,'cancelled');
+  const csv=join(dir,'usage.csv');
+  good('usage','--out',csv,'--format','csv');
+  assert.match(fs.readFileSync(csv,'utf8'),/cashMicros/);
+  assert.notEqual(invoke('usage','--db',db,'--out',csv).status,0);
+  assert.notEqual(invoke('serve','--db',db).status,0);
+  assert.notEqual(invoke('schedule','--db',db,'--shell','no').status,0);
+});

@@ -6,6 +6,7 @@
  * Zero fabricated token counts, zero auto-sending, zero Codex invocations.
  */
 import fs from 'node:fs';
+import { runTeam } from './commands/team';
 import { parseArgs } from 'node:util';
 import os from 'node:os';
 import path from 'node:path';
@@ -220,6 +221,7 @@ export function printHelp(): string {
     '  nexora <command> [options]',
     '',
     'COMMANDS',
+    '  nexora team --help               Independent work orders and local browser pairing',
     '  nexora --version                 Print the installed Nexora CLI version',
     '  nexora init [--company NAME]     Initialize a local Nexora workspace & 13 employee templates',
     '  nexora doctor [--json]           Check Node runtime, SQLite integrity, and local connectors',
@@ -280,7 +282,7 @@ export async function runCli(argv: string[]): Promise<{ code: number; stdout: st
     argv[0] === 'help' ||
     argv[0] === '--help' ||
     argv[0] === '-h' ||
-    (argv.length === 2 && (argv[1] === '--help' || argv[1] === '-h'))
+    (argv[0] !== 'team' && argv.length === 2 && (argv[1] === '--help' || argv[1] === '-h'))
   ) {
     return { code: 0, stdout: printHelp() + '\n', stderr: '' };
   }
@@ -291,6 +293,7 @@ export async function runCli(argv: string[]): Promise<{ code: number; stdout: st
   if (argv.some(arg => /^--api-key(?:=|$)/i.test(arg))) {
     return { code: 1, stdout: '', stderr: 'Do not pass keys in arguments. Configure credentials in Desktop.\n' };
   }
+  if (argv[0] === 'team') return runTeam(argv.slice(1));
   let parsed: ReturnType<typeof parseCommand>;
   try {
     parsed = parseCommand(argv);
