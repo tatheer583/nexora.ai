@@ -2,6 +2,7 @@ import React,{useCallback,useEffect,useRef,useState} from 'react';
 import type {Summary,TeamClient,TeamCommand,WorkOrder} from '../shared/team';
 import {aed,Blank,Brand,Button,Icon,message,PairLine,short,Tag,when,type Glyph} from './ui';
 import {Routines} from './Routines';
+import {RuntimePanel} from './RuntimePanel';
 import {People} from './People';
 import {Compose} from './Compose';
 import {Costs} from './Costs';
@@ -151,6 +152,7 @@ export function Board({client,desktop=false,logout}:{client:TeamClient;desktop?:
       {active&&view==='money'&&<Costs state={state} client={client} manage={manage} dispatch={dispatch}/>}
       {view==='settings'&&<>
         <Settings state={state} manage={manage} dispatch={dispatch}/>
+        <RuntimePanel state={state} client={client} manage={manage} dispatch={dispatch}/>
         {active&&<Routines state={state} manage={manage} dispatch={dispatch} open={id=>navigate('run',id)}/>}
       </>}
     </div>

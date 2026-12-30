@@ -6,11 +6,14 @@ import { addRoutine, comment, controlRoutine, schedulePreview, tickRoutines, wak
 import { TeamQueue } from './queue';
 import { decide, editReview } from './review';
 import { report,groupedExport,limitFields,reviewLimits,changeLimits } from './accounting';
+import { buildRuntimeCatalog } from './adapters';
+import { runRoutingBenchmark } from './routing';
 import { usageExport } from './ledger';
 import type { TeamStore } from './store';
 
 export const localOwner = (workspace:string):Actor => ({id:'local-owner',role:'owner',workspace});
-const readOps = new Set(['state','file','usage','plan','ask','history','test-staff','schedule-preview','report','budget-review']);
+const readOps = new Set(['state','file','usage','plan','ask','history','test-staff','schedule-preview','report','budget-review','adapters','benchmark']);
+const routingPolicies = new Set(['quality','balanced','economy','private_local','pinned']);
 const ok={ok:true} as const;
 
 export class TeamEngine extends TeamQueue {
@@ -42,6 +45,8 @@ export class TeamEngine extends TeamQueue {
         return usageExport(cmd.goal?s.rows('attempts','AND goal=?',s.get('goals',cmd.goal).id):s.rows('attempts'),cmd.format);
       case 'ask':
       case 'plan': return buildPlan(cmd.work,config);
+      case 'adapters': return buildRuntimeCatalog();
+      case 'benchmark': return runRoutingBenchmark();
     }
     check(actor.role==='owner' && ws.role==='owner','Owner permission required.');
     if(cmd.op==='history')return history(s,cmd.id);
@@ -120,7 +125,8 @@ export class TeamEngine extends TeamQueue {
     only(patch,Object.keys(rules));
     check(Object.keys(patch).length>0,'Empty policy.');
     for(const [k,v] of Object.entries(patch)) {
-      if(typeof rules[k as keyof Policy]==='boolean')check(typeof v==='boolean','Expected a setting switch.');
+      if(k==='routingPolicy')check(typeof v==='string'&&routingPolicies.has(v),'Choose a supported routing policy.');
+      else if(typeof rules[k as keyof Policy]==='boolean')check(typeof v==='boolean','Expected a setting switch.');
       else if(k==='concurrency')numberIn(v,1,4);
       else numberIn(v,0,1e12);
     }
@@ -128,6 +134,9 @@ export class TeamEngine extends TeamQueue {
     check(patch.strict!==false,'Remote costs are not enabled for independent work.');
     check(patch.schedules===undefined||actor.id==='local-owner','Only the local owner can change schedules.');
     check(patch.web===undefined || actor.id==='local-owner','Only the local owner can change browser access.');
+    for(const flag of ['providerWrites','remoteAccess','paperclip','experimental','routingLearning','routingPolicy'] as const){
+      check(patch[flag]===undefined || actor.id==='local-owner','Only the local owner can change runtime policy.');
+    }
     Object.assign(cfg.policy,patch);
     if(!cfg.policy.enabled || cfg.policy.paused)this.hold(s,cfg.policy.enabled?'Paused by owner.':'Independent mode disabled.');
     s.writeConfig(cfg);s.event(actor.id,'policy','Updated '+Object.keys(patch).join(', '));

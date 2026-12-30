@@ -13,7 +13,7 @@ const assets: Record<string,string> = {
 };
 const prefix='/api/v1/';
 const pairLife=120000,sessionLife=1800000;
-const read=new Set(['state','plan','ask','usage','file','report']);
+const read=new Set(['state','plan','ask','usage','file','report','adapters','benchmark']);
 const owner=new Set([...read,'execute','retry','stop','decide','edit','comment','wake']);
 const csp="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'none'";
 function headers(response:ServerResponse) {

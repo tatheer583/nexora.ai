@@ -28,6 +28,8 @@ test('team CLI: explicit database, opt-in, plan digest, identity, retry and stop
   assert.notEqual(invoke(...run,'--db',db).status,0);
   good('enable');
   assert.equal(good('doctor').integrity,true);
+  assert.ok(good('adapters').some(a=>a.id==='t3-code'&&a.verification==='listed_model'));
+  assert.equal(good('benchmark').simulatedLive,false);
   assert.equal(good('employees').length,3);
   assert.equal(good('test-staff','--id','team-catalog').invoked,false);
   const hire=good('propose-hire','--id','team-catalog','--name','Morning Studio');

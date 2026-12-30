@@ -63,8 +63,27 @@ export interface Attempt {
   requested: string; actual: string | null; provider: string; host: string; account: string; started: number;
   finished: number | null; status: Stage; cost: Spend | null; reserved: number;
 }
+export type RoutingPolicy = 'quality' | 'balanced' | 'economy' | 'private_local' | 'pinned';
+export type AdapterVerification = 'unavailable' | 'installed' | 'signed_in' | 'listed_model' | 'inference_verified' | 'tooling_verified' | 'write_verified';
+export type AdapterSupport = 'native' | 'bridged' | 'experimental' | 'unsupported' | 'missing_credentials';
+export interface RuntimeCatalogView {
+  id: string; name: string; category: string; support: AdapterSupport; verification: AdapterVerification;
+  capabilities: { canInfer: boolean; canUseTools: boolean; canEditFiles: boolean; localOnly: boolean; requiresExplicitProjectGrant: boolean };
+  instances: string[]; authSummary: string; billingPolicy: string; limitations: string[]; officialDocsUrl: string;
+}
+export interface BenchmarkMetricsView {
+  strategy: 'baseline_static' | 'intelligent_routing'; sampleSize: number; acceptancePassRate: number;
+  invalidEvidenceCount: number; duplicatedEffectsCount: number; meanTimeToFirstOutputMs: number;
+  tokensPerAcceptedResult: number; retryRatio: number; humanInterventions: number; totalEstimatedMicros: number;
+}
+export interface RoutingBenchmarkView {
+  environment: 'local-deterministic-fixture'; simulatedLive: false; domains: string[]; sampleSize: number;
+  minSamplesThreshold: number; baseline: BenchmarkMetricsView; intelligent: BenchmarkMetricsView; recommendation: string;
+}
 export type Policy = {
   enabled: boolean; paused: boolean; schedules: boolean; web: boolean; concurrency: number;
+  providerWrites: boolean; remoteAccess: boolean; paperclip: boolean; experimental: boolean;
+  routingPolicy: RoutingPolicy; routingLearning: boolean;
   dailyMicros: number; monthlyMicros: number; runMicros: number; projectMicros: number;
   employeeMicros: number; modelMicros: number; companyMicros:number; headroomMicros:number; strict: boolean;
 }
@@ -143,7 +162,9 @@ export type TeamCommand =
   | { op: 'usage'; format: 'csv' | 'json'; goal?: string; group?:UsageDimension }
   | { op:'report'; group:UsageDimension; goal?:string }
   | { op:'budget-review'; requested:Limits }
-  | { op:'budget-accept'; requested:Limits; issued:number; digest:string };
+  | { op:'budget-accept'; requested:Limits; issued:number; digest:string }
+  | { op:'adapters' }
+  | { op:'benchmark' };
 export type Reply<C extends TeamCommand> = C extends { op: 'state' } ? Summary :
   C extends { op: 'file' } ? Artifact & FileInfo : C extends {op:'ask'|'plan'} ? TeamPlan :
   C extends {op:'report'} ? UsageReport : C extends {op:'budget-review'} ? BudgetDecision :
@@ -151,6 +172,8 @@ export type Reply<C extends TeamCommand> = C extends { op: 'state' } ? Summary :
   C extends {op:'schedule-add'|'schedule-control'} ? Routine : C extends {op:'wake'} ? WakeResult :
   C extends {op:'propose-hire'} ? Hire : C extends {op:'history'} ? StaffVersion[] :
   C extends {op:'test-staff'} ? {status:'profile_checked';instance:string;model:string;invoked:false} :
+  C extends {op:'adapters'} ? RuntimeCatalogView[] :
+  C extends {op:'benchmark'} ? RoutingBenchmarkView :
   C extends {op:'execute'} ? {id:string; duplicate:boolean} : C extends {op:'usage'} ? string : { ok: true };
 export interface TeamClient {
   request<C extends TeamCommand>(command: C): Promise<Reply<C>>;

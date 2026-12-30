@@ -33,3 +33,6 @@ export * from './team/local-api';
 export { localBrowser } from './team/capture';
 export * from './team/calendar';
 export * from './team/failure';
+export * from './team/adapters';
+export * from './team/routing';
+export * from './team/coding-worker';

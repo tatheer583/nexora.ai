@@ -80,3 +80,23 @@ export const routineSchema:MigrationStep={
   `,
   downSql:'DROP TABLE team_comments; DROP TABLE team_occurrences; DROP TABLE team_routines; DROP TABLE team_budget_changes;',
 };
+
+export const runtimeSchema:MigrationStep={
+  version:8,name:'work_order_runtime_routing_and_coding_grants',
+  upSql:`
+    CREATE TABLE team_routing_history (${scoped}, id TEXT NOT NULL, domain TEXT NOT NULL,
+      candidate_id TEXT NOT NULL, verified_ok INTEGER NOT NULL, at INTEGER NOT NULL, body TEXT NOT NULL,
+      PRIMARY KEY(workspace,id));
+    CREATE INDEX team_routing_lookup ON team_routing_history(workspace,domain,candidate_id,at DESC);
+    CREATE TABLE team_project_grants (${scoped}, id TEXT NOT NULL, project_id TEXT NOT NULL,
+      state TEXT NOT NULL, expires_at INTEGER NOT NULL, digest TEXT NOT NULL, body TEXT NOT NULL,
+      PRIMARY KEY(workspace,id), UNIQUE(workspace,digest));
+    CREATE INDEX team_grant_scope ON team_project_grants(workspace,project_id,state);
+    CREATE TABLE team_coding_jobs (${scoped}, id TEXT NOT NULL, grant_id TEXT NOT NULL,
+      status TEXT NOT NULL, head_sha TEXT, diff_digest TEXT NOT NULL, updated INTEGER NOT NULL, body TEXT NOT NULL,
+      PRIMARY KEY(workspace,id),
+      FOREIGN KEY(workspace,grant_id) REFERENCES team_project_grants(workspace,id) ON DELETE CASCADE);
+    CREATE INDEX team_coding_recent ON team_coding_jobs(workspace,status,updated DESC);
+  `,
+  downSql:'DROP TABLE team_coding_jobs; DROP TABLE team_project_grants; DROP TABLE team_routing_history;',
+};

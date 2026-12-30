@@ -14,6 +14,7 @@ const help = [
   '  enable | disable        Turn independent work on or off for this company',
   '  status [--goal ID]      Show the latest runs, attempts, files and activity',
   '  doctor                  Check SQLite, schema, leader and browser prerequisites',
+  '  adapters | benchmark    Inspect runtime adapter verification catalog or fixture routing benchmark',
   '  employees | projects | queue | approvals | schedule | budget',
   '  schedule-on | schedule-off    (local service must be awake)',
   '  schedule-preview --in FILE.json',
@@ -46,7 +47,7 @@ const help = [
 
 const flags:Record<string,string[]> = {
   init:['company'],enable:[],disable:[],pause:[],resume:[],'web-on':[],'web-off':[],
-  settings:['in'],staff:['id','version','in'],status:['goal','before','limit'],doctor:[],
+  settings:['in'],staff:['id','version','in'],status:['goal','before','limit'],doctor:[],adapters:[],benchmark:[],
   'test-staff':['id'],history:['id'],'staff-control':['id','version','action','target'],
   'propose-hire':['id','name'],'decide-hire':['id','digest','choice'],
   reassign:['task','version','fence','employee','reason'],
@@ -153,6 +154,8 @@ async function actionFor(team:TeamEngine,actor:Actor,name:string,v:Args) {
     case 'settings':return update(jsonFile(v));
     case 'doctor':return {schema:team.db.getSchemaVersion(),integrity:team.db.integrityCheck(),service:read().service,
       rendererAvailable:Boolean(localBrowser()),externalExecution:false,localOnly:true};
+    case 'adapters':return send({op:'adapters'});
+    case 'benchmark':return send({op:'benchmark'});
     case 'employees':return read().staff;
     case 'staff':return send({op:'staff',id:get('id'),version:Number(get('version')),patch:jsonFile(v)});
     case 'test-staff':case 'history':return send({op:name,id:get('id')});
