@@ -1,0 +1,19 @@
+# Nexora AI — Loopback-Only Local Worker Service Container
+# Optional self-hosted deployment template (no public exposure, no baked secrets).
+FROM node:24-slim AS runtime
+
+WORKDIR /app
+COPY CLI/dist/nexora.mjs /app/CLI/dist/nexora.mjs
+COPY Desktop/web-dist /app/Desktop/web-dist
+
+RUN mkdir -p /data && chown -R node:node /app /data
+USER node
+
+ENV NODE_ENV=production
+ENV NEXORA_DB_PATH=/data/nexora-desktop.db
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD node /app/CLI/dist/nexora.mjs team doctor --db "${NEXORA_DB_PATH}" --json || exit 1
+
+ENTRYPOINT ["node", "/app/CLI/dist/nexora.mjs", "team"]
+CMD ["worker", "--minutes", "60", "--db", "/data/nexora-desktop.db"]

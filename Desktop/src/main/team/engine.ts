@@ -7,12 +7,15 @@ import { TeamQueue } from './queue';
 import { decide, editReview } from './review';
 import { report,groupedExport,limitFields,reviewLimits,changeLimits } from './accounting';
 import { buildRuntimeCatalog } from './adapters';
+import { buildEvidenceTrace, buildMorningDigest, dryRunQuote } from './evidence';
+import { listBridgeBindings, listBridgeOutbox, readBridgeConfig } from './paperclip-bridge';
+import { exportCompanyPreview, listSkills } from './portability';
 import { runRoutingBenchmark } from './routing';
 import { usageExport } from './ledger';
 import type { TeamStore } from './store';
 
 export const localOwner = (workspace:string):Actor => ({id:'local-owner',role:'owner',workspace});
-const readOps = new Set(['state','file','usage','plan','ask','history','test-staff','schedule-preview','report','budget-review','adapters','benchmark']);
+const readOps = new Set(['state','file','usage','plan','ask','history','test-staff','schedule-preview','report','budget-review','adapters','benchmark','digest','evidence','dry-run','skills','export-company','bridge-status']);
 const routingPolicies = new Set(['quality','balanced','economy','private_local','pinned']);
 const ok={ok:true} as const;
 
@@ -45,10 +48,30 @@ export class TeamEngine extends TeamQueue {
         return usageExport(cmd.goal?s.rows('attempts','AND goal=?',s.get('goals',cmd.goal).id):s.rows('attempts'),cmd.format);
       case 'ask':
       case 'plan': return buildPlan(cmd.work,config);
+      case 'dry-run': return dryRunQuote(cmd.work,config);
       case 'adapters': return buildRuntimeCatalog();
       case 'benchmark': return runRoutingBenchmark();
+      case 'digest': return buildMorningDigest(s);
+      case 'evidence': return buildEvidenceTrace(s,cmd.goal);
+      case 'skills': return listSkills(s);
+      case 'bridge-status': {
+        const cfg = readBridgeConfig(s);
+        const bindings = listBridgeBindings(s);
+        const outbox = listBridgeOutbox(s);
+        return {
+          enabled: config.policy.paperclip,
+          config: cfg ? {
+            endpoint: cfg.endpoint, serverVersion: cfg.serverVersion, mode: cfg.mode,
+            state: cfg.state, capabilities: cfg.capabilities, lastHealthAt: cfg.lastHealthAt, lastError: cfg.lastError,
+          } : null,
+          bindingsCount: bindings.length,
+          conflictsCount: bindings.filter(b => b.state === 'conflict' || b.state === 'unknown_remote').length,
+          pendingOutboxCount: outbox.filter(o => o.state === 'pending' || o.state === 'unknown_remote').length,
+        };
+      }
     }
     check(actor.role==='owner' && ws.role==='owner','Owner permission required.');
+    if(cmd.op==='export-company')return exportCompanyPreview(s);
     if(cmd.op==='history')return history(s,cmd.id);
     if(cmd.op==='test-staff')return testStaff(s,cmd.id);
     if(cmd.op==='budget-review')return reviewLimits(s,actor,cmd.requested);

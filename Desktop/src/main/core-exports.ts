@@ -36,3 +36,6 @@ export * from './team/failure';
 export * from './team/adapters';
 export * from './team/routing';
 export * from './team/coding-worker';
+export * from './team/paperclip-bridge';
+export * from './team/evidence';
+export * from './team/portability';

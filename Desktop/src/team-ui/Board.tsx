@@ -3,6 +3,7 @@ import type {Summary,TeamClient,TeamCommand,WorkOrder} from '../shared/team';
 import {aed,Blank,Brand,Button,Icon,message,PairLine,short,Tag,when,type Glyph} from './ui';
 import {Routines} from './Routines';
 import {RuntimePanel} from './RuntimePanel';
+import {GovernancePanel} from './GovernancePanel';
 import {People} from './People';
 import {Compose} from './Compose';
 import {Costs} from './Costs';
@@ -153,6 +154,7 @@ export function Board({client,desktop=false,logout}:{client:TeamClient;desktop?:
       {view==='settings'&&<>
         <Settings state={state} manage={manage} dispatch={dispatch}/>
         <RuntimePanel state={state} client={client} manage={manage} dispatch={dispatch}/>
+        <GovernancePanel state={state} client={client} manage={manage}/>
         {active&&<Routines state={state} manage={manage} dispatch={dispatch} open={id=>navigate('run',id)}/>}
       </>}
     </div>

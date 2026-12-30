@@ -80,6 +80,38 @@ export interface RoutingBenchmarkView {
   environment: 'local-deterministic-fixture'; simulatedLive: false; domains: string[]; sampleSize: number;
   minSamplesThreshold: number; baseline: BenchmarkMetricsView; intelligent: BenchmarkMetricsView; recommendation: string;
 }
+export interface StalledView {
+  scope: 'company' | 'goal' | 'task' | 'employee'; id: string; title: string; status: string; why: string; nextAction: string;
+}
+export interface MorningDigestView {
+  generatedAt: number; workspace: string; company: string;
+  verifiedOutcomes: { completedGoals: number; awaitingApprovalGoals: number; verifiedArtifacts: number; qaPassedChecks: number };
+  wastedActivity: { retries: number; cancelledOrExpiredAttempts: number; blockedTasks: number; unpricedAttempts: number; unpricedReservedMicros: number };
+  queuedDecisions: { pendingProposalReviews: number; pendingHires: number; activeBridgeConflicts: number };
+  stalled: StalledView[];
+  financialSummary: { knownProviderSpendMicros: number; draftQuotesFilsAed: number; recordedReceiptsByCurrency: Record<string, number>; note: string };
+  summaryText: string;
+}
+export interface EvidenceTraceView {
+  goalId: string; company: string; demo: boolean; status: string; createdAt: number; updatedAt: number;
+  source: { goalText: string; trigger: string; productCount: number; rateCount: number; planDigest: string };
+  assignments: Array<{ duty: string; employeeId: string; employeeName: string; employeeVersion: number; requestedModel: string; actualModel: string | null; provider: string; account: string; selectionReason: string; status: string }>;
+  handoffs: Array<{ revision: number; from: string; to: string; reason: string; at: number }>;
+  artifacts: Array<{ id: string; name: string; revision: number; bytes: number; sha256: string; mime: string }>;
+  qaEvidence: { verified: boolean; arithmetic: string | null; catalog: string | null; viewport: string | null; screenshotSha256: string | null };
+  approvals: Array<{ id: string; revision: number; state: string; quoteFils: number; decidedBy: string | null; decidedAt: number | null; digest: string }>;
+  delivery: { manualExportOnly: true; automaticExternalSends: 0 };
+  usage: Totals;
+  financialBoundary: { draftQuoteFils: number; draftCurrency: 'AED'; recordedCashReceivedCentsByCurrency: Record<string, number>; note: string };
+  stalledReasons: StalledView[];
+}
+export interface BridgeStatusView {
+  enabled: boolean;
+  config: { endpoint: string; serverVersion: string | null; mode: string; state: string; capabilities: string[]; lastHealthAt: number | null; lastError: string | null } | null;
+  bindingsCount: number;
+  conflictsCount: number;
+  pendingOutboxCount: number;
+}
 export type Policy = {
   enabled: boolean; paused: boolean; schedules: boolean; web: boolean; concurrency: number;
   providerWrites: boolean; remoteAccess: boolean; paperclip: boolean; experimental: boolean;
@@ -164,7 +196,13 @@ export type TeamCommand =
   | { op:'budget-review'; requested:Limits }
   | { op:'budget-accept'; requested:Limits; issued:number; digest:string }
   | { op:'adapters' }
-  | { op:'benchmark' };
+  | { op:'benchmark' }
+  | { op:'digest' }
+  | { op:'evidence'; goal:string }
+  | { op:'dry-run'; work:WorkRequest }
+  | { op:'skills' }
+  | { op:'export-company' }
+  | { op:'bridge-status' };
 export type Reply<C extends TeamCommand> = C extends { op: 'state' } ? Summary :
   C extends { op: 'file' } ? Artifact & FileInfo : C extends {op:'ask'|'plan'} ? TeamPlan :
   C extends {op:'report'} ? UsageReport : C extends {op:'budget-review'} ? BudgetDecision :
@@ -174,6 +212,12 @@ export type Reply<C extends TeamCommand> = C extends { op: 'state' } ? Summary :
   C extends {op:'test-staff'} ? {status:'profile_checked';instance:string;model:string;invoked:false} :
   C extends {op:'adapters'} ? RuntimeCatalogView[] :
   C extends {op:'benchmark'} ? RoutingBenchmarkView :
+  C extends {op:'digest'} ? MorningDigestView :
+  C extends {op:'evidence'} ? EvidenceTraceView :
+  C extends {op:'dry-run'} ? { dryRun: true; sideEffects: 0; lowCostMode: boolean; company: string; demo: boolean; totalFils: number; formattedAed: string; planDigest: string } :
+  C extends {op:'skills'} ? Array<{ id: string; slug: string; version: number; name: string; state: string; duties: Duty[]; requestedRights: string[] }> :
+  C extends {op:'export-company'} ? { format: 'nexora-company-bundle-v1'; secretsIncluded: false; bundleSha256: string; sourceCompany: { name: string }; staff: unknown[]; skills: unknown[] } :
+  C extends {op:'bridge-status'} ? BridgeStatusView :
   C extends {op:'execute'} ? {id:string; duplicate:boolean} : C extends {op:'usage'} ? string : { ok: true };
 export interface TeamClient {
   request<C extends TeamCommand>(command: C): Promise<Reply<C>>;

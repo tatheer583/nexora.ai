@@ -100,3 +100,23 @@ export const runtimeSchema:MigrationStep={
   `,
   downSql:'DROP TABLE team_coding_jobs; DROP TABLE team_project_grants; DROP TABLE team_routing_history;',
 };
+
+export const bridgeAndPortabilitySchema:MigrationStep={
+  version:9,name:'work_order_paperclip_bridge_and_skills',
+  upSql:`
+    CREATE TABLE team_bridge_config (${scoped} PRIMARY KEY, state TEXT NOT NULL, updated INTEGER NOT NULL, body TEXT NOT NULL);
+    CREATE TABLE team_bridge_bindings (${scoped}, id TEXT NOT NULL, kind TEXT NOT NULL, local_id TEXT NOT NULL,
+      remote_id TEXT NOT NULL, authority TEXT NOT NULL, revision INTEGER NOT NULL, state TEXT NOT NULL,
+      updated INTEGER NOT NULL, body TEXT NOT NULL, PRIMARY KEY(workspace,id));
+    CREATE INDEX team_bridge_lookup ON team_bridge_bindings(workspace,remote_id,kind);
+    CREATE TABLE team_bridge_inbox (${scoped}, event_id TEXT NOT NULL, binding_id TEXT NOT NULL,
+      revision INTEGER NOT NULL, payload_hash TEXT NOT NULL, status TEXT NOT NULL, at INTEGER NOT NULL,
+      PRIMARY KEY(workspace,event_id));
+    CREATE TABLE team_bridge_outbox (${scoped}, id TEXT NOT NULL, event_id TEXT NOT NULL, state TEXT NOT NULL,
+      updated INTEGER NOT NULL, body TEXT NOT NULL, PRIMARY KEY(workspace,id), UNIQUE(workspace,event_id));
+    CREATE TABLE team_skills (${scoped}, id TEXT NOT NULL, slug TEXT NOT NULL, version INTEGER NOT NULL,
+      state TEXT NOT NULL, digest TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY(workspace,id), UNIQUE(workspace,slug,version));
+    CREATE INDEX team_skills_active ON team_skills(workspace,state,slug);
+  `,
+  downSql:'DROP TABLE team_skills; DROP TABLE team_bridge_outbox; DROP TABLE team_bridge_inbox; DROP TABLE team_bridge_bindings; DROP TABLE team_bridge_config;',
+};

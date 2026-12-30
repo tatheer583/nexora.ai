@@ -17,8 +17,8 @@ export interface SqliteDatabase {
   close(): void;
 }
 
-import { teamSchema, rosterSchema, routineSchema, runtimeSchema } from './team/schema';
-export const LATEST_SCHEMA_VERSION = 8;
+import { teamSchema, rosterSchema, routineSchema, runtimeSchema, bridgeAndPortabilitySchema } from './team/schema';
+export const LATEST_SCHEMA_VERSION = 9;
 
 function checkedTimeZone(value: string): string {
   if (typeof value === 'string' && isValidTimeZone(value.trim())) return value.trim();
@@ -552,6 +552,7 @@ export const MIGRATIONS: MigrationStep[] = [
   rosterSchema,
   routineSchema,
   runtimeSchema,
+  bridgeAndPortabilitySchema,
 ];
 
 export class DesktopDatabase {

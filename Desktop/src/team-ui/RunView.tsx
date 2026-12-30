@@ -1,7 +1,7 @@
 import {ScheduleForm,Notes} from './Routines';
 import {HandoffForm} from './People';
 import React,{useEffect,useState} from 'react';
-import type {Artifact,FileInfo,Review,Summary,TeamClient,TeamCommand,WorkOrder} from '../shared/team';
+import type {Artifact,EvidenceTraceView,FileInfo,Review,Summary,TeamClient,TeamCommand,WorkOrder} from '../shared/team';
 import {aed,Button,decimal,fromDecimal,Icon,message,PairLine,short,Stat,Tag,when} from './ui';
 
 export type Dispatch=(command:TeamCommand)=>Promise<boolean>;
@@ -100,6 +100,12 @@ export function RunView({state,client,order,dispatch,back,busy}:{state:Summary;c
   const known=attempts.filter(a=>a.cost?.cashMicros!=null);
   const amount=known.reduce((sum,t)=>sum+(t.cost?.cashMicros??0),0);
   const [filter,search]=useState('');
+  const [trace,setTrace]=useState<EvidenceTraceView|null>(null);
+  useEffect(()=>{
+    let alive=true;
+    client.request({op:'evidence',goal:order.id}).then(r=>{if(alive)setTrace(r);}).catch(()=>{if(alive)setTrace(null);});
+    return ()=>{alive=false;};
+  },[client,order.id,state.seq]);
   return <>
     <div className="nx-row">
       <Button icon="back" tone="muted" onClick={back}>Work orders</Button>
@@ -174,6 +180,15 @@ export function RunView({state,client,order,dispatch,back,busy}:{state:Summary;c
       <div className="nx-stack">
         <Evidence files={files} client={client}/>
         {files.length===0&&<div className="nx-panel"><h3>Waiting for files</h3><p>The catalog, estimate and QA report will appear as each step finishes.</p></div>}
+        {trace&&<details className="nx-panel">
+          <summary>Goal-to-delivery evidence trace</summary>
+          <PairLine label="QA verified">{trace.qaEvidence.verified?'Passed · '+(trace.qaEvidence.viewport??'mobile'):'Pending'}</PairLine>
+          <PairLine label="Delivery mode">Manual export only · {trace.delivery.automaticExternalSends} automatic sends</PairLine>
+          <PairLine label="Draft vs cash">{aed(trace.financialBoundary.draftQuoteFils)} draft · {Object.keys(trace.financialBoundary.recordedCashReceivedCentsByCurrency).length?'Recorded receipts present':'0 cash recorded'}</PairLine>
+          <PairLine label="Plan digest"><code>{trace.source.planDigest.slice(0,24)}</code></PairLine>
+          {trace.stalledReasons.map((s,i)=><p key={i} className="nx-flag">{s.why} Next: {s.nextAction}</p>)}
+          <small>{trace.financialBoundary.note}</small>
+        </details>}
       </div>
     </div>
   </>;

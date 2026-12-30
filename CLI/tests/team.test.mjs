@@ -30,6 +30,11 @@ test('team CLI: explicit database, opt-in, plan digest, identity, retry and stop
   assert.equal(good('doctor').integrity,true);
   assert.ok(good('adapters').some(a=>a.id==='t3-code'&&a.verification==='listed_model'));
   assert.equal(good('benchmark').simulatedLive,false);
+  assert.equal(good('dry-run','--sample').totalFils,190000);
+  assert.equal(good('bridge').enabled,false);
+  assert.equal(good('skills').length,0);
+  assert.equal(good('export-company').secretsIncluded,false);
+  assert.equal(good('digest').queuedDecisions.pendingProposalReviews,0);
   assert.equal(good('employees').length,3);
   assert.equal(good('test-staff','--id','team-catalog').invoked,false);
   const hire=good('propose-hire','--id','team-catalog','--name','Morning Studio');
