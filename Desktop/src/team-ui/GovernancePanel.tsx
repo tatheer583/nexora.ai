@@ -4,7 +4,6 @@ import type {
   BridgeStatusView,
   CompanyImportPreviewView,
   ImportConflictView,
-  LegacyPhoneNoteView,
   MorningDigestView,
   PhoneImportPreviewView,
   Summary,
@@ -13,19 +12,7 @@ import type {
 import { aed, Button, message, PairLine, short } from './ui';
 import { saveOutput } from './RunView';
 
-function parsePhonePayload(raw: string): LegacyPhoneNoteView[] {
-  const trimmed = raw.replace(/^\uFEFF/, '').trim();
-  if (!trimmed) throw Error('Paste exported phone notes JSON or Markdown first.');
-  if (trimmed.startsWith('[')) {
-    const arr = JSON.parse(trimmed);
-    if (!Array.isArray(arr) || !arr.length) throw Error('Expected a non-empty JSON array of phone notes.');
-    return arr as LegacyPhoneNoteView[];
-  }
-  const header = /^# ([^\r\n]{1,140})\r?\n\r?\n/.exec(trimmed);
-  const title = header?.[1]?.trim() || 'Imported phone note';
-  const notes = header ? trimmed.slice(header[0].length).trim() : trimmed;
-  return [{ title, notes: notes || title, done: false, app: 'Gemini' }];
-}
+import { parsePhoneExport, phoneExportLimit, phoneSizeHint } from '../shared/phoneNotes';
 
 export function GovernancePanel({
   state,
@@ -59,6 +46,7 @@ export function GovernancePanel({
 
   // Legacy Phone-Notes Import Wizard state (zero automatic reading!)
   const [phoneText, setPhoneText] = useState('');
+  const [phoneFile, setPhoneFile] = useState('');
   const [phoneConflict, setPhoneConflict] = useState<'skip' | 'rename'>('skip');
   const [phonePreview, setPhonePreview] = useState<PhoneImportPreviewView | null>(null);
 
@@ -216,18 +204,54 @@ export function GovernancePanel({
     }
   }
 
+  function changeNotes(text: string, name = '') {
+    setPhonePreview(null);
+    setPhoneFile(name);
+    setPhoneText(text);
+    setNotice('');
+    setError('');
+  }
+
+  async function openNotes(file: File) {
+    setBusy(true);
+    changeNotes('');
+    try {
+      if (!file.size || file.size > phoneExportLimit) throw Error(phoneSizeHint);
+      const data = await file.arrayBuffer();
+      const text = new TextDecoder('utf-8', { fatal: true }).decode(data);
+      parsePhoneExport(text, file.name);
+      changeNotes(text, file.name);
+    } catch (error) {
+      setError(error instanceof TypeError ? 'Choose a UTF-8 Markdown or JSON file.' : message(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function readNotes() {
+    const items = parsePhoneExport(phoneText, phoneFile);
+    if (!manage) {
+      // Reserve the confirmation digest too, so an accepted preview always fits.
+      const body = { op:'phone-import-apply', items, conflictPolicy:phoneConflict, digest:'0'.repeat(64) };
+      if (new TextEncoder().encode(JSON.stringify(body)).length > 65536) {
+        throw Error('This batch is too large for the browser. Split it into smaller batches or import it in Desktop.');
+      }
+    }
+    return items;
+  }
+
   function loadBrowserPhoneNotesExplicitly() {
     setError('');
     setNotice('');
     try {
       const raw = window.localStorage.getItem('nexora:mobile:v1');
       if (!raw || raw === '[]') {
-        setNotice('No browser-only phone notes found in localStorage on this origin. You can still paste or upload an exported .md or .json file.');
+        setNotice('No notes saved on this page. Export the task on your phone, then choose its file here.');
         return;
       }
-      setPhoneText(raw);
-      setPhonePreview(null);
-      setNotice('Loaded local browser notes into the preview box. Nothing has been imported yet — review and click Preview.');
+      parsePhoneExport(raw, 'notes.json');
+      changeNotes(raw);
+      setNotice('Notes loaded from this page. Preview them before saving.');
     } catch {
       setError('Could not read browser storage on this origin.');
     }
@@ -238,7 +262,7 @@ export function GovernancePanel({
     setError('');
     setNotice('');
     try {
-      const items = parsePhonePayload(phoneText);
+      const items = readNotes();
       const prev = await client.request({ op: 'phone-import-preview', items, conflictPolicy: phoneConflict });
       setPhonePreview(prev);
     } catch (e) {
@@ -255,18 +279,18 @@ export function GovernancePanel({
     setError('');
     setNotice('');
     try {
-      const items = parsePhonePayload(phoneText);
+      const items = readNotes();
       const res = await client.request({
         op: 'phone-import-apply',
         items,
         conflictPolicy: phoneConflict,
         digest: phonePreview.importDigest,
       });
-      setPhonePreview(null);
-      setPhoneText('');
-      setNotice(`Imported ${res.imported} phone note(s) into workspace knowledge (${res.skipped} duplicate(s) skipped).`);
+      changeNotes('');
+      setNotice(`Saved ${res.imported} to workspace knowledge. Skipped ${res.skipped}.`);
       await refresh();
     } catch (e) {
+      setPhonePreview(null);
       setError(message(e));
     } finally {
       setBusy(false);
@@ -458,48 +482,57 @@ export function GovernancePanel({
 
       {isOwner && (
         <details className="nx-panel">
-          <summary>Import legacy phone notes (explicit preview)</summary>
-          <p>
-            Existing browser-only phone notes stay private on your device and are never uploaded automatically.
-            Preview an exported Markdown task file (`nexora-task.md`) or `nexora:mobile:v1` JSON array with duplicate checking before importing.
-          </p>
+          <summary>Import phone notes</summary>
           <div className="nx-stack">
+            <p>Choose a task exported on your phone or paste it below. Preview checks for duplicates before saving.</p>
+            <label>
+              Choose a Markdown or JSON file
+              <input type="file" accept=".md,.txt,.json" disabled={busy} onChange={e => {
+                const file = e.currentTarget.files?.[0];
+                e.currentTarget.value = '';
+                if (file) void openNotes(file);
+              }} />
+            </label>
+            <label>
+              Phone notes {phoneFile && <small>· {phoneFile}</small>}
+              <textarea rows={4} disabled={busy} value={phoneText} placeholder="# Order for Friday&#10;&#10;Confirm pickup time."
+                onChange={e => changeNotes(e.target.value, phoneFile)} />
+            </label>
             <div className="nx-actions">
-              <Button disabled={busy} onClick={loadBrowserPhoneNotesExplicitly}>
-                Check local browser storage (opt-in)
-              </Button>
               <label>
-                Duplicates
-                <select value={phoneConflict} onChange={(e) => { setPhoneConflict(e.target.value as 'skip' | 'rename'); setPhonePreview(null); }}>
-                  <option value="skip">Skip duplicates</option>
-                  <option value="rename">Import duplicate as renamed copy</option>
+                If a title already exists
+                <select disabled={busy} value={phoneConflict} onChange={e => {
+                  setPhoneConflict(e.target.value as 'skip' | 'rename');
+                  setPhonePreview(null);
+                }}>
+                  <option value="skip">Skip duplicate</option>
+                  <option value="rename">Save a renamed copy</option>
                 </select>
               </label>
+              {!manage && <Button disabled={busy} onClick={loadBrowserPhoneNotesExplicitly}>Find notes on this page</Button>}
+              {phoneText && <Button disabled={busy} onClick={() => changeNotes('')}>Clear notes</Button>}
             </div>
-            <label>
-              Phone notes JSON or Markdown export
-              <textarea rows={4} value={phoneText} placeholder="# Follow up with Dubai client&#10;&#10;Prepare AED quote..." onChange={(e) => { setPhoneText(e.target.value); setPhonePreview(null); }} />
-            </label>
             {phonePreview ? (
               <div className="nx-soft">
-                <strong>
-                  Preview: {phonePreview.newCount} new · {phonePreview.duplicateCount} duplicate(s) of {phonePreview.total}
+                <strong role="status">
+                  {phonePreview.items.filter(item => item.action !== 'skip').length} to save · {phonePreview.duplicateCount} duplicate(s)
                 </strong>
-                {phonePreview.items.map((item) => (
-                  <PairLine key={item.index} label={`${item.finalTitle} (${item.app})`}>
-                    {item.action} · {short(item.sha256)}
+                {phonePreview.items.map(item => (
+                  <PairLine key={item.index} label={item.finalTitle}>
+                    {item.app && item.app + ' · '}
+                    {item.done === null ? '' : item.done ? 'Done · ' : 'Open · '}
+                    {item.action === 'skip' ? 'Skip' : item.action === 'rename_import' ? 'Save copy' : 'Save'}
                   </PairLine>
                 ))}
                 {phonePreview.warnings.map((w, i) => <small key={i}>{w}</small>)}
                 <div className="nx-actions">
-                  <Button disabled={busy} onClick={() => setPhonePreview(null)}>Back</Button>
-                  <Button tone="solid" disabled={busy} onClick={applyPhoneNotes}>Confirm &amp; import notes</Button>
+                  <Button disabled={busy} onClick={() => setPhonePreview(null)}>Edit notes</Button>
+                  <Button tone="solid" disabled={busy || phonePreview.items.every(item => item.action === 'skip')}
+                    onClick={applyPhoneNotes}>Confirm &amp; import notes</Button>
                 </div>
               </div>
             ) : (
-              <Button disabled={busy || !phoneText.trim()} onClick={previewPhoneNotes}>
-                Preview phone notes
-              </Button>
+              <Button disabled={busy || !phoneText.trim()} onClick={previewPhoneNotes}>Preview phone notes</Button>
             )}
           </div>
         </details>

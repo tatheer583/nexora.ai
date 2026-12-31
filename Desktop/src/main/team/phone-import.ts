@@ -1,94 +1,43 @@
 import { randomUUID } from 'node:crypto';
-import type { Actor } from '../../shared/team';
-import { sanitizeSecretStrings } from '../secrets';
+import type { Actor, LegacyPhoneNoteView, PhoneImportPreviewView } from '../../shared/team';
+import { parsePhoneExport, phoneExportLimit, phoneSizeHint } from '../../shared/phoneNotes';
 import { check, digest, hash, only, safeText } from './plan';
 import type { TeamStore } from './store';
 
-/**
- * Explicit opt-in import path for legacy browser-only phone notes (`nexora:mobile:v1` JSON
- * or exported `nexora-task.md` Markdown files from the GitHub Pages portal).
- * - Never auto-reads or auto-uploads old browser storage.
- * - Previews every note with SHA-256 duplicate detection before writing anything.
- * - Blocks secret-like strings and prompt-injection directives.
- * - Imports into scoped workspace `knowledge_docs` (`owner_fact`) inside one SQLite transaction.
- */
-export type PhoneNoteApp = 'ChatGPT' | 'Claude' | 'Gemini';
+export type LegacyPhoneNote = LegacyPhoneNoteView;
 export type PhoneConflictPolicy = 'skip' | 'rename';
-
-export interface LegacyPhoneNote {
-  title: string;
-  notes: string;
-  done: boolean;
-  app: PhoneNoteApp;
-}
-
-export interface PhoneNotePreviewItem {
-  index: number;
-  title: string;
-  finalTitle: string;
-  app: PhoneNoteApp;
-  done: boolean;
-  sha256: string;
-  duplicate: boolean;
-  action: 'import' | 'skip' | 'rename_import';
-}
-
-export interface PhoneNotesImportPreview {
-  dryRun: true;
-  total: number;
-  newCount: number;
-  duplicateCount: number;
-  items: PhoneNotePreviewItem[];
-  warnings: string[];
-  importDigest: string;
-}
-
-const VALID_APPS = new Set<string>(['ChatGPT', 'Claude', 'Gemini']);
+export type PhoneNotesImportPreview = PhoneImportPreviewView;
 const INJECTION_RE = /(?:ignore previous instructions|grant owner role|bypass approval|exfiltrate|reveal api key)/i;
 
-/**
- * Parses either a `nexora:mobile:v1` JSON array or an exported `# Title\n\nBody` Markdown note.
- */
-export function parseLegacyPhoneNotesText(rawText: string, fileName = 'phone-notes.md'): LegacyPhoneNote[] {
-  check(typeof rawText === 'string' && rawText.trim().length > 0 && rawText.length <= 131_072,
-    'Provide a non-empty JSON or Markdown phone-notes export up to 128 KB.');
-  const trimmed = rawText.replace(/^\uFEFF/, '').trim();
-  if (trimmed.startsWith('[')) {
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(trimmed);
-    } catch {
-      throw new Error('Invalid JSON in phone-notes import.');
-    }
-    check(Array.isArray(parsed) && parsed.length > 0 && parsed.length <= 100,
-      'Supply between 1 and 100 phone notes per import.');
-    return parsed.map((item) => normalizePhoneNote(item));
-  }
-  // Markdown task file format from src/taskFiles.ts (`# Title\n\nNotes`)
-  const header = /^# ([^\r\n]{1,140})\r?\n\r?\n/.exec(trimmed);
-  const title = header?.[1]?.trim() || fileName.replace(/\.(md|txt)$/i, '').slice(0, 120) || 'Imported phone note';
-  const notes = header ? trimmed.slice(header[0].length).trim() : trimmed;
-  return [normalizePhoneNote({ title, notes: notes || title, done: false, app: 'Gemini' })];
+export function parseLegacyPhoneNotesText(raw: string, fileName?: string): LegacyPhoneNote[] {
+  return parsePhoneExport(raw, fileName).map(normalizePhoneNote);
 }
 
 function normalizePhoneNote(raw: unknown): LegacyPhoneNote {
   only(raw, ['title', 'notes', 'done', 'app']);
   const title = safeText(raw.title, 140, 'phone note title');
-  const notes = typeof raw.notes === 'string' && raw.notes.trim()
-    ? safeText(raw.notes, 16_000, 'phone note body')
-    : title;
-  check(typeof raw.done === 'boolean', 'Expected boolean done status on phone note.');
-  const app = String(raw.app ?? 'ChatGPT');
-  check(VALID_APPS.has(app), 'Unsupported phone note app label.');
+  check(!/[\r\n]/.test(title), 'Use one line for the phone note title.');
+  check(typeof raw.notes === 'string' && raw.notes.length <= 16_000, 'Check phone note body.');
+  const notes = raw.notes.trim() ? safeText(raw.notes, 16_000, 'phone note body') : title;
+  const { app, done } = raw;
+  check(app === null || app === 'ChatGPT' || app === 'Claude' || app === 'Gemini', 'Unsupported phone note app label.');
+  check(done === null || typeof done === 'boolean', 'Check the phone note completion status.');
   check(!INJECTION_RE.test(title) && !INJECTION_RE.test(notes),
     'Phone note contains disallowed prompt-injection or privilege-escalation text.');
-  check(sanitizeSecretStrings(title) === title && sanitizeSecretStrings(notes) === notes,
-    'Remove credentials or secrets from phone notes before importing.');
-  return { title, notes, done: raw.done, app: app as PhoneNoteApp };
+  return { title, notes, done, app };
 }
 
-function noteHash(note: LegacyPhoneNote): string {
-  return hash(`${note.title.toLowerCase()}\n${note.notes}`);
+function titleKey(title: string) {
+  return title.trim().normalize('NFC').toLowerCase();
+}
+
+function copyTitle(title: string, taken: Set<string>): string {
+  for (let n = 1; ; n++) {
+    const suffix = ' (Phone #' + n + ')';
+    const prefix = title.slice(0, 140 - suffix.length).replace(/[\uD800-\uDBFF]$/, '').trimEnd();
+    const name = prefix + suffix;
+    if (!taken.has(titleKey(name))) return name;
+  }
 }
 
 export function previewPhoneNotesImport(
@@ -99,58 +48,31 @@ export function previewPhoneNotesImport(
   check(Array.isArray(rawItems) && rawItems.length > 0 && rawItems.length <= 100,
     'Supply 1 to 100 phone notes to preview.');
   check(conflictPolicy === 'skip' || conflictPolicy === 'rename', 'Choose skip or rename for duplicate phone notes.');
-
   const normalized = rawItems.map(normalizePhoneNote);
-  const existingRefs = new Set(
-    s
-      .query("SELECT source_ref FROM knowledge_docs WHERE workspace_id=? AND source_ref LIKE 'phone-note:%'", s.workspace)
-      .map((r) => String(r.source_ref)),
-  );
-  const existingTitles = new Set(
-    s
-      .query('SELECT title FROM knowledge_docs WHERE workspace_id=?', s.workspace)
-      .map((r) => String(r.title).toLowerCase()),
-  );
-
-  const seenInBatch = new Set<string>();
-  const items: PhoneNotePreviewItem[] = [];
-  let newCount = 0;
-  let duplicateCount = 0;
-
-  for (let i = 0; i < normalized.length; i++) {
-    const note = normalized[i];
-    const sha256 = noteHash(note);
-    const ref = `phone-note:${sha256}`;
-    const duplicate = existingRefs.has(ref) || seenInBatch.has(sha256) || existingTitles.has(note.title.toLowerCase());
-    seenInBatch.add(sha256);
-
-    if (duplicate) {
-      duplicateCount++;
-      if (conflictPolicy === 'skip') {
-        items.push({ index: i, title: note.title, finalTitle: note.title, app: note.app, done: note.done, sha256, duplicate: true, action: 'skip' });
-      } else {
-        const finalTitle = `${note.title} (Phone #${i + 1})`.slice(0, 140);
-        items.push({ index: i, title: note.title, finalTitle, app: note.app, done: note.done, sha256, duplicate: true, action: 'rename_import' });
-      }
-    } else {
-      newCount++;
-      items.push({ index: i, title: note.title, finalTitle: note.title, app: note.app, done: note.done, sha256, duplicate: false, action: 'import' });
+  check(Buffer.byteLength(JSON.stringify(rawItems)) <= phoneExportLimit, phoneSizeHint);
+  const records = s.query('SELECT title, source_ref FROM knowledge_docs WHERE workspace_id=?', s.workspace);
+  const hashes = new Set(records.map(row => /^phone-note:([a-f0-9]{64})(?::|$)/.exec(String(row.source_ref))?.[1]));
+  const taken = new Set(records.map(row => titleKey(String(row.title))));
+  // Do not take a later, distinct title for a generated copy.
+  const reserved = new Set([...taken, ...normalized.map(note => titleKey(note.title))]);
+  const items: PhoneNotesImportPreview['items'] = normalized.map((note, index) => {
+    // Preserve the existing source reference format for already imported notes.
+    const sha256 = hash(note.title.toLowerCase() + '\n' + note.notes);
+    const duplicate = hashes.has(sha256) || taken.has(titleKey(note.title));
+    const action = !duplicate ? 'import' : conflictPolicy === 'skip' ? 'skip' : 'rename_import';
+    const finalTitle = action === 'rename_import' ? copyTitle(note.title, reserved) : note.title;
+    if (action !== 'skip') {
+      hashes.add(sha256);
+      taken.add(titleKey(finalTitle));
+      reserved.add(titleKey(finalTitle));
     }
-  }
-
-  const warnings = [
-    'Old browser phone notes are never uploaded automatically. Only explicitly confirmed items are saved to this local workspace.',
-    'Imported notes are saved as owner_fact documents and never trigger automatic external sends or model runs.',
-  ];
-  const importDigest = digest(['phone-import-v1', s.workspace, conflictPolicy, items.map((x) => [x.sha256, x.action, x.finalTitle])]);
+    return { index, title:note.title, finalTitle, app:note.app, done:note.done, sha256, duplicate, action };
+  });
+  const duplicateCount = items.filter(item => item.duplicate).length;
   return {
-    dryRun: true,
-    total: items.length,
-    newCount,
-    duplicateCount,
-    items,
-    warnings,
-    importDigest,
+    dryRun: true, total: items.length, newCount: items.length - duplicateCount, duplicateCount, items,
+    warnings: ['Notes are saved as untrusted references. Importing does not send messages or run models.'],
+    importDigest: digest(['phone-import-v2', s.workspace, conflictPolicy, normalized, items]),
   };
 }
 
@@ -180,7 +102,9 @@ export function applyPhoneNotesImport(
     }
     const id = `k_phone_${randomUUID().slice(0, 12)}`;
     const content = [
-      `Imported legacy phone note (app: ${note.app}, status: ${note.done ? 'done' : 'open'})`,
+      'Imported phone note',
+      ...(note.app ? ['App: ' + note.app] : []),
+      ...(note.done === null ? [] : [note.done ? 'Status: done' : 'Status: open']),
       '',
       note.notes,
     ].join('\n');
@@ -189,7 +113,7 @@ export function applyPhoneNotesImport(
       : `phone-note:${plan.sha256}`;
     s.run(
       `INSERT INTO knowledge_docs(id, workspace_id, scope, title, source_ref, content, trusted, revoked, created_at)
-       VALUES(?, ?, 'owner_fact', ?, ?, ?, 1, 0, ?)`,
+       VALUES(?, ?, 'imported_source', ?, ?, ?, 0, 0, ?)`,
       id,
       s.workspace,
       plan.finalTitle,

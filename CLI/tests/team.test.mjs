@@ -51,6 +51,14 @@ test('team CLI: explicit database, opt-in, plan digest, identity, retry and stop
   assert.equal(phonePrev.newCount,1);
   assert.equal(good('phone-import-apply','--in',phoneFile,'--conflict','skip','--digest',phonePrev.importDigest).imported,1);
   assert.equal(good('phone-import-preview','--in',phoneFile,'--conflict','skip').duplicateCount,1);
+  const headingOnly=join(dir,'nexora-task.md');
+  fs.writeFileSync(headingOnly,'# Bakery pick-up\n\n');
+  const titlePreview=good('phone-import-preview','--in',headingOnly);
+  assert.equal(titlePreview.items[0].title,'Bakery pick-up');
+  assert.equal(titlePreview.items[0].app,null);
+  assert.equal(titlePreview.items[0].done,null);
+  fs.writeFileSync(headingOnly,'# Bakery pick-up\n\nUpdated');
+  assert.notEqual(invoke('phone-import-apply','--in',headingOnly,'--digest',titlePreview.importDigest,'--db',db).status,0);
   assert.equal(good('digest').queuedDecisions.pendingProposalReviews,0);
   assert.equal(good('employees').length,3);
   assert.equal(good('test-staff','--id','team-catalog').invoked,false);

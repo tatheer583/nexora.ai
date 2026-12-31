@@ -166,11 +166,11 @@ export interface CodingJobView {
   mergeGates: MergeGateView[]; createdAt: number; updatedAt: number;
 }
 export interface LegacyPhoneNoteView {
-  title: string; notes: string; done: boolean; app: 'ChatGPT' | 'Claude' | 'Gemini';
+  title: string; notes: string; done: boolean | null; app: 'ChatGPT' | 'Claude' | 'Gemini' | null;
 }
 export interface PhoneImportPreviewView {
   dryRun: true; total: number; newCount: number; duplicateCount: number;
-  items: Array<{ index: number; title: string; finalTitle: string; app: string; done: boolean; sha256: string; duplicate: boolean; action: string }>;
+  items: Array<{ index: number; title: string; finalTitle: string; app: LegacyPhoneNoteView['app']; done: boolean | null; sha256: string; duplicate: boolean; action: string }>;
   warnings: string[]; importDigest: string;
 }
 export type Policy = {
