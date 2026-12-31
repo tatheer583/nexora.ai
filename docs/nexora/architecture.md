@@ -2,7 +2,7 @@
 
 ## 1. Design goals & ownership split
 
-Nexora AI runs as a **standalone, local-first deterministic control plane** on the owner's machine. An AI model (Gemini, Codex, Ollama, or deterministic template) can propose plans or deliverables, while a deterministic SQLite-backed TypeScript service owns all state transitions, leases, fencing tokens, budget reservations, owner approvals, secret hygiene, and recovery. **No AI employee or external system can acquire owner privileges.**
+The work-order queue runs locally. The verified example uses deterministic templates. Listing a model or estimating its cost does not establish that it signed in, ran a job or received permission to edit code. The TypeScript service records ownership, task leases, reservations and approvals in SQLite. A model cannot grant itself owner privileges.
 
 ```mermaid
 flowchart TD
@@ -14,7 +14,7 @@ flowchart TD
     SQLite[("SQLite WAL Database (Schema v1–v9)")]
     LocalWorkers["Local Workers (Templates, Chromium QA, Supervised Git Worktree Coder)"]
     Adapters["Worker Adapter Registry & Intelligent Router"]
-    Bridge["Optional Paperclip Bridge (Disabled by Default, HTTP API Only)"]
+    Bridge["Optional Paperclip project and status reads"]
 
     Owner --> Desktop
     Owner --> Browser
@@ -25,18 +25,26 @@ flowchart TD
     Core <-->|BEGIN IMMEDIATE + WAL| SQLite
     Core --> LocalWorkers
     Core --> Adapters
-    Core -.->|Opt-in Outbox/Inbox| Bridge
+    Core -.->|Owner enables read access| Bridge
 ```
 
 ### Resource authority table (Standalone & Connected modes)
 
 | Resource | Authoritative Owner | Consistency & Safety Rule |
 |---|---|---|
-| Business facts, leads, proposals, cash receipts, owner policy | **Nexora** | Only minimal approved fields may be mirrored outward; secrets and raw ledgers never leave Nexora. |
+| Business facts, leads, proposals, cash receipts, owner policy | **Nexora** | The Paperclip connection does not publish these records. |
 | Local work orders, schedules, and supervised coding grants | **Nexora** | Nexora claims, fences, executes, and accounts locally. Paperclip may store a reference only. |
-| Imported / delegated Paperclip issues & runs | **Paperclip** | Paperclip owns execution lifecycle. Nexora mirrors events via transactional inbox and **blocks local dispatch** (`assertLocalDispatchAllowed`) to prevent dual execution. |
+| Paperclip-owned issues and runs | **Paperclip** | The local queue checks existing bindings at claim time. Turning off the connection does not transfer ownership or authorize a second execution. |
 | Owner approvals & outbound writes | **Most restrictive policy (Nexora owner gate)** | External `approval_observed` events never flip `localOwnerApproved = true`. Editing a draft or code diff invalidates prior approvals. |
 | Usage & cost accounting | **Canonical execution charge** | One canonical charge per attempt; secondary provider or Paperclip readings link as `observations[]` and are never summed twice. Unknown cost stays distinct from `$0.00`. |
+
+### What crosses the connection
+
+The local owner can opt in to Paperclip project reads. A probe requests `/api/health`, `/api/projects/{id}` and the API description at `/api/openapi.json`. The adapter checks the reviewed version, company and project. An explicit reconciliation reads a project, an issue or a heartbeat run. Stale replies cannot replace a newer binding. Failed or inconclusive reads keep local execution blocked for the affected remote work.
+
+The browser sees connection counts. The endpoint, credential label and individual remote bindings stay with the local owner. The product does not send a stored bearer token from a label. Inbox and outbox records exist for local accounting and adapter contract tests. Remote event publishing requires a test transport and is unavailable from the app.
+
+See the [owner setup and recovery guide](operations.md) and the [verification matrix](feature-parity.md).
 
 ---
 
@@ -79,7 +87,7 @@ stateDiagram-v2
 
 - **Electron Desktop**: `sandbox: true`, `contextIsolation: true`, `nodeIntegration: false`, narrow preload bridge, IPC origin validation, OS keychain secrets, exact 9-file `app.asar` packaging allowlist (`verify-package.mjs`), and official non-proprietary Chromium FFmpeg enforcement.
 - **Paired Local Browser (`local-api.ts`)**:
-  - Disabled by default (`policy.web === false`); binds strictly to `127.0.0.1`.
+  - Disabled by default (`policy.web === false`). The service binds only to `127.0.0.1`. The standalone CLI serves exactly the bundled index, JavaScript and CSS. No application directory is exposed.
   - Rejects foreign `Host`, `Origin`, `Forwarded`/`X-Forwarded-*`, and `Sec-Fetch-Site !== 'same-origin'`.
   - One-time 2-minute pairing codes issued only on interactive local TTY; sets `__Host-Nexora<port>` cookie (`HttpOnly; SameSite=Strict; Secure; Path=/`), session-bound CSRF header (`X-Nexora-CSRF`), CSP `default-src 'none'; frame-ancestors 'none'`, and 30-minute session TTL.
   - Signed local webhooks (`/api/v1/hook`) verify raw-byte HMAC-SHA256, reject ambient browser cookies/`Origin`, enforce 60-second replay window, and expire after 30 minutes or service exit.
@@ -87,7 +95,7 @@ stateDiagram-v2
   - Requires an explicit owner-approved `ProjectGrant` (disabled by default).
   - Pre-flight blocks missing, empty, non-git, or home-directory paths before execution.
   - Runs in a dedicated `git worktree` and branch; canonicalizes every target path via `fs.realpathSync`; rejects symlinks, `..` traversal, `.git/`, `.env*`, `.nexora-night/`, private keys, and self-constraint files.
-  - Runs only allowlisted `node` verification commands (`shell: false`, no `-e`/`--eval`, stripped environment, timeout and output caps, secret-redacted output).
+  - The standalone Node worker runs reviewed test files with restricted filesystem reads, a minimal environment, no shell, timeouts and output limits. Use trusted projects only. Node permissions do not provide an OS sandbox or prevent network access.
   - Independent QA verifies the diff and re-runs checks; any edit invalidates prior human merge approvals.
 - **Skills & Portability (`portability.ts`)**:
   - Skills preview requested rights before draft/approval, reject forbidden rights (`shell.arbitrary`, `secrets.read`, `external.send_auto`) and prompt-injection patterns, and only approved skills enter task retrieval.
