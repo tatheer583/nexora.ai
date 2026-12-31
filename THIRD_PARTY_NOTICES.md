@@ -45,7 +45,8 @@ SOFTWARE.
 
 ## 2. Nexora CLI Runtime Dependencies (`CLI/dist/nexora.mjs`)
 
-- **`0` third-party npm runtime packages.** `CLI/dist/nexora.mjs` bundles first-party TypeScript source using Node.js built-in modules (`node:sqlite`, `node:crypto`, `node:fs`, `node:os`, `node:path`) and `esbuild` bundle helpers only.
+- The command-line runtime uses Node.js built-ins and bundled first-party code. No additional npm install is required to run an extracted CLI.
+- The embedded local web client for `team serve` contains the same MIT-licensed React, React DOM and Scheduler builds listed in section 1. The full MIT notice above applies to these bundled copies in both CLI archive formats.
 
 ---
 

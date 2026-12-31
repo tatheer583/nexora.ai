@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { gunzipSync } from 'node:zlib';
 import { parseArgs } from 'node:util';
 import { createInterface } from 'node:readline';
 import {
@@ -117,16 +118,17 @@ function save(file:string,data:string|Buffer) {
   try { fs.writeFileSync(file,data,{flag:'wx',mode:0o600}); }
   catch { throw new TeamError('Choose a new file under a writable local directory. Nothing was overwritten.'); }
 }
-function assets(){
-  const base=path.resolve(import.meta.dirname,'../../Desktop/web-dist');
-  const files:Record<string,Buffer>={};
-  for (const name of ['index.html','team.js','team.css']) {
-    const target=path.join(base,name);
-    check(fs.lstatSync(target,{throwIfNoEntry:false})?.isFile(),'Build the companion with npm run build:web in Desktop first.');
-    files[name==='index.html'?'/':'/'+name]=fs.readFileSync(target);
-  }
+declare const __TEAM_WEB_GZIP__: string;
+
+function assets(): Record<string,string> {
+  const raw = gunzipSync(Buffer.from(__TEAM_WEB_GZIP__, 'base64'), {maxOutputLength: 4 * 1024 * 1024});
+  const files = JSON.parse(raw.toString('utf8'));
+  check(files && Object.keys(files).length === 3 &&
+    ['/', '/team.js', '/team.css'].every(route => typeof files[route] === 'string' && files[route].length),
+    'The embedded local browser client is incomplete.');
   return files;
 }
+
 async function serve(team:TeamEngine,actor:Actor,v:Args) {
   check(process.stdin.isTTY&&process.stderr.isTTY && !v.json,'Start the browser service in an interactive terminal. Pairing codes are never logged.');
   const api=await openLocalApi(team,actor.workspace,assets(),Number(v.port??0));
@@ -176,7 +178,8 @@ async function actionFor(team:TeamEngine,actor:Actor,name:string,v:Args) {
     case 'web-on':case 'web-off':return update({web:name==='web-on'});
     case 'settings':return update(jsonFile(v));
     case 'doctor':return {schema:team.db.getSchemaVersion(),integrity:team.db.integrityCheck(),service:read().service,
-      rendererAvailable:Boolean(localBrowser()),externalExecution:false,localOnly:true};
+      rendererAvailable:Boolean(localBrowser()),externalExecution:false,localOnly:true,
+      webClient:Object.fromEntries(Object.entries(assets()).map(([route,body]) => [route, hash(body)]))};
     case 'adapters':return send({op:'adapters'});
     case 'benchmark':return send({op:'benchmark'});
     case 'digest':return send({op:'digest'});

@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { gzipSync } from 'node:zlib';
+import { buildWebClient } from '../../Desktop/scripts/team-web.mjs';
 import { teamWorker } from '../../Desktop/src/team-worker.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -27,6 +29,7 @@ await esbuild.build({
   define: {
     __NEXORA_CLI_VERSION__: JSON.stringify(CLI_VERSION),
     __TEAM_WORKER__: await teamWorker(),
+    __TEAM_WEB_GZIP__: JSON.stringify(gzipSync(JSON.stringify(await buildWebClient())).toString('base64')),
   },
   sourcemap: false,
   minify: false,
