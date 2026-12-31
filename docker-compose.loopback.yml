@@ -1,5 +1,5 @@
 # Optional loopback-only Docker Compose template for Nexora AI local worker service.
-# - Binds ONLY to 127.0.0.1 (never 0.0.0.0) when an authenticated local companion port is added.
+# - The worker is a queue consumer. It serves no browser and needs no network.
 # - Uses a persistent named volume for WAL-mode SQLite storage outside application resources.
 # - Contains zero secrets, zero remote exposure, and zero automatic external execution.
 # See docs/nexora/operations.md for setup, backup, graceful stop, and rollback steps.
@@ -9,8 +9,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.local-service
-    container_name: nexora-local-worker
     restart: "no"
+    network_mode: none
     read_only: true
     security_opt:
       - no-new-privileges:true
@@ -18,18 +18,9 @@ services:
       - ALL
     tmpfs:
       - /tmp:size=64m,noexec,nosuid
-    environment:
-      NEXORA_DB_PATH: /data/nexora-desktop.db
+    command: ["worker", "--minutes", "${NEXORA_WORKER_MINUTES:-60}", "--db", "/data/nexora-desktop.db"]
     volumes:
       - nexora_local_data:/data
-    # Loopback-only network isolation by default; do not publish to 0.0.0.0 without TLS + auth proxy.
-    ports:
-      - "127.0.0.1:4173:4173"
-    healthcheck:
-      test: ["CMD", "node", "/app/CLI/dist/nexora.mjs", "team", "doctor", "--db", "/data/nexora-desktop.db", "--json"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
 
 volumes:
   nexora_local_data:

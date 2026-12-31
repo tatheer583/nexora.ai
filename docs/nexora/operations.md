@@ -176,19 +176,26 @@ WantedBy=default.target
 
 ---
 
-## 6. Optional loopback self-hosted Docker Compose deployment
+## 6. Optional offline queue worker
 
-A hardened loopback-only template is provided in `docker-compose.loopback.yml`, `Dockerfile.local-service`, and `docs/nexora/local-service.env.example`.
+This template runs the CLI worker as an unprivileged user with a read-only root filesystem, a persistent SQLite volume and no network or published port. It cannot serve a browser or contact a provider. Use section 2C on the host for a paired browser. The image needs a built CLI bundle. The Docker engine and the first base image download are separate prerequisites.
 
-- Binds strictly to `127.0.0.1:4173:4173` (never `0.0.0.0`), runs as non-root `node`, `read_only: true`, `no-new-privileges:true`, `cap_drop: [ALL]`, and stores SQLite WAL files in the persistent `nexora_local_data` volume.
-- **Start locally**:
-  ```bash
-  cp docs/nexora/local-service.env.example .env.local
-  docker compose -f docker-compose.loopback.yml up -d
-  docker compose -f docker-compose.loopback.yml ps
-  ```
-- **Graceful stop**: `docker compose -f docker-compose.loopback.yml down` (preserves `nexora_local_data` volume).
-- **Remote access warning**: Remote web access (`policy.remoteAccess`) is **disabled by default**. Never expose the local companion beyond `127.0.0.1` without an authenticated TLS reverse proxy, hardened identity provider, CSRF/CSP enforcement, session revocation, and rate limiting.
+Build the CLI as in section 2A. The following Bash commands use Docker Compose v2. Omit the optional environment file to use the default one-hour limit, or copy `docs/nexora/local-service.env.example` to `.env` **only if no such file exists** and set a duration of 1 to 480 minutes.
+
+```bash
+compose=(docker compose -f docker-compose.loopback.yml)
+"${compose[@]}" build
+# Only on a fresh volume. An existing file is refused.
+"${compose[@]}" run --rm nexora-local-worker init --db /data/nexora-desktop.db --company "My Studio"
+# Enable only after reviewing the workspace.
+"${compose[@]}" run --rm nexora-local-worker enable --db /data/nexora-desktop.db
+"${compose[@]}" up -d
+"${compose[@]}" ps
+"${compose[@]}" exec nexora-local-worker node /app/CLI/dist/nexora.mjs team doctor --db /data/nexora-desktop.db --require-service --json
+"${compose[@]}" down
+```
+
+The health check requires a live lease and SQLite integrity. A paused queue can have a healthy worker. A clean stop or the time limit releases the lease. Use `up -d` to start the next session. Keep the named volume when stopping. This template does not install a recurring service.
 
 ---
 

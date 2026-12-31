@@ -11,10 +11,8 @@ RUN mkdir -p /data && chown node:node /data
 USER node
 
 ENV NODE_ENV=production
-ENV NEXORA_DB_PATH=/data/nexora-desktop.db
-
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD node /app/CLI/dist/nexora.mjs team doctor --db "${NEXORA_DB_PATH}" --json || exit 1
+  CMD ["node", "/app/CLI/dist/nexora.mjs", "team", "doctor", "--db", "/data/nexora-desktop.db", "--require-service", "--json"]
 
 ENTRYPOINT ["node", "/app/CLI/dist/nexora.mjs", "team"]
 CMD ["worker", "--minutes", "60", "--db", "/data/nexora-desktop.db"]
