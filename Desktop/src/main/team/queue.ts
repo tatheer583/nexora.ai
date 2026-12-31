@@ -4,6 +4,7 @@ import type { DesktopDatabase } from '../db';
 import { failurePlan } from './failure';
 import { expireHires } from './roster';
 import { TeamStore } from './store';
+import { assertLocalDispatchAllowed } from './paperclip-bridge';
 import { check, digest, selectProfile } from './plan';
 import { capacity, LOCAL_USAGE } from './ledger';
 import { requestReview, expire, invalidate } from './review';
@@ -56,6 +57,11 @@ export class TeamQueue {
     return true;
   }
   private authorized(s:TeamStore,t:WorkItem) {
+    const g = s.get('goals',t.goal);
+    const ids = [s.workspace,g.id,g.project,g.trigger,t.id,t.spec.staff.id];
+    if(t.session) ids.push(t.session);
+    if(t.spec.staff.sourceEmployee) ids.push(t.spec.staff.sourceEmployee);
+    assertLocalDispatchAllowed(s,...ids);
     const cfg=s.config();
     const person=cfg.staff.find(p=>p.id===t.spec.staff.id);
     check(person && person.version===t.spec.staff.version && person.active,'Employee changed or suspended. Re-plan before running.');
@@ -167,7 +173,11 @@ export class TeamQueue {
       if(live.filter(active=>active.spec.staff.id===t.spec.staff.id).length>=t.spec.staff.concurrency ||
          live.filter(active=>active.spec.profile.instance===t.spec.profile.instance).length>=t.spec.profile.concurrency)continue;
       try { this.authorized(s,t); }
-      catch {this.block(s,t,'Assignment no longer authorized. Review employees and plan again.');continue;}
+      catch (e) {
+        this.block(s,t,e instanceof Error && e.message.includes('Paperclip')
+          ? e.message : 'Assignment no longer authorized. Review employees and plan again.');
+        continue;
+      }
       const a:Attempt={session:randomUUID(),task:t.id,goal:g.id,project:g.project,activity:t.key==='review'?'review':'work',employee:t.spec.staff.id,version:t.spec.staff.version,
         revision:t.revision,fence:t.fence+1,requested:t.spec.profile.model,actual:null,provider:t.spec.profile.instance,
         account:t.spec.profile.account,host:'local',started:now,finished:null,status:'leased',cost:null,reserved:t.spec.maxCashMicros??0};

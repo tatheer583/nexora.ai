@@ -113,6 +113,9 @@ test('Wave 8 interactive flows: skills, company dry-run import, coding grants/me
     const codingState = await (await f.post('command', { op: 'coding-state' }, viewer)).json();
     assert.equal(codingState.grants.length, 1);
     assert.equal(codingState.jobs.length, 1);
+    assert.equal(codingState.jobs[0].diff, '');
+    assert.equal(codingState.grants[0].repoRoot, '');
+    assert.ok(!Object.hasOwn(codingState.jobs[0],'worktreePath'));
     const gate = codingState.jobs[0].mergeGates[0];
     assert.equal(gate.state, 'pending');
 
@@ -123,6 +126,8 @@ test('Wave 8 interactive flows: skills, company dry-run import, coding grants/me
     assert.equal(approveRes.status, 200);
     const approvedJob = await approveRes.json();
     assert.equal(approvedJob.status, 'approved');
+    assert.ok(!Object.hasOwn(approvedJob,'worktreePath'));
+    assert.ok(!Object.hasOwn(approvedJob,'checks'));
     assert.equal(approvedJob.mergeGates[0].decidedBy, browserOwner.actor.id);
   } finally {
     nx.cleanupCodingWorktree(repo, job.worktreePath);
@@ -133,9 +138,10 @@ test('Wave 8 interactive flows: skills, company dry-run import, coding grants/me
   // 4. Paperclip Bridge interactive setup via commandAsync against real loopback mock
   const mockPc = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    if (req.url === '/api/v1/health') res.end(JSON.stringify({ ok: true, version: '2026.1221.0' }));
-    else if (req.url === '/api/v1/capabilities') res.end(JSON.stringify({ capabilities: ['issues', 'runs'] }));
-    else if (req.url?.startsWith('/api/v1/runs/')) res.end(JSON.stringify({ id: 'pc-run-1', status: 'completed' }));
+    if (req.url === '/api/health') res.end(JSON.stringify({ status:'ok', version:'2026.1221.0' }));
+    else if (req.url === '/api/projects/pc-pr') res.end(JSON.stringify({ id:'pc-pr', companyId:'pc-co' }));
+    else if (req.url === '/api/openapi.json') res.end(JSON.stringify({paths:{'/issues/{id}':{get:{}},'/heartbeat-runs/{runId}':{get:{}}}}));
+    else if (req.url === '/api/heartbeat-runs/pc-run-1') res.end(JSON.stringify({ id:'pc-run-1', status:'completed', companyId:'pc-co', projectId:'pc-pr' }));
     else res.end('{}');
   });
   await new Promise((r) => mockPc.listen({ host: '127.0.0.1', port: 0 }, r));
@@ -153,6 +159,10 @@ test('Wave 8 interactive flows: skills, company dry-run import, coding grants/me
   assert.equal(moved.authority, 'nexora');
   const bStatus = f.team.command(f.owner, { op: 'bridge-status' });
   assert.equal(bStatus.bindings.length, 1);
+  const summary = await (await f.post('command',{op:'bridge-status'},viewer)).json();
+  assert.equal(summary.bindingsCount,1);
+  assert.equal(summary.config,null);
+  assert.doesNotMatch(JSON.stringify(summary), /pc_ref|127\.0\.0\.1|pc-run-1/);
   assert.equal(bStatus.bindings[0].authority, 'nexora');
 
   // 5. Legacy Phone-Notes Import (Markdown + JSON, duplicate skip & rename, viewer denied, injection blocked)

@@ -99,6 +99,7 @@ export function validatePaperclipEndpoint(endpoint: string): string {
   } catch {
     throw new TeamError('Invalid Paperclip server URL.');
   }
+  check(sanitizeSecretStrings(endpoint) === endpoint && !/%(?:00|0[ad])/i.test(endpoint), 'Remove secret material from the server URL.');
   const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(parsed.hostname);
   check(parsed.protocol === 'https:' || (parsed.protocol === 'http:' && loopback),
     'Remote Paperclip servers must use HTTPS. Plain HTTP is allowed on loopback only.');
@@ -119,7 +120,23 @@ const defaultHttpTransport: PaperclipHttpTransport = {
         redirect: 'error',
         signal: controller.signal,
       });
-      const text = await res.text();
+      const chunks: Uint8Array[] = [];
+      let bytes = 0;
+      if (res.body) {
+        const reader = res.body.getReader();
+        try {
+          while (true) {
+            const {value,done} = await reader.read();
+            if (done) break;
+            bytes += value.byteLength;
+            check(bytes <= 2 * 1024 * 1024, 'Paperclip response exceeded the local limit.');
+            chunks.push(value);
+          }
+        } finally {
+          await reader.cancel().catch(() => {});
+        }
+      }
+      const text = Buffer.concat(chunks).toString('utf8');
       let parsed: unknown = {};
       try { parsed = text ? JSON.parse(text) : {}; } catch { parsed = { raw: text.slice(0, 500) }; }
       return { status: res.status, body: parsed };
@@ -179,13 +196,30 @@ function saveBinding(s: TeamStore, b: BridgeBinding): void {
 
 function requireBridgeOptIn(s: TeamStore, actor: Actor): void {
   check(actor.role === 'owner' && actor.id === 'local-owner', 'Only the local workspace owner can configure the Paperclip bridge.');
-  check(s.config().policy.paperclip, 'Enable the Paperclip bridge feature flag in Settings first.');
+  check(actor.workspace === s.workspace, 'Different Paperclip workspace.');
+  requireBridgeEnabled(s);
 }
 
-/**
- * Probes an owner-approved Paperclip server over its published HTTP API
- * (`/api/v1/health` + `/api/v1/capabilities`) and saves read-only bridge metadata.
- */
+function requireBridgeEnabled(s: TeamStore): void {
+  const ws = s.db.getWorkspace(s.workspace);
+  const policy = s.config().policy;
+  check(ws?.role === 'owner' && !ws.globalPaused && !policy.paused && policy.enabled && policy.paperclip,
+    'Enable the Paperclip bridge in an active workspace first.');
+}
+
+function resourceId(value: string): string {
+  const id = identifier(value);
+  check(id !== '.' && id !== '..' && sanitizeSecretStrings(id) === id, 'Choose a resource ID without credentials.');
+  return id;
+}
+
+function record(data: unknown): Record<string, unknown> {
+  check(data && typeof data === 'object' && !Array.isArray(data), 'Paperclip returned unexpected data.');
+  return data as Record<string, unknown>;
+}
+
+// Probe the documented API and verify the selected project, not just HTTP 200.
+// Only a caller-supplied, in-memory credential can authenticate these reads.
 export async function probeAndConfigurePaperclip(params: {
   store: TeamStore;
   actor: Actor;
@@ -199,36 +233,61 @@ export async function probeAndConfigurePaperclip(params: {
   const { store, actor } = params;
   requireBridgeOptIn(store, actor);
   const url = validatePaperclipEndpoint(params.endpoint);
-  const companyId = identifier(params.paperclipCompanyId);
-  const projectId = identifier(params.paperclipProjectId);
-  const credRef = params.credentialRef ? identifier(params.credentialRef) : null;
+  const companyId = resourceId(params.paperclipCompanyId);
+  const projectId = resourceId(params.paperclipProjectId);
+  const credRef = params.credentialRef ? resourceId(params.credentialRef) : null;
+  const prior = readBridgeConfig(store);
+  if (prior && listBridgeBindings(store).length) {
+    check(prior.endpoint === url && prior.paperclipCompanyId === companyId && prior.paperclipProjectId === projectId,
+      'Existing bindings are scoped to a different server or project. Use a separate workspace.');
+  }
   const transport = params.transport ?? defaultHttpTransport;
-  const now = store.clock();
-
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (params.token) headers.Authorization = `Bearer ${params.token}`;
+  const ensureCurrent = () => {
+    requireBridgeOptIn(store, actor);
+    check(digest(readBridgeConfig(store)) === digest(prior), 'Paperclip settings changed. Check the project again.');
+  };
+  const get = async (route:string) => {
+    ensureCurrent();
+    return transport.request({ url: url + '/api/' + route, method:'GET', headers, timeoutMs:5000 });
+  };
 
   let serverVersion: string | null = null;
-  let capabilities: string[] = [];
+  const capabilities: string[] = [];
   let state: BridgeConnectionState = 'disconnected';
   let lastError: string | null = null;
 
   try {
-    const health = await transport.request({ url: `${url}/api/v1/health`, method: 'GET', headers, timeoutMs: 5000 });
-    check(health.status === 200, `Paperclip health probe returned HTTP ${health.status}.`);
-    const body = (health.body ?? {}) as Record<string, unknown>;
-    serverVersion = typeof body.version === 'string' ? safeText(body.version, 40, 'server version') : null;
-    const capRes = await transport.request({ url: `${url}/api/v1/capabilities`, method: 'GET', headers, timeoutMs: 5000 });
-    if (capRes.status === 200 && capRes.body && typeof capRes.body === 'object') {
-      const list = (capRes.body as Record<string, unknown>).capabilities;
-      if (Array.isArray(list)) capabilities = list.map((x) => safeText(String(x), 64, 'capability')).slice(0, 64);
+    const health = await get('health');
+    check(health.status === 200, `Paperclip health check returned HTTP ${health.status}.`);
+    const body = record(health.body);
+    check(body.status === 'ok', 'Paperclip is still starting or unavailable.');
+    serverVersion = safeText(body.serverVersion ?? body.version, 40, 'Paperclip server version');
+    check(serverVersion.replace(/^v/, '') === PAPERCLIP_TARGET_VERSION,
+      'This Paperclip version has not been reviewed for the local adapter.');
+    const project = await get('projects/' + encodeURIComponent(projectId));
+    check(project.status === 200, `Cannot read this Paperclip project (HTTP ${project.status}). Check access and the project ID.`);
+    const row = record(project.body);
+    check(row.id === projectId && row.companyId === companyId, 'Paperclip project or company did not match.');
+    capabilities.push('project-read');
+    const spec = await get('openapi.json');
+    if (spec.status === 200) {
+      const paths = record(record(spec.body).paths);
+      for (const [path, methods] of Object.entries(paths)) {
+        if (!methods || typeof methods !== 'object' || !Object.hasOwn(methods, 'get')) continue;
+        const route = path.replace(/^\/api\//, '/');
+        if (/^\/issues\/\{[^/]+\}$/.test(route)) capabilities.push('issues');
+        if (/^\/heartbeat-runs\/\{[^/]+\}$/.test(route)) capabilities.push('runs');
+      }
     }
     state = 'connected_readonly';
   } catch (e) {
     state = 'disconnected';
-    lastError = sanitizeSecretStrings(e instanceof Error ? e.message : 'Unable to reach Paperclip server.').slice(0, 200);
+    lastError = e instanceof TeamError ? e.message : 'Unable to read the selected Paperclip project.';
   }
-
+  ensureCurrent();
+  const now = store.clock();
   const cfg: BridgeConfig = {
     endpoint: url,
     serverVersion,
@@ -261,19 +320,31 @@ export function bindPaperclipResource(params: {
 }): BridgeBinding {
   const { store, actor } = params;
   requireBridgeOptIn(store, actor);
-  const localId = identifier(params.localId);
-  const remoteId = identifier(params.remoteId);
-  const existing = listBridgeBindings(store).find((b) => b.remoteId === remoteId && b.kind === params.kind);
+  const config = readBridgeConfig(store);
+  check(config?.state === 'connected_readonly' && config.capabilities.includes('project-read'),
+    'Connect to a verified Paperclip project first.');
+  check(['company','project','goal','employee','issue','run','artifact'].includes(params.kind), 'Unknown binding kind.');
+  check(params.authority === 'nexora' || params.authority === 'paperclip', 'Invalid dispatcher.');
+  const localId = resourceId(params.localId);
+  const remoteId = resourceId(params.remoteId);
+  if (params.kind === 'project') check(remoteId === config.paperclipProjectId, 'Choose the verified Paperclip project.');
+  if (params.kind === 'company') check(remoteId === config.paperclipCompanyId, 'Choose the verified Paperclip company.');
+  const current = listBridgeBindings(store);
+  check(!current.some(b => b.localId === localId && b.kind === params.kind && b.remoteId !== remoteId),
+    'Mapping conflict. This local resource already has a remote binding.');
+  const existing = current.find((b) => b.remoteId === remoteId);
   if (existing) {
-    if (existing.localId !== localId) {
+    if (existing.localId !== localId || existing.kind !== params.kind) {
       existing.state = 'conflict';
       existing.updatedAt = store.clock();
       saveBinding(store, existing);
-      store.event(actor.id, 'bridge_conflict', `Mapping conflict for remote ${remoteId}`);
+      store.event(actor.id, 'bridge_conflict', 'Paperclip resource mapping conflict.');
       throw new TeamError(`Mapping conflict: remote ${remoteId} is already bound to local ${existing.localId}.`);
     }
+    check(existing.authority === params.authority, 'Use an explicit authority transfer to change the dispatcher.');
     return existing;
   }
+  if (params.authority === 'paperclip') ensureNoLocalLease(store, localId);
   const now = store.clock();
   const binding: BridgeBinding = {
     id: randomUUID(),
@@ -292,7 +363,7 @@ export function bindPaperclipResource(params: {
     updatedAt: now,
   };
   saveBinding(store, binding);
-  store.event(actor.id, 'bridge_bound', `Bound ${params.kind} ${localId} ↔ ${remoteId} (${params.authority} authoritative)`);
+  store.event(actor.id, 'bridge_bound', `Bound ${params.kind} (${params.authority} authoritative)`);
   return binding;
 }
 
@@ -300,17 +371,29 @@ export function bindPaperclipResource(params: {
  * Hard single-dispatcher invariant: Nexora MUST NOT dispatch a task locally when
  * Paperclip owns the execution lifecycle, or when remote state is unknown/conflicted.
  */
-export function assertLocalDispatchAllowed(store: TeamStore, localId: string): void {
-  const binding = listBridgeBindings(store).find((b) => b.localId === localId);
-  if (!binding) return;
-  check(
-    binding.authority === 'nexora',
-    `Dual execution prevented: ${localId} is owned by Paperclip (${binding.remoteId}). Transfer authority explicitly before running locally.`,
-  );
-  check(
-    binding.state !== 'unknown_remote' && binding.state !== 'conflict',
-    `Execution held: bridge binding ${localId} is in ${binding.state} state. Reconcile remote status first.`,
-  );
+function ensureNoLocalLease(store: TeamStore, localId: string) {
+  for (const t of store.rows('tasks', "AND status IN ('leased','running')")) {
+    const g = store.get('goals', t.goal);
+    check(![store.workspace, t.id, t.goal, g.project, g.trigger, t.session, t.spec.staff.id, t.spec.staff.sourceEmployee].includes(localId),
+      'A local worker has an active lease. Pause or stop it before handoff.');
+  }
+}
+
+const completedStates = new Set(['succeeded','completed','failed','cancelled','canceled','timed_out','done','deleted']);
+
+export function assertLocalDispatchAllowed(store: TeamStore, ...ids: string[]): void {
+  if (!ids.length) return;
+  // Keep the ownership lock even if the bridge has since been turned off.
+  const rows = store.query(
+    'SELECT authority, state, body FROM team_bridge_bindings WHERE workspace=? AND local_id IN (' +
+    ids.map(() => '?').join(',') + ')', store.workspace, ...ids);
+  for (const row of rows) {
+    check(row.authority === 'nexora', 'Dual execution prevented. Paperclip owns this work. Transfer authority first.');
+    const b = JSON.parse(String(row.body)) as BridgeBinding;
+    check((row.state === 'synced' || row.state === 'remote_deleted') &&
+      (b.remoteStatus === 'bound' || completedStates.has(b.remoteStatus)),
+      'Execution held. Reconcile the Paperclip binding first.');
+  }
 }
 
 /**
@@ -327,6 +410,8 @@ export function ingestPaperclipEvent(
   store: TeamStore,
   envelope: BridgeEnvelope,
 ): { applied: boolean; duplicate: boolean; status: string; binding: BridgeBinding } {
+  requireBridgeEnabled(store);
+  check(envelope.origin === 'paperclip', 'Unknown bridge origin.');
   const eventId = identifier(envelope.eventId);
   const remoteId = identifier(envelope.bindingRemoteId);
   const rev = numberIn(envelope.revision, 1, 1e9);
@@ -334,7 +419,9 @@ export function ingestPaperclipEvent(
   const payloadHash = digest(envelope);
 
   const [seen] = store.query('SELECT payload_hash, status FROM team_bridge_inbox WHERE workspace=? AND event_id=?', store.workspace, eventId);
-  const binding = listBridgeBindings(store).find((b) => b.remoteId === remoteId);
+  const matches = listBridgeBindings(store).filter(b => b.remoteId === remoteId);
+  check(matches.length === 1, 'Unknown or ambiguous Paperclip binding.');
+  const binding = matches[0];
   check(binding, `Unknown Paperclip binding for remote ${remoteId}.`);
 
   if (seen) {
@@ -448,6 +535,7 @@ export async function flushBridgeOutboxItem(params: {
 }): Promise<BridgeOutboxRecord> {
   const { store } = params;
   const cfg = readBridgeConfig(store);
+  requireBridgeEnabled(store);
   check(cfg && cfg.state !== 'disconnected', 'Paperclip bridge is disconnected.');
   const [row] = store.query('SELECT body FROM team_bridge_outbox WHERE workspace=? AND id=?', store.workspace, identifier(params.outboxId));
   check(row, 'Outbox record not found.');
@@ -455,6 +543,9 @@ export async function flushBridgeOutboxItem(params: {
   if (rec.state === 'delivered') return rec;
   check(rec.state !== 'unknown_remote', 'Remote outcome is unknown; query remote status before retrying.');
 
+  // An adapter contract test may supply an isolated transport. The product
+  // connects in read-only mode and has no approved event publishing route.
+  check(params.transport && !params.token, 'Paperclip is read-only. Event publishing is disabled.');
   const binding = listBridgeBindings(store).find((b) => b.id === rec.bindingId);
   check(binding, 'Bridge binding missing.');
   const transport = params.transport ?? defaultHttpTransport;
@@ -525,36 +616,50 @@ export async function reconcileRemoteBinding(params: {
 }): Promise<BridgeBinding> {
   const { store } = params;
   const cfg = readBridgeConfig(store);
-  check(cfg, 'Paperclip bridge not configured.');
-  const binding = listBridgeBindings(store).find((b) => b.id === identifier(params.bindingId));
+  requireBridgeEnabled(store);
+  check(cfg && cfg.state !== 'disconnected' && cfg.capabilities.includes('project-read'),
+    'Verify the Paperclip project before checking a binding.');
+  const binding = listBridgeBindings(store).find(b => b.id === identifier(params.bindingId));
   check(binding, 'Bridge binding not found.');
+  check(binding.kind === 'run' || binding.kind === 'issue' || binding.kind === 'project',
+    'Live status is supported for project, run and issue bindings only.');
+  const route = {run:'heartbeat-runs',issue:'issues',project:'projects'}[binding.kind];
   const transport = params.transport ?? defaultHttpTransport;
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (params.token) headers.Authorization = `Bearer ${params.token}`;
-
-  const now = store.clock();
+  const endpoint = validatePaperclipEndpoint(cfg.endpoint);
+  const url = endpoint + '/api/' + route + '/' + encodeURIComponent(resourceId(binding.remoteId));
   const res = await transport.request({
-    url: `${cfg.endpoint}/api/v1/runs/${encodeURIComponent(binding.remoteId)}`,
-    method: 'GET',
-    headers,
-    timeoutMs: 5000,
-  });
-  if (res.status === 404) {
-    binding.state = 'remote_deleted';
-    binding.remoteStatus = 'deleted';
-  } else if (res.status === 200 && res.body && typeof res.body === 'object') {
-    const body = res.body as Record<string, unknown>;
-    binding.remoteStatus = typeof body.status === 'string' ? safeText(body.status, 48, 'status') : 'reconciled';
-    binding.state = 'synced';
+    url, method:'GET', headers, timeoutMs:5000,
+  }).catch(() => ({status:0,body:null}));
+  // A response cannot overwrite intervening owner actions, a disabled
+  // bridge, a newer remote revision or a switch of server/company.
+  requireBridgeEnabled(store);
+  const latest = listBridgeBindings(store).find(b => b.id === binding.id);
+  check(latest && digest(latest) === digest(binding) && digest(readBridgeConfig(store)) === digest(cfg),
+    'The binding changed. Refresh before reconciling.');
+  const now = store.clock();
+  const body = res.body && typeof res.body === 'object' ? res.body as Record<string, unknown> : null;
+  const matches = body?.id === binding.remoteId && body?.companyId === cfg.paperclipCompanyId &&
+    (binding.kind !== 'project' || binding.remoteId === cfg.paperclipProjectId) &&
+    (binding.kind === 'project' || body.projectId === cfg.paperclipProjectId ||
+      (binding.kind === 'run' && body.projectId == null));
+  if (res.status === 200 && matches && typeof body?.status === 'string' &&
+      /^[a-zA-Z][a-zA-Z0-9_-]{0,47}$/.test(body.status) && sanitizeSecretStrings(body.status) === body.status) {
+    binding.remoteStatus = body.status.toLowerCase();
+    binding.state = binding.remoteStatus === 'unknown_remote' ? 'unknown_remote' : 'synced';
     cfg.state = 'connected_readonly';
     cfg.updatedAt = now;
     writeBridgeConfig(store, cfg);
   } else {
+    // Missing access, an ambiguous 404, or a different resource is insufficient
+    // evidence for resuming work locally. Only a deletion event confirms deletion.
     binding.state = 'unknown_remote';
+    binding.remoteStatus = 'unknown_remote';
   }
   binding.updatedAt = now;
   saveBinding(store, binding);
-  store.event('paperclip-bridge', 'bridge_reconciled', `Reconciled ${binding.remoteId} → ${binding.state} (${binding.remoteStatus})`);
+  store.event('paperclip-bridge', 'bridge_reconciled', `Checked ${binding.kind} · ${binding.state}`);
   return binding;
 }
 
@@ -573,13 +678,15 @@ export function transferBridgeAuthority(params: {
   requireBridgeOptIn(store, actor);
   const binding = listBridgeBindings(store).find((b) => b.id === identifier(params.bindingId));
   check(binding, 'Bridge binding not found.');
+  check(params.toAuthority === 'paperclip' || params.toAuthority === 'nexora', 'Invalid dispatcher.');
+  if (params.toAuthority === 'paperclip') ensureNoLocalLease(store, binding.localId);
   check(binding.authority !== params.toAuthority, `Authority is already ${params.toAuthority}.`);
   check(
     binding.state === 'synced' || binding.state === 'remote_deleted',
     `Cannot transfer authority while binding is ${binding.state}. Reconcile first.`,
   );
   check(
-    !['running', 'leased', 'in_progress'].includes(binding.remoteStatus),
+    completedStates.has(binding.remoteStatus) || (params.toAuthority === 'paperclip' && binding.remoteStatus === 'bound'),
     `Cannot transfer authority while remote run is active (${binding.remoteStatus}).`,
   );
   const reason = safeText(params.reason, 240, 'transfer reason');
@@ -588,6 +695,6 @@ export function transferBridgeAuthority(params: {
   binding.revision += 1;
   binding.updatedAt = store.clock();
   saveBinding(store, binding);
-  store.event(actor.id, 'bridge_authority_transfer', `${binding.localId}: ${prev} → ${params.toAuthority} (${reason})`);
+  store.event(actor.id, 'bridge_authority_transfer', `${binding.kind}: ${prev} → ${params.toAuthority} (${reason})`);
   return binding;
 }

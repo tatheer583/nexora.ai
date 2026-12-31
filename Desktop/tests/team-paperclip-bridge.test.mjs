@@ -15,24 +15,29 @@ async function startMockPaperclip(t) {
     const chunks = [];
     req.on('data', (c) => chunks.push(c));
     req.on('end', () => {
-      if (req.url === '/api/v1/health' && req.method === 'GET') {
+      if (req.url === '/api/health' && req.method === 'GET') {
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: true, version: '2026.1221.0', mode: 'mock-loopback' }));
+        res.end(JSON.stringify({ status:'ok', version: '2026.1221.0', mode: 'mock-loopback' }));
         return;
       }
-      if (req.url === '/api/v1/capabilities' && req.method === 'GET') {
+      if (req.url === '/api/projects/pc-proj-1' && req.method === 'GET') {
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ capabilities: ['issues', 'runs', 'events', 'usage_observations', 'routines'] }));
+        res.end(JSON.stringify({ id:'pc-proj-1', companyId:'pc-co-1' }));
         return;
       }
-      if (req.url?.startsWith('/api/v1/runs/') && req.method === 'GET') {
+      if (req.url === '/api/openapi.json' && req.method === 'GET') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({paths:{'/api/issues/{id}':{get:{}},'/api/heartbeat-runs/{runId}':{get:{}}}}));
+        return;
+      }
+      if (req.url?.startsWith('/api/heartbeat-runs/') && req.method === 'GET') {
         if (remoteRunStatus === 'missing') {
           res.writeHead(404, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ error: 'not found' }));
           return;
         }
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ id: req.url.split('/').pop(), status: remoteRunStatus }));
+        res.end(JSON.stringify({ id: req.url.split('/').pop(), status: remoteRunStatus, companyId:'pc-co-1', projectId:'pc-proj-1' }));
         return;
       }
       if (req.url === '/api/v1/events' && req.method === 'POST') {
@@ -190,11 +195,18 @@ test('Paperclip bridge: loopback mock probe, single-dispatcher authority, dedupe
     payload: { localGoalId: 'local-goal-1', status: 'mirrored' }, causationId: 'cause-out-1',
   });
   mock.setDropNextEvent(true);
-  const dropped = await nx.flushBridgeOutboxItem({ store, outboxId: out.id });
+  await assert.rejects(nx.flushBridgeOutboxItem({ store, outboxId:out.id }), /read-only/i);
+  const dropped = await nx.flushBridgeOutboxItem({ store, outboxId: out.id, transport:{
+    async request({url,headers,body,method}) {
+      assert.equal(new URL(url).origin,mock.url);
+      const res=await fetch(url,{headers,body,method,redirect:'error'});
+      return {status:res.status,body:await res.json()};
+    },
+  }});
   assert.equal(dropped.state, 'unknown_remote');
   await assert.rejects(() => nx.flushBridgeOutboxItem({ store, outboxId: out.id }), /query remote status before retrying/i);
 
-  // Reconcile remote status via real loopback mock GET /api/v1/runs/pc-run-42 -> completed & synced
+  // Reconcile remote status via real loopback mock GET /api/heartbeat-runs/pc-run-42 -> completed & synced
   mock.setRemoteRunStatus('completed');
   const reconciled = await nx.reconcileRemoteBinding({ store, bindingId: binding.id });
   assert.equal(reconciled.state, 'synced');

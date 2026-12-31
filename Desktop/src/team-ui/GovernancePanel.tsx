@@ -33,7 +33,6 @@ export function GovernancePanel({
   const [pcEndpoint, setPcEndpoint] = useState('');
   const [pcCompany, setPcCompany] = useState('');
   const [pcProject, setPcProject] = useState('');
-  const [pcCredRef, setPcCredRef] = useState('');
   const [bindKind, setBindKind] = useState<BridgeBindingView['kind']>('project');
   const [bindLocal, setBindLocal] = useState('');
   const [bindRemote, setBindRemote] = useState('');
@@ -134,7 +133,6 @@ export function GovernancePanel({
         endpoint: pcEndpoint.trim(),
         paperclipCompanyId: pcCompany.trim(),
         paperclipProjectId: pcProject.trim(),
-        credentialRef: pcCredRef.trim() || null,
       });
       setNotice(`Paperclip probe finished: ${cfg?.state ?? 'disconnected'}${cfg?.serverVersion ? ' · v' + cfg.serverVersion : ''}.`);
       await refresh();
@@ -344,7 +342,7 @@ export function GovernancePanel({
         {bridge && (
           <>
             <PairLine label="Paperclip bridge">
-              {bridge.enabled ? bridge.config?.state ?? 'Enabled (not yet probed)' : 'Off · standalone mode (zero external dependency)'}
+              {!bridge.enabled ? 'Off' : !manage ? 'Enabled · details in Desktop' : bridge.config?.state ?? 'Ready to check'}
             </PairLine>
             {bridge.config && (
               <>
@@ -366,9 +364,10 @@ export function GovernancePanel({
                 <PairLine label="Approvals">
                   External observed: {b.externalApprovalObserved ? 'Yes (observation only)' : 'No'} · Local owner: {b.localOwnerApproved ? 'Approved' : 'Pending'}
                 </PairLine>
-                {manage && (
+                {manage && bridge.enabled && (
                   <div className="nx-actions">
-                    <Button disabled={busy} onClick={() => reconcileBinding(b.id)}>Reconcile remote status</Button>
+                    {['project','run','issue'].includes(b.kind) &&
+                      <Button disabled={busy} onClick={() => reconcileBinding(b.id)}>Check remote status</Button>}
                     <Button disabled={busy} onClick={() => transferAuthority(b)}>
                       Transfer authority to {b.authority === 'nexora' ? 'paperclip' : 'nexora'}
                     </Button>
@@ -385,16 +384,13 @@ export function GovernancePanel({
               <div className="nx-stack">
                 <label>
                   Paperclip endpoint (HTTPS or loopback http://127.0.0.1)
-                  <input value={pcEndpoint} placeholder="http://127.0.0.1:4200" onChange={(e) => setPcEndpoint(e.target.value)} />
+                  <input value={pcEndpoint} placeholder="http://127.0.0.1:3100" onChange={(e) => setPcEndpoint(e.target.value)} />
                 </label>
                 <div className="nx-actions">
                   <label>Company ID<input value={pcCompany} placeholder="pc-company-1" onChange={(e) => setPcCompany(e.target.value)} /></label>
                   <label>Project ID<input value={pcProject} placeholder="pc-project-1" onChange={(e) => setPcProject(e.target.value)} /></label>
                 </div>
-                <label>
-                  Server-side keychain credential ref (optional; never paste raw tokens)
-                  <input value={pcCredRef} placeholder="paperclip_api_key_ref" onChange={(e) => setPcCredRef(e.target.value)} />
-                </label>
+                <small>Checks health and project access only. No sign-in or keychain lookup here. Keep credentials out of the URL and IDs.</small>
                 <Button tone="solid" disabled={busy || !pcEndpoint.trim() || !pcCompany.trim() || !pcProject.trim()} onClick={probePaperclip}>
                   Probe Paperclip (read-only)
                 </Button>
@@ -422,15 +418,16 @@ export function GovernancePanel({
                   <label>Local ID<input value={bindLocal} placeholder="local-proj-1" onChange={(e) => setBindLocal(e.target.value)} /></label>
                   <label>Remote Paperclip ID<input value={bindRemote} placeholder="pc-proj-1" onChange={(e) => setBindRemote(e.target.value)} /></label>
                 </div>
-                <Button disabled={busy || !bindLocal.trim() || !bindRemote.trim()} onClick={addBinding}>Bind resource</Button>
+                <Button disabled={busy || bridge.config?.state !== 'connected_readonly' || !bindLocal.trim() || !bindRemote.trim()} onClick={addBinding}>Bind resource</Button>
+                <small>Verify the project first. A Paperclip assignment pauses matching local work. It never starts a remote task.</small>
               </div>
             </details>
           </>
         )}
       </details>
 
-      <details className="nx-panel">
-        <summary>Company portability (export &amp; dry-run import wizard)</summary>
+      {manage && <details className="nx-panel">
+        <summary>Export or import a company</summary>
         <p>
           Export staff structure, routing policy, and approved skills with zero secrets. Dry-run import verifies checksums,
           remaps IDs deterministically, and installs imported staff as inactive and skills as draft.
@@ -478,7 +475,7 @@ export function GovernancePanel({
             </div>
           </details>
         )}
-      </details>
+      </details>}
 
       {isOwner && (
         <details className="nx-panel">

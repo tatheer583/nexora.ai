@@ -93,6 +93,12 @@ export class TeamStore {
     const clause = ids.length ? 'AND goal IN ('+ids.map(()=>'?').join(',')+')' : 'AND 0';
     const events=this.query('SELECT id,at,goal,task,type,actor,detail FROM team_events WHERE workspace=? '+
       (cmd.goal?'AND goal=? ':'')+'ORDER BY id DESC LIMIT 100',this.workspace,...(cmd.goal?[cmd.goal]:[])) as unknown as Observation[];
+    if (actor.role !== 'owner' || actor.id !== 'local-owner') {
+      for (const event of events) {
+        if (event.type.startsWith('bridge_')) event.detail = 'Bridge activity. Details stay in Desktop.';
+        if (event.type.startsWith('coding_')) event.detail = 'Coding review updated.';
+      }
+    }
     return {version:1,workspace:this.workspace,actor,company:ws.companyName,globalPaused:ws.globalPaused,
       ...this.config(),now:this.clock(),seq:this.seq(),goals,hasMore,events,
       zone:ws.timezone,

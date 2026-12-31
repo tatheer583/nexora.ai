@@ -9,7 +9,7 @@ import { report,groupedExport,limitFields,reviewLimits,changeLimits } from './ac
 import { buildRuntimeCatalog } from './adapters';
 import { codingJobView, grantView, decideStoredCodingMerge, listStoredCodingJobs, listStoredProjectGrants, revokeStoredProjectGrant, saveStoredProjectGrant } from './coding-worker';
 import { buildEvidenceTrace, buildMorningDigest, dryRunQuote } from './evidence';
-import { bindPaperclipResource, listBridgeBindings, listBridgeOutbox, probeAndConfigurePaperclip, readBridgeConfig, reconcileRemoteBinding, transferBridgeAuthority } from './paperclip-bridge';
+import { assertLocalDispatchAllowed, bindPaperclipResource, listBridgeBindings, listBridgeOutbox, probeAndConfigurePaperclip, readBridgeConfig, reconcileRemoteBinding, transferBridgeAuthority } from './paperclip-bridge';
 import { applyPhoneNotesImport, previewPhoneNotesImport } from './phone-import';
 import { applyCompanyImport, controlSkill, dryRunCompanyImport, exportCompanyPreview, listSkills, previewSkillImport, saveSkillDraft, type CompanyPortabilityBundle } from './portability';
 import { runRoutingBenchmark } from './routing';
@@ -79,7 +79,8 @@ export class TeamEngine extends TeamQueue {
         jobs: listStoredCodingJobs(s).map(job => codingJobView(job,actor,s.clock())),
       };
       case 'bridge-status': {
-        const cfg = readBridgeConfig(s);
+        const local = actor.id === 'local-owner' && actor.role === 'owner' && ws.role === 'owner';
+        const cfg = local ? readBridgeConfig(s) : null;
         const bindings = listBridgeBindings(s);
         const outbox = listBridgeOutbox(s);
         return {
@@ -92,7 +93,7 @@ export class TeamEngine extends TeamQueue {
           bindingsCount: bindings.length,
           conflictsCount: bindings.filter(b => b.state === 'conflict' || b.state === 'unknown_remote').length,
           pendingOutboxCount: outbox.filter(o => o.state === 'pending' || o.state === 'unknown_remote').length,
-          bindings,
+          bindings: local ? bindings : [],
         };
       }
     }
@@ -163,6 +164,7 @@ export class TeamEngine extends TeamQueue {
       }
       case 'retry': {
         const g=s.get('goals',cmd.goal);
+        assertLocalDispatchAllowed(s,s.workspace,g.id,g.trigger,g.project);
         check(g.status==='blocked' && this.clock()<g.deadline,'Only a blocked, unexpired run can retry.');
         const tasks=s.rows('tasks',"AND goal=? AND status='blocked'",g.id);
         check(tasks.length,'No blocked steps.');
