@@ -23,6 +23,27 @@ The launcher is pinned to [`b27bf82`](https://github.com/tatheer583/nexora.ai/tr
 
 The run uses a non-root process and a disposable profile. It fetches source from GitHub, Node from nodejs.org and pinned packages from the npm registry. It supplies no provider credentials and uses synthetic workspaces. No report is pushed back to GitHub. This check does not certify native Electron installation, the Windows command shim, graphical browser behavior, Docker, live AI accounts, or external integrations. It leaves the installed downloads and automatic update policy unchanged.
 
+## Reproduce the verified build
+
+Two clean checkouts of [`b27bf82`](https://github.com/tatheer583/nexora.ai/commit/b27bf82d7fad41d5724003a7e53d4d305a7fd0f1) in the same Colab CPU runtime each passed [18 stages and 191 tests](../feature-parity.md#what-was-verified). SHA-256 matched across all 42 outputs, including 29 website files, 6 Desktop files, 3 browser assets, 2 CLI files and both CLI archives.
+
+Report hashes vary because they include timings. To compare just the outputs after a successful run, paste this optional cell into the same Colab session. It uses the report already in memory and runs without another build.
+
+```python
+import hashlib, json
+
+assert report["commit"] == "b27bf82d7fad41d5724003a7e53d4d305a7fd0f1"
+assert report["status"] == "PASS" and len(report["steps"]) == 18
+archives, builds = report["steps"][-2:]
+outputs = dict(archives["details"]["archive_sha256"])
+for group in builds["details"].values():
+    outputs.update(group)
+encoded = json.dumps(outputs, sort_keys=True, separators=(",", ":")).encode()
+print(len(outputs), hashlib.sha256(encoded).hexdigest())
+```
+
+The reference result is `42 ac7049fecbc62af1f218672a65ac19200a77850126158d3affa7b618f081ef42`. If it differs, compare the individual file hashes in the last two stages of both reports. These hashes cover the temporary source builds only. Published installers have their own checksums.
+
 ## Maintainer checks
 
 The small verifier tests need only Python's standard library. From the repository root run
