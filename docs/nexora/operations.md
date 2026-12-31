@@ -1,15 +1,17 @@
 # Nexora AI — Operations, Verification, Recovery & Rollback Runbook
 
-> **Release honesty notice**: Public download claims for Windows `v1.0.2-preview.10` and Linux/CLI `v1.0.1-preview.9` remain unchanged. The commands below run from a local source checkout on branch `nexora/hybrid-20261230-144506`. No public installer or remote deployment was published during this engineering run.
+> These instructions cover the [work-order source branch](https://github.com/tatheer583/nexora.ai/tree/nexora/hybrid-20261230-144506). The published Windows Preview.10 and Linux and CLI Preview.9 packages predate these changes.
+
+**Low on disk space?** [Open the Colab CPU check](qa/README.md) to verify the reviewed public snapshot using synthetic data. No project checkout, npm install or application build is needed on your computer.
 
 ## 1. Prerequisites
 
-- Node.js `>= 22.14` (tested locally on Node `24.19.0`, npm `11.17.0`, Git `2.55.0.windows.5`)
+- Use Node.js `24.19.0` for the full source checks, including supervised Node test isolation. Use Git for worktree tests.
 - Local Chrome, Edge, or Chromium binary for headless `390×844` mobile QA screenshot verification
-- Locked installs without untrusted lifecycle scripts:
+- Start each command block at the repository root. Install the locked dependencies with lifecycle scripts disabled.
   ```bash
   npm ci --ignore-scripts --no-audit --no-fund
-  cd Desktop && npm ci --ignore-scripts --no-audit --no-fund
+  npm --prefix Desktop ci --ignore-scripts --no-audit --no-fund
   ```
 
 ---
@@ -32,7 +34,7 @@ npm run typecheck
 npm run build
 ```
 
-**Linux (Bash — reproducible commands; not executed on this Windows host):**
+**Linux (Bash)**
 ```bash
 (cd Desktop && npm run typecheck && node scripts/build.mjs && npm run build:web)
 (cd CLI && ../Desktop/node_modules/.bin/tsc --noEmit --target ES2022 --module ESNext --moduleResolution Bundler --strict --skipLibCheck src/nexora.ts && node scripts/build.mjs)
@@ -41,13 +43,19 @@ npm run typecheck && npm run build
 
 ### B. Launch Desktop app
 
+Only the graphical app needs the Electron binary. The first command after changing directories invokes the locked Electron package's installer and may download a large platform archive. Skip this section for CLI, browser or Colab checks. Keep the OS sandbox enabled.
+
 ```bash
 cd Desktop
+node node_modules/electron/install.js
 npm start
+cd ..
 ```
 Inside Desktop: open **Work orders** → **Enable work orders** → **Create work order** → **Use bakery example** → **Review plan** → **Run locally**.
 
 ### C. Launch CLI & paired local browser (loopback `127.0.0.1` only)
+
+For a source build, use the commands below. For a newly built CLI archive, extract it with its notices, open the extracted folder, and replace `node CLI/dist/nexora.mjs` with `node nexora.mjs`. The JavaScript, CSS and HTML come from the CLI bundle. The separate `Desktop/web-dist` output is for comparison during testing.
 
 Store the SQLite database **outside** application resources (for example `%LOCALAPPDATA%\Nexora\team.db` on Windows or `$HOME/.local/share/nexora/team.db` on Linux).
 
@@ -59,7 +67,7 @@ node CLI/dist/nexora.mjs team init --db /path/to/nexora-team.db --company "My Co
 node CLI/dist/nexora.mjs team enable --db /path/to/nexora-team.db
 node CLI/dist/nexora.mjs team web-on --db /path/to/nexora-team.db
 
-# 3. Preview a dry-run AED quote ($0.00 spend, zero writes)
+# 3. Preview the sample quote without enqueuing work or calling a provider
 node CLI/dist/nexora.mjs team dry-run --sample --db /path/to/nexora-team.db
 
 # 4. Start the paired loopback companion in an interactive terminal
@@ -81,6 +89,9 @@ Interactive terminal controls during `team serve`:
 ```bash
 # Check SQLite integrity, schema version (v9), leader status, and local Chromium availability
 node CLI/dist/nexora.mjs team doctor --db /path/to/nexora-team.db --json
+
+# In another terminal while the service runs, require an active lease and integrity
+node CLI/dist/nexora.mjs team doctor --require-service --db /path/to/nexora-team.db --json
 
 # Inspect active orders, queue, approvals, runtime catalog, routing benchmark, and morning digest
 node CLI/dist/nexora.mjs team status --db /path/to/nexora-team.db
