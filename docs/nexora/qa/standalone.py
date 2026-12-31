@@ -122,7 +122,9 @@ def run(work: Path, env: dict):
         db = str(folder / "synthetic.sqlite")
         base = [str(folder / "nexora"), "team"]
         def command(action):
-            status, text = run_child(base + [action, "--db", db, "--json"], folder, env, 12)
+            # Node's SQLite warning belongs on stderr and is not JSON.
+            status, text = run_child(base + [action, "--db", db, "--json"], folder, env, 12,
+                                     stdout_only=True)
             require(status == 0, f"Standalone CLI {action} failed")
             return json.loads(text)
 

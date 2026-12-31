@@ -81,9 +81,10 @@ def test_summary(output: str) -> dict:
     return result
 
 
-def run_child(command: list[str], cwd: Path, env: dict, limit: int):
+def run_child(command: list[str], cwd: Path, env: dict, limit: int, *, stdout_only=False):
+    errors = subprocess.DEVNULL if stdout_only else subprocess.STDOUT
     with subprocess.Popen(command, cwd=cwd, stdin=subprocess.DEVNULL,
-                          env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                          env=env, stdout=subprocess.PIPE, stderr=errors,
                           text=True, errors="replace", start_new_session=True) as child:
         try:
             output = child.communicate(timeout=limit)[0]

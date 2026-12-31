@@ -2,7 +2,9 @@
 import contextlib
 import io
 import json
+import os
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -31,6 +33,13 @@ class Validation(unittest.TestCase):
         self.assertTrue(self.record(tap()))
         self.assertTrue(self.report.finish())
         self.assertEqual(json.loads(self.report.path.read_text())["steps"][0]["counts"]["pass"], 3)
+
+    def test_cli_json_is_separate_from_warnings(self):
+        cmd = [sys.executable, "-I", "-B", "-c",
+               "import sys; print('warning', file=sys.stderr); print('{}')"]
+        status, body = checks.run_child(cmd, self.root, dict(os.environ), 10, stdout_only=True)
+        self.assertEqual(status, 0)
+        self.assertEqual(json.loads(body), {})
 
     def test_reject_empty_partial_and_duplicate_reports(self):
         for output in ("", tap(0), tap(2, 1), tap() + tap(), tap().replace("# todo 0", "")):
