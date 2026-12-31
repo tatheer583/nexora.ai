@@ -1,0 +1,13 @@
+# The worker uses the same self-contained bundle and notices as the CLI archives.
+# Keep credentials, workspaces, project history and local receipts out of the context.
+**
+!CLI/
+!CLI/dist/
+!CLI/dist/nexora.mjs
+!CLI/LICENSE
+!CLI/NOTICE
+!Desktop/
+!Desktop/NOTICE
+!THIRD_PARTY_NOTICES.md
+!COMMUNITY_LICENSE_SCOPE.md
+!TRADEMARKS.md

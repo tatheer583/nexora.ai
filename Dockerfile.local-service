@@ -4,9 +4,10 @@ FROM node:24-slim AS runtime
 
 WORKDIR /app
 COPY CLI/dist/nexora.mjs /app/CLI/dist/nexora.mjs
-COPY Desktop/web-dist /app/Desktop/web-dist
+COPY CLI/LICENSE CLI/NOTICE THIRD_PARTY_NOTICES.md COMMUNITY_LICENSE_SCOPE.md TRADEMARKS.md /app/
+COPY Desktop/NOTICE /app/NOTICE-Desktop
 
-RUN mkdir -p /data && chown -R node:node /app /data
+RUN mkdir -p /data && chown node:node /data
 USER node
 
 ENV NODE_ENV=production
