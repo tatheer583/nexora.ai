@@ -28,6 +28,11 @@ test('team CLI: explicit database, opt-in, plan digest, identity, retry and stop
   assert.notEqual(invoke(...run,'--db',db).status,0);
   good('enable');
   assert.equal(good('doctor').integrity,true);
+  const idle = invoke('doctor','--require-service','--db',db,'--json');
+  assert.equal(idle.status,1);
+  assert.match(JSON.parse(idle.stderr.trim().split('\n').find(line => line.startsWith('{'))).error,/No active work order service/);
+  assert.equal(good('doctor').service,false);
+  assert.notEqual(invoke('status','--require-service','--db',db).status,0);
   assert.ok(good('adapters').some(a=>a.id==='t3-code'&&a.verification==='listed_model'));
   assert.equal(good('benchmark').simulatedLive,false);
   assert.equal(good('dry-run','--sample').totalFils,190000);

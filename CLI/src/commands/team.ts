@@ -16,7 +16,7 @@ const help = [
   '  init [--company NAME]    Create a new local team database. Existing files are refused.',
   '  enable | disable        Turn independent work on or off for this company',
   '  status [--goal ID]      Show the latest runs, attempts, files and activity',
-  '  doctor                  Check SQLite, schema, leader and browser prerequisites',
+  '  doctor [--require-service]  Check SQLite and browser assets, optionally require an active worker',
   '  adapters | benchmark    Inspect runtime adapter verification catalog or fixture routing benchmark',
   '  digest | evidence       Morning digest or full goal-to-delivery evidence trace (--goal ID)',
   '  dry-run                 Preview itemized AED quote and $0 local spend (--sample or --in FILE)',
@@ -64,7 +64,7 @@ const help = [
 
 const flags:Record<string,string[]> = {
   init:['company'],enable:[],disable:[],pause:[],resume:[],'web-on':[],'web-off':[],
-  settings:['in'],staff:['id','version','in'],status:['goal','before','limit'],doctor:[],adapters:[],benchmark:[],
+  settings:['in'],staff:['id','version','in'],status:['goal','before','limit'],doctor:['require-service'],adapters:[],benchmark:[],
   digest:[],evidence:['goal'],'dry-run':['sample','in'],skills:[],'skill-preview':['in'],'skill-draft':['in'],
   'skill-control':['id','action','digest','target'],bridge:[],'bridge-probe':['endpoint','company','project','cred-ref'],
   'bridge-bind':['kind','local','remote','authority'],'bridge-reconcile':['id'],'bridge-transfer':['id','authority','reason'],
@@ -82,7 +82,7 @@ const flags:Record<string,string[]> = {
   stop:['goal'],retry:['goal'],process:[],worker:['minutes'],export:['goal','out'],usage:['goal','format','out','group'],
   edit:['id','version','in'],decide:['id','version','digest','choice'],serve:['port'],
 };
-const switches=new Set(['json','sample','wait']);
+const switches=new Set(['json','sample','wait','require-service']);
 type Args=Record<string,string|boolean|undefined>;
 function options(action:string,argv:string[]):Args {
   check(Object.hasOwn(flags,action),'Unknown team command. See nexora team --help.');
@@ -177,9 +177,17 @@ async function actionFor(team:TeamEngine,actor:Actor,name:string,v:Args) {
     case 'pause':case 'resume':return update({paused:name==='pause'});
     case 'web-on':case 'web-off':return update({web:name==='web-on'});
     case 'settings':return update(jsonFile(v));
-    case 'doctor':return {schema:team.db.getSchemaVersion(),integrity:team.db.integrityCheck(),service:read().service,
-      rendererAvailable:Boolean(localBrowser()),externalExecution:false,localOnly:true,
-      webClient:Object.fromEntries(Object.entries(assets()).map(([route,body]) => [route, hash(body)]))};
+    case 'doctor':{
+      const integrity = team.db.integrityCheck();
+      const {service,policy} = read();
+      if (v['require-service']) {
+        check(integrity, 'The local database failed its integrity check.');
+        check(policy.enabled && service, 'No active work order service. Check enablement and the worker lease.');
+      }
+      return {schema:team.db.getSchemaVersion(),integrity,service,
+        rendererAvailable:Boolean(localBrowser()),externalExecution:false,localOnly:true,
+        webClient:Object.fromEntries(Object.entries(assets()).map(([route,body]) => [route, hash(body)]))};
+    }
     case 'adapters':return send({op:'adapters'});
     case 'benchmark':return send({op:'benchmark'});
     case 'digest':return send({op:'digest'});
