@@ -128,10 +128,23 @@ node CLI/dist/nexora.mjs team coding-state --db /path/to/nexora-team.db
 node CLI/dist/nexora.mjs team grant-create --in /path/to/grant.json --db /path/to/nexora-team.db
 node CLI/dist/nexora.mjs team merge-decide --job <JOB_ID> --gate <GATE_ID> --version 1 --digest <SHA> --choice accept --db /path/to/nexora-team.db
 
-# Optional Paperclip bridge (requires policy.paperclip = true)
-node CLI/dist/nexora.mjs team bridge-probe --endpoint http://127.0.0.1:4200 --company <CO> --project <PR> --db /path/to/nexora-team.db
-node CLI/dist/nexora.mjs team bridge-bind --kind project --local <LOCAL_ID> --remote <REMOTE_ID> --authority nexora --db /path/to/nexora-team.db
 ```
+
+### Read a Paperclip project
+
+This optional connection starts disabled. Only the local workspace owner can configure it. Use an active, unpaused workspace with independent work enabled. Review a settings file containing only `{"paperclip":true}` before opting in. Use a trusted server you are authorized to contact. The CLI can send anonymous reads to that endpoint. Its credential reference is a label and does not sign you in.
+
+Set the Bash variables below to the existing database path, reviewed settings file, server base URL, company ID and project ID. Use HTTPS for a remote endpoint. Plain HTTP is restricted to loopback.
+
+```bash
+node CLI/dist/nexora.mjs team settings --db "${DB:?}" --in "${SETTINGS_FILE:?}"
+node CLI/dist/nexora.mjs team bridge-probe --endpoint "${SERVER:?}" --company "${COMPANY_ID:?}" --project "${PROJECT_ID:?}" --db "${DB:?}" --json
+node CLI/dist/nexora.mjs team bridge --db "${DB:?}" --json
+```
+
+Look for `connected_readonly` and `project-read`. A successful health request alone is insufficient. The adapter checks the server version and matches both the project and company. A 401 or 403 needs appropriate server-side access. Keep authentication in place and keep tokens out of commands, URLs and settings files.
+
+To opt out, review and apply `{"paperclip":false}` with the same settings command. This disables remote checks without making remotely owned jobs eligible for local execution.
 
 ---
 
@@ -217,7 +230,7 @@ The health check requires a live lease and SQLite integrity. A paused queue can 
    node CLI/dist/nexora.mjs backup --db /path/to/nexora-team.db --out /path/to/backup-20261230.db
    ```
 2. **Restore from a verified backup**: Stop Desktop and CLI workers first, move the damaged DB (`team.db`, `team.db-wal`, `team.db-shm`) aside, and copy the verified backup into place via `DesktopDatabase.restoreFromBackup(backupPath, targetPath)`.
-3. **Recover from `unknown_remote` Paperclip bridge state**: Never manually re-run an uncertain remote job locally. Run remote status reconciliation (`reconcileRemoteBinding`) to confirm the remote run completed or vanished before transferring authority.
+3. **Resolve an uncertain Paperclip run.** Leave the job paused. As local owner, check its binding with `node CLI/dist/nexora.mjs team bridge-reconcile --id "${BINDING_ID:?}" --db "${DB:?}" --json`. A timeout, missing record, wrong company or HTTP 404 keeps the outcome unknown. Restore read access and verify the actual result. Transfer authority only after the remote status is confirmed and you have reviewed the owner decision. Disabling the bridge does not clear this guard.
 4. **Roll back schema from `v9` to legacy `v4`**:
    - First take a WAL-safe backup.
    - `db.rollbackTo(4)` drops `team_*` tables (`v9` down to `v5`) while keeping all `v1–v4` workspaces, employees, workflows, sales opportunities, proposals, projects, finance entries, and encrypted secret references intact.
