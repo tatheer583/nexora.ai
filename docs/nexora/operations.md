@@ -57,22 +57,32 @@ Inside Desktop: open **Work orders** → **Enable work orders** → **Create wor
 
 For a source build, use the commands below. For a newly built CLI archive, extract it with its notices, open the extracted folder, and replace `node CLI/dist/nexora.mjs` with `node nexora.mjs`. The JavaScript, CSS and HTML come from the CLI bundle. The separate `Desktop/web-dist` output is for comparison during testing.
 
-Store the SQLite database **outside** application resources (for example `%LOCALAPPDATA%\Nexora\team.db` on Windows or `$HOME/.local/share/nexora/team.db` on Linux).
+Use a new database outside the checkout for your first run. In each terminal, set the database path with the line for your shell.
+
+```powershell
+$DB = Join-Path $env:LOCALAPPDATA 'Nexora\work-order-practice.db'
+```
+
+```bash
+DB="$HOME/.local/share/nexora/work-order-practice.db"
+```
+
+Run these commands individually. If `init` says the file exists, select another name for practice before enabling the worker. Keep your terminal private while pairing.
 
 ```bash
 # 1. Initialize a brand-new local database (refuses to overwrite existing files)
-node CLI/dist/nexora.mjs team init --db /path/to/nexora-team.db --company "My Company"
+node CLI/dist/nexora.mjs team init --db "$DB" --company "My Company"
 
 # 2. Opt in to independent work orders and loopback browser pairing
-node CLI/dist/nexora.mjs team enable --db /path/to/nexora-team.db
-node CLI/dist/nexora.mjs team web-on --db /path/to/nexora-team.db
+node CLI/dist/nexora.mjs team enable --db "$DB"
+node CLI/dist/nexora.mjs team web-on --db "$DB"
 
 # 3. Preview the sample quote without enqueuing work or calling a provider
-node CLI/dist/nexora.mjs team dry-run --sample --db /path/to/nexora-team.db
+node CLI/dist/nexora.mjs team dry-run --sample --db "$DB"
 
 # 4. Start the paired loopback companion in an interactive terminal
-#    Prints a 2-minute one-time pairing code (never written to logs)
-node CLI/dist/nexora.mjs team serve --db /path/to/nexora-team.db
+#    Open the printed local address and enter the private code within two minutes.
+node CLI/dist/nexora.mjs team serve --db "$DB"
 ```
 
 Interactive terminal controls during `team serve`:
@@ -84,49 +94,69 @@ Interactive terminal controls during `team serve`:
 
 ---
 
+### D. Review a sample order in the CLI
+
+Use the practice database from section 2C. Close the paired service with `q` if you want this terminal to process the work. First inspect the proposed staff, costs and digest.
+
+```bash
+node CLI/dist/nexora.mjs team plan --sample --db "$DB" --json
+```
+
+After review, copy the returned digest into `PLAN_SHA`. Bash examples from this point require the named variables. Reuse the same request ID to check for a duplicate. Use a new ID only when you intend to create new work. The `--wait` flag can process other ready orders on the same database.
+
+```bash
+node CLI/dist/nexora.mjs team run --sample --id practice-1 --digest "${PLAN_SHA:?}" --wait --db "${DB:?}" --json
+node CLI/dist/nexora.mjs team projects --db "${DB:?}" --json
+node CLI/dist/nexora.mjs team approvals --db "${DB:?}" --json
+```
+
+Inspect the returned status before assuming delivery. Local screenshot verification requires a supported Chromium browser. A blocked job needs investigation, and a pending approval needs the owner's decision.
+
 ## 3. Health checks, job inspection & graceful stop
+
+Choose one command at a time. Set `DB` in each terminal. Set each ID, file path, revision and digest from the relevant reviewed result. The Bash `${NAME:?}` syntax stops the command when a value is missing. Never copy a digest from an unrelated order or approve a change automatically.
 
 ```bash
 # Check SQLite integrity, schema version (v9), leader status, and local Chromium availability
-node CLI/dist/nexora.mjs team doctor --db /path/to/nexora-team.db --json
+node CLI/dist/nexora.mjs team doctor --db "$DB" --json
 
 # In another terminal while the service runs, require an active lease and integrity
-node CLI/dist/nexora.mjs team doctor --require-service --db /path/to/nexora-team.db --json
+node CLI/dist/nexora.mjs team doctor --require-service --db "$DB" --json
 
 # Inspect active orders, queue, approvals, runtime catalog, routing benchmark, and morning digest
-node CLI/dist/nexora.mjs team status --db /path/to/nexora-team.db
-node CLI/dist/nexora.mjs team evidence --goal <GOAL_ID> --db /path/to/nexora-team.db
-node CLI/dist/nexora.mjs team digest --db /path/to/nexora-team.db
-node CLI/dist/nexora.mjs team adapters --db /path/to/nexora-team.db --json
-node CLI/dist/nexora.mjs team benchmark --db /path/to/nexora-team.db --json
-node CLI/dist/nexora.mjs team bridge --db /path/to/nexora-team.db --json
+node CLI/dist/nexora.mjs team status --db "$DB"
+node CLI/dist/nexora.mjs team evidence --goal "${GOAL_ID:?}" --db "$DB"
+node CLI/dist/nexora.mjs team digest --db "$DB"
+node CLI/dist/nexora.mjs team adapters --db "$DB" --json
+node CLI/dist/nexora.mjs team benchmark --db "$DB" --json
+node CLI/dist/nexora.mjs team bridge --db "$DB" --json
 
 # Emergency pause (persists across restarts and immediately fences active local workers)
-node CLI/dist/nexora.mjs team pause --db /path/to/nexora-team.db
+node CLI/dist/nexora.mjs team pause --db "$DB"
 
 # Stop a specific work order
-node CLI/dist/nexora.mjs team stop --goal <GOAL_ID> --db /path/to/nexora-team.db
+node CLI/dist/nexora.mjs team stop --goal "${GOAL_ID:?}" --db "$DB"
 
 # Export verified deliverables to a NEW empty directory (checks SHA-256 hashes before writing)
-node CLI/dist/nexora.mjs team export --goal <GOAL_ID> --out /path/to/new-export-dir --db /path/to/nexora-team.db
+node CLI/dist/nexora.mjs team export --goal "${GOAL_ID:?}" --out "${NEW_EXPORT_DIR:?}" --db "$DB"
 
 # Export a secret-free company portability bundle and dry-run import it into another DB
-node CLI/dist/nexora.mjs team export-company --out /path/to/company-bundle.json --db /path/to/nexora-team.db
-node CLI/dist/nexora.mjs team import-company-preview --in /path/to/company-bundle.json --conflict rename --db /path/to/other.db
+node CLI/dist/nexora.mjs team export-company --out "${BUNDLE_FILE:?}" --db "$DB"
+node CLI/dist/nexora.mjs team import-company-preview --in "${BUNDLE_FILE:?}" --conflict rename --db "${OTHER_DB:?}"
 
 # Author, preview rights, and approve a versioned skill
-node CLI/dist/nexora.mjs team skill-preview --in /path/to/skill.json --db /path/to/nexora-team.db
-node CLI/dist/nexora.mjs team skill-draft --in /path/to/skill.json --db /path/to/nexora-team.db
-node CLI/dist/nexora.mjs team skill-control --id <SKILL_ID> --action approve --digest <SHA> --db /path/to/nexora-team.db
+node CLI/dist/nexora.mjs team skill-preview --in "${SKILL_FILE:?}" --db "$DB"
+node CLI/dist/nexora.mjs team skill-draft --in "${SKILL_FILE:?}" --db "$DB"
+node CLI/dist/nexora.mjs team skill-control --id "${SKILL_ID:?}" --action approve --digest "${SKILL_DIGEST:?}" --db "$DB"
 
 # Preview & import exported legacy browser phone notes (zero automatic upload)
-node CLI/dist/nexora.mjs team phone-import-preview --in /path/to/nexora-task.md --conflict skip --db /path/to/nexora-team.db
-node CLI/dist/nexora.mjs team phone-import-apply --in /path/to/nexora-task.md --conflict skip --digest <SHA> --db /path/to/nexora-team.db
+node CLI/dist/nexora.mjs team phone-import-preview --in "${NOTES_FILE:?}" --conflict skip --db "$DB"
+node CLI/dist/nexora.mjs team phone-import-apply --in "${NOTES_FILE:?}" --conflict skip --digest "${NOTES_DIGEST:?}" --db "$DB"
 
-# Manage per-project supervised coding grants & versioned merge gates
-node CLI/dist/nexora.mjs team coding-state --db /path/to/nexora-team.db
-node CLI/dist/nexora.mjs team grant-create --in /path/to/grant.json --db /path/to/nexora-team.db
-node CLI/dist/nexora.mjs team merge-decide --job <JOB_ID> --gate <GATE_ID> --version 1 --digest <SHA> --choice accept --db /path/to/nexora-team.db
+# Inspect and grant only reviewed project files. Set DECISION to accept or reject after checking the current diff.
+node CLI/dist/nexora.mjs team coding-state --db "$DB"
+node CLI/dist/nexora.mjs team grant-create --in "${GRANT_FILE:?}" --db "$DB"
+node CLI/dist/nexora.mjs team merge-decide --job "${JOB_ID:?}" --gate "${GATE_ID:?}" --version "${REVISION:?}" --digest "${DIFF_DIGEST:?}" --choice "${DECISION:?}" --db "$DB"
 
 ```
 
@@ -227,7 +257,7 @@ The health check requires a live lease and SQLite integrity. A paused queue can 
 
 1. **Take a WAL-safe backup** (uses SQLite `VACUUM INTO` via `DesktopDatabase.backupTo`, never raw file copies while a writer is open):
    ```bash
-   node CLI/dist/nexora.mjs backup --db /path/to/nexora-team.db --out /path/to/backup-20261230.db
+   node CLI/dist/nexora.mjs backup --db "$DB" --out "${NEW_BACKUP_FILE:?}"
    ```
 2. **Restore from a verified backup**: Stop Desktop and CLI workers first, move the damaged DB (`team.db`, `team.db-wal`, `team.db-shm`) aside, and copy the verified backup into place via `DesktopDatabase.restoreFromBackup(backupPath, targetPath)`.
 3. **Resolve an uncertain Paperclip run.** Leave the job paused. As local owner, check its binding with `node CLI/dist/nexora.mjs team bridge-reconcile --id "${BINDING_ID:?}" --db "${DB:?}" --json`. A timeout, missing record, wrong company or HTTP 404 keeps the outcome unknown. Restore read access and verify the actual result. Transfer authority only after the remote status is confirmed and you have reviewed the owner decision. Disabling the bridge does not clear this guard.
