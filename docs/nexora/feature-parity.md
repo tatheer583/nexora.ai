@@ -8,7 +8,7 @@
 
 ## What was verified
 
-The baseline test counts below refer to earlier revisions of this branch. For the current source, [run the Colab CPU checks](qa/README.md) and retain the report with its exact commit. The notebook checks the public snapshot at [`b27bf82`](https://github.com/tatheer583/nexora.ai/commit/b27bf82d7fad41d5724003a7e53d4d305a7fd0f1). A launcher test or a GitHub page loading successfully cannot establish a product test result.
+The [Colab CPU checks](qa/README.md) passed **18 of 18 stages** for [`b27bf82`](https://github.com/tatheer583/nexora.ai/commit/b27bf82d7fad41d5724003a7e53d4d305a7fd0f1) on Linux x64 with Node.js 24.19.0. All 191 tests passed, with no skips, cancellations or pending tests. Earlier revisions have separate results below.
 
 | Revision | Evidence | Limit |
 | --- | --- | --- |
@@ -16,12 +16,13 @@ The baseline test counts below refer to earlier revisions of this branch. For th
 | `a6f4a74` | Phone imports and duplicate handling with disposable records | Browser-sized viewport, no physical phone |
 | `8cf0b4b` | Seven supervised Git fixture cases | Does not grant access to users’ repositories |
 | `4833676` | Twenty bridge, local API and queue checks | Test transports and a loopback fixture server |
-| `b27bf82` | Standalone browser packaging and worker health checks are included in the new verification kit | Require a completed report for this snapshot. Native installs and Docker remain separate |
+| `b27bf82` | 10 website, 159 Desktop core, 4 Desktop stress at 10× scale and 18 CLI tests. Both CLI archive formats passed inspection. | Synthetic data. Native installs, graphical browser interaction, Docker and live providers were outside this run. |
 
 ## Status legend
 
 | Verdict | Meaning |
 |---|---|
+| `VERIFIED IN COLAB` | The pinned source passed the specified checks in a temporary Linux x64 CPU environment. This result applies to the source build only. |
 | `VERIFIED LOCAL` | Implemented in this source branch and verified by passing automated and/or local interactive tests with synthetic/disposable data (`$0.00` extra spend). Not yet packaged as a public release installer. |
 | `MOCK` | Verified against a real local loopback HTTP mock server or injected adapter transport; no live third-party server or paid API was contacted. |
 | `SIMULATED` | Verified with deterministic fake clocks or accelerated fault injection (e.g., accelerated 8-hour outage/idle tests). |
@@ -53,7 +54,7 @@ The baseline test counts below refer to earlier revisions of this branch. For th
 | **Execution** | Supervised workspace-write coding worker (isolated git worktrees) | None | Per-project owner grant UI/CLI, canonical path/symlink/self-constraint guards, allowlisted `node` checks, QA fix loop, versioned merge gate UI/CLI | Native | `team/coding-worker.ts`, `CodingPanel.tsx`, `CLI/src/commands/team.ts` | `team-coding-worker.test.mjs`, `team-wave8-interactive.test.mjs`, `CLI/tests/team.test.mjs` | `VERIFIED LOCAL` | Disabled by default; requires explicit per-project owner grant; no autonomous push/merge |
 | **Costs & Governance** | Atomic pre-dispatch budget reservations & 7-dimension caps | Legacy token budgets | Daily/monthly/company/project/run/employee/model + headroom, 80% alerts, CSV/JSON exports | Native | `team/ledger.ts`, `team/accounting.ts`, `Costs.tsx` | `team-ledger.test.mjs`, `accounting.test.mjs` | `VERIFIED LOCAL` | Strict cost mode blocks unpriced paid work; estimates never enforce provider billing |
 | **Costs & Governance** | Unknown cost distinct from `$0.00`, canonical usage reconciliation | Legacy meter readings | Retains unpriced reservations; refunds/aggregates never corrupt canonical charge | Native | `team/ledger.ts`, `team/paperclip-bridge.ts` | `team-ledger.test.mjs`, `team-paperclip-bridge.test.mjs` | `VERIFIED LOCAL` | — |
-| **Web, Desktop & CLI** | Shared React UI across Electron Desktop & paired local browser | Desktop only | Sandboxed Electron IPC and a paired HTTP/SSE browser served from the bundled CLI | Native | `team-ui/*`, `team/local-api.ts`, `CLI/src/commands/team.ts` | `team-api.test.mjs`, `CLI/tests/team.test.mjs` and `CLI/tests/team-web.test.mjs` | `VERIFIED LOCAL` for the earlier paired UI, `UNTESTED` for the newly bundled CLI | Loopback only. Browser roles have fewer controls than the local owner |
+| **Web, Desktop & CLI** | Shared React UI across Electron Desktop & paired local browser | Desktop only | Sandboxed Electron IPC and a paired HTTP/SSE browser served from the bundled CLI | Native | `team-ui/*`, `team/local-api.ts`, `CLI/src/commands/team.ts` | `team-api.test.mjs`, `CLI/tests/team-web.test.mjs` and [extracted CLI check](qa/standalone.py) | `VERIFIED LOCAL` for the earlier paired UI, `VERIFIED IN COLAB` for the extracted Linux CLI | The loopback service returned matching HTML, JavaScript and CSS, accepted one owner pairing, rejected reuse and shut down cleanly. |
 | **Web, Desktop & CLI** | Public GitHub Pages portal & legacy phone-notes import | `v1.0.2-preview.10` site | Portal preserved untouched (`/nexora.ai/`, frozen feed `21d263ee...`) + explicit opt-in phone-notes preview/import wizard with duplicate handling | Native | `src/*`, `team/phone-import.ts`, `GovernancePanel.tsx`, `CLI/src/commands/team.ts` | `npm test` (10/10), `team-wave8-interactive.test.mjs`, `CLI/tests/team.test.mjs` | `VERIFIED LOCAL` | Zero automatic upload of old browser storage; public installer binaries untouched |
 | **Skills** | Versioned skills with rights preview, injection guard, rollback & revoke | None | Draft -> rights preview -> owner digest approval -> task retrieval -> rollback/revoke (Desktop/Web UI + CLI) | Native | `team/portability.ts`, `SkillsPanel.tsx`, `CLI/src/commands/team.ts` | `team-evidence-portability.test.mjs`, `team-wave8-interactive.test.mjs`, `CLI/tests/team.test.mjs` | `VERIFIED LOCAL` | — |
 | **Bridge** | Optional read-only Paperclip bridge (`v2026.1221.0`) | None | Opt-in probe UI/CLI, resource bindings, single-dispatcher invariant, dedupe, `unknown_remote` reconcile, safe authority transfer | Bridge | `team/paperclip-bridge.ts`, `GovernancePanel.tsx`, `CLI/src/commands/team.ts` | `team-paperclip-bridge.test.mjs`, `team-wave8-interactive.test.mjs` (real loopback HTTP mock) | `MOCK` | No live Paperclip instance contacted. Outbound event delivery is tested only with an injected transport |
