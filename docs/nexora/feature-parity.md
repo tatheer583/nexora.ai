@@ -1,10 +1,22 @@
 # Nexora AI — Hybrid Feature Parity & Verification Matrix
 
-- **Source branch reviewed**: `nexora/hybrid-20261230-144506` (local integration branch; **not pushed or published**)
+- The [public development branch](https://github.com/tatheer583/nexora.ai/tree/nexora/hybrid-20261230-144506) contains source changes that have not been released as installers.
 - **Base source commit**: `a14d08c0aa4a00cfc9acf5387f51aa37d80f62bf`
 - **Published community baselines (unchanged)**: Windows `v1.0.2-preview.10`, Linux & CLI `v1.0.1-preview.9`
 - **Paperclip functional baseline**: `v2026.1221.0` (`feature-catalog.json` SHA-256 `3383799d5da0bc45a6af0ebd01d70f6d86e662c7e1a5e3973b2f29aad07cd962`)
 - **Honesty boundary**: Release packages, local source builds, local loopback mocks, simulated soak tests, and live external provider runs are reported in distinct columns and never conflated.
+
+## What was verified
+
+The baseline test counts below refer to earlier revisions of this branch. For the current source, [run the Colab CPU checks](qa/README.md) and retain the report with its exact commit. The notebook checks the public snapshot at [`b27bf82`](https://github.com/tatheer583/nexora.ai/commit/b27bf82d7fad41d5724003a7e53d4d305a7fd0f1). A launcher test or a GitHub page loading successfully cannot establish a product test result.
+
+| Revision | Evidence | Limit |
+| --- | --- | --- |
+| `de60b0a` | Earlier run with 150 Desktop tests, 17 CLI tests, 10 website tests and one headless browser check | Predates the packaging and access changes below |
+| `a6f4a74` | Phone imports and duplicate handling with disposable records | Browser-sized viewport, no physical phone |
+| `8cf0b4b` | Seven supervised Git fixture cases | Does not grant access to users’ repositories |
+| `4833676` | Twenty bridge, local API and queue checks | Test transports and a loopback fixture server |
+| `b27bf82` | Standalone browser packaging and worker health checks are included in the new verification kit | Require a completed report for this snapshot. Native installs and Docker remain separate |
 
 ## Status legend
 
@@ -41,13 +53,13 @@
 | **Execution** | Supervised workspace-write coding worker (isolated git worktrees) | None | Per-project owner grant UI/CLI, canonical path/symlink/self-constraint guards, allowlisted `node` checks, QA fix loop, versioned merge gate UI/CLI | Native | `team/coding-worker.ts`, `CodingPanel.tsx`, `CLI/src/commands/team.ts` | `team-coding-worker.test.mjs`, `team-wave8-interactive.test.mjs`, `CLI/tests/team.test.mjs` | `VERIFIED LOCAL` | Disabled by default; requires explicit per-project owner grant; no autonomous push/merge |
 | **Costs & Governance** | Atomic pre-dispatch budget reservations & 7-dimension caps | Legacy token budgets | Daily/monthly/company/project/run/employee/model + headroom, 80% alerts, CSV/JSON exports | Native | `team/ledger.ts`, `team/accounting.ts`, `Costs.tsx` | `team-ledger.test.mjs`, `accounting.test.mjs` | `VERIFIED LOCAL` | Strict cost mode blocks unpriced paid work; estimates never enforce provider billing |
 | **Costs & Governance** | Unknown cost distinct from `$0.00`, canonical usage reconciliation | Legacy meter readings | Retains unpriced reservations; refunds/aggregates never corrupt canonical charge | Native | `team/ledger.ts`, `team/paperclip-bridge.ts` | `team-ledger.test.mjs`, `team-paperclip-bridge.test.mjs` | `VERIFIED LOCAL` | — |
-| **Web, Desktop & CLI** | Shared React UI across Electron Desktop & paired local browser | Desktop only | Sandboxed Electron IPC + authenticated loopback HTTP/SSE companion (`web-dist`) + CLI parity | Native | `team-ui/*`, `team/local-api.ts`, `CLI/src/commands/team.ts` | `team-api.test.mjs`, `CLI/tests/team.test.mjs`, Electron + incognito browser QA | `VERIFIED LOCAL` | No public remote server; authenticated remote TLS mode disabled by default |
+| **Web, Desktop & CLI** | Shared React UI across Electron Desktop & paired local browser | Desktop only | Sandboxed Electron IPC and a paired HTTP/SSE browser served from the bundled CLI | Native | `team-ui/*`, `team/local-api.ts`, `CLI/src/commands/team.ts` | `team-api.test.mjs`, `CLI/tests/team.test.mjs` and `CLI/tests/team-web.test.mjs` | `VERIFIED LOCAL` for the earlier paired UI, `UNTESTED` for the newly bundled CLI | Loopback only. Browser roles have fewer controls than the local owner |
 | **Web, Desktop & CLI** | Public GitHub Pages portal & legacy phone-notes import | `v1.0.2-preview.10` site | Portal preserved untouched (`/nexora.ai/`, frozen feed `21d263ee...`) + explicit opt-in phone-notes preview/import wizard with duplicate handling | Native | `src/*`, `team/phone-import.ts`, `GovernancePanel.tsx`, `CLI/src/commands/team.ts` | `npm test` (10/10), `team-wave8-interactive.test.mjs`, `CLI/tests/team.test.mjs` | `VERIFIED LOCAL` | Zero automatic upload of old browser storage; public installer binaries untouched |
 | **Skills** | Versioned skills with rights preview, injection guard, rollback & revoke | None | Draft -> rights preview -> owner digest approval -> task retrieval -> rollback/revoke (Desktop/Web UI + CLI) | Native | `team/portability.ts`, `SkillsPanel.tsx`, `CLI/src/commands/team.ts` | `team-evidence-portability.test.mjs`, `team-wave8-interactive.test.mjs`, `CLI/tests/team.test.mjs` | `VERIFIED LOCAL` | — |
-| **Bridge** | Optional Paperclip bridge (`v2026.1221.0` HTTP API, outbox/inbox) | None | Opt-in probe UI/CLI, resource bindings, single-dispatcher invariant, dedupe, `unknown_remote` reconcile, safe authority transfer | Bridge | `team/paperclip-bridge.ts`, `GovernancePanel.tsx`, `CLI/src/commands/team.ts` | `team-paperclip-bridge.test.mjs`, `team-wave8-interactive.test.mjs` (real loopback HTTP mock) | `MOCK` | No live Paperclip instance contacted; disabled by default in standalone mode |
+| **Bridge** | Optional read-only Paperclip bridge (`v2026.1221.0`) | None | Opt-in probe UI/CLI, resource bindings, single-dispatcher invariant, dedupe, `unknown_remote` reconcile, safe authority transfer | Bridge | `team/paperclip-bridge.ts`, `GovernancePanel.tsx`, `CLI/src/commands/team.ts` | `team-paperclip-bridge.test.mjs`, `team-wave8-interactive.test.mjs` (real loopback HTTP mock) | `MOCK` | No live Paperclip instance contacted. Outbound event delivery is tested only with an injected transport |
 | **Intelligence** | Dynamic routing policies (`quality/balanced/economy/private_local/pinned`) + fixture benchmark | Single static route | Filter-first hard invariants + opt-in verified history (`minSamples=5`) + 20-case 4-domain fixture benchmark | Native | `team/routing.ts`, `RuntimePanel.tsx` | `team-adapters-routing.test.mjs`, `CLI/tests/team.test.mjs` | `VERIFIED LOCAL` | Local deterministic fixture measurements only (`simulatedLive: false`) |
 | **Nexora Advantages** | Freelancer sales/proposals/projects/finance/Pakistan eligibility | Native (`v1–v4`) | Preserved intact; manual export only; zero auto-outreach/bids/payments; draft quotes never count as receipts | Native | `services/business.ts`, `team/evidence.ts` | `business.test.mjs`, `team-evidence-portability.test.mjs`, `CLI/tests/cli.test.mjs` | `VERIFIED LOCAL` | — |
-| **Self-Host** | Loopback Docker Compose template & zero-secret env sample | None | `docker-compose.loopback.yml`, `Dockerfile.local-service`, `docs/nexora/local-service.env.example` | Native | Repo root + `docs/nexora/` | Static inspection; container execution not run on host | `UNTESTED` | Run `docker compose -f docker-compose.loopback.yml config` on a Docker-enabled host |
+| **Self-Host** | Isolated Docker Compose queue worker, no published port, no network and a configurable time limit | None | `docker-compose.loopback.yml`, `Dockerfile.local-service`, `docs/nexora/local-service.env.example` | Native | Repo root + `docs/nexora/` | Static inspection; container execution not run on host | `UNTESTED` | Run `docker compose -f docker-compose.loopback.yml config` on a Docker-enabled host |
 
 ---
 
