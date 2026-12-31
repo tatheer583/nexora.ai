@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import * as nx from '../dist/main/core-exports.mjs';
+import { makeTeam } from './team-fixture.mjs';
 
 function git(cwd, args) {
   return execFileSync('git', args, { cwd, encoding: 'utf8', windowsHide: true }).trim();
@@ -215,4 +216,104 @@ test('supervised coding worker enforces path allowlists, self-constraint guard, 
   assert.equal(fs.existsSync(jobA.worktreePath), false);
   assert.equal(fs.existsSync(jobB.worktreePath), false);
   assert.equal(sha(dirtyFile), dirtyHash);
+});
+
+function reviewFixture(t) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nexora-review-'));
+  t.after(() => fs.rmSync(tmp, { recursive:true, force:true, maxRetries:2 }));
+  const f = makeTeam(t);
+  const {repo, baseSha, dirtyFile, dirtyHash} = createFixtureRepo(tmp);
+  const input = {
+    projectId:'bakery-review', repoRoot:repo, baseBranch:'main', baseSha,
+    allowedPaths:['src'], forbiddenPaths:['src/private'],
+    allowedChecks:[{id:'unit', label:'Unit tests', command:'node', args:['--test', 'tests/calc.test.mjs']}],
+    expiresInMs:60_000,
+  };
+  const run = grant => nx.runSupervisedCodingJob({
+    grant, employeeId:'coder', title:'Update badge', worktreeParentDir:tmp, now:f.clock(),
+    edits:[{relativePath:'src/calc.mjs',content:'export const add = (a,b) => a+b;\nexport const badge = () => "v2";\n'}],
+    previewFile:'src/preview.html',
+  });
+  return {f, input, run, dirtyFile, dirtyHash};
+}
+
+test('grant requires an exact branch, commit, protected checks and unambiguous relative paths', t => {
+  const {f,input}=reviewFixture(t);
+  const create = change => f.cmd({op:'grant-create',input:{...input,...change}});
+  assert.throws(()=>create({baseBranch:'not-the-current-branch'}),/branch/i);
+  assert.throws(()=>create({baseSha:''}),/commit/i);
+  for(const args of [['--eval=0'],['--test','../unscoped.mjs'],['--test','--watch'],['--test','src/calc.mjs']]) {
+    assert.throws(()=>create({allowedChecks:[{...input.allowedChecks[0],args}]}));
+  }
+  for (const path of ['src/.env','src/.git/config','src/./private/draft.js','src/PRIVATE/draft.js','src/.nexora-night/log.txt']) {
+    assert.throws(()=>nx.resolveScopedFile(input.repoRoot,path,input.allowedPaths,input.forbiddenPaths));
+  }
+  assert.equal(f.cmd({op:'coding-state'}).grants.length,0);
+});
+
+test('a fresh QA failure invalidates earlier approvals and stale approvals cannot outlive their grant', async t => {
+  const {f,input,run}=reviewFixture(t);
+  const grant = f.cmd({op:'grant-create',input});
+  const job = await run(grant);
+  await nx.runCodingQa(job,grant,{now:f.clock()+10});
+  const gate = job.mergeGates[0];
+  await nx.runCodingQa(job,grant,{now:f.clock()+20,extraFindings:['The owner requested changes.']});
+  assert.equal(job.status,'qa_failed');
+  assert.equal(gate.state,'invalidated');
+  assert.ok(gate.expiresAt <= grant.expiresAt);
+  assert.throws(()=>nx.decideCodingMerge({job, actorId:f.actor.id,actorRole:'owner', gateId:gate.id,
+    revision:gate.revision,digest:gate.digest,accept:true,now:f.clock()+30}));
+  assert.equal(job.status,'qa_failed');
+});
+
+test('a browser summary omits local paths, output and preview markup, preserving owner-only review', async t => {
+  const {f,input,run}=reviewFixture(t);
+  const grant = f.cmd({op:'grant-create',input});
+  const job = await run(grant);
+  await nx.runCodingQa(job,grant,{now:f.clock()});
+  nx.saveStoredCodingJob(f.team.store(f.ws.id),job);
+  const read = role=>f.team.command({id:'browser-test',role,workspace:f.ws.id},{op:'coding-state'});
+  const viewer = read('viewer');
+  const owner = read('owner');
+  for(const state of [viewer,owner]){
+    assert.equal(state.jobs[0].mergeGates[0].state,'pending');
+    assert.equal(Object.hasOwn(state.jobs[0],'worktreePath'),false);
+    assert.equal(Object.hasOwn(state.jobs[0],'checks'),false);
+    assert.equal(Object.hasOwn(state.jobs[0].qaReports[0],'checks'),false);
+    assert.ok(!state.grants[0].repoRoot);
+    assert.ok(!state.jobs[0].previewHtml);
+    assert.ok(!JSON.stringify(state).includes('tests/calc.test.mjs'));
+  }
+  assert.ok(!viewer.jobs[0].diff);
+  assert.equal(owner.jobs[0].diff,job.diff);
+  assert.equal(f.cmd({op:'coding-state'}).grants[0].repoRoot,grant.repoRoot);
+});
+
+test('merge review rejects invalid choices, altered records, dirty worktrees and revoked grants', async t => {
+  const {f,input,run,dirtyFile,dirtyHash}=reviewFixture(t);
+  const grant = f.cmd({op:'grant-create',input});
+  const job = await run(grant);
+  await nx.runCodingQa(job,grant,{now:f.clock()});
+  const store=f.team.store(f.ws.id);
+  nx.saveStoredCodingJob(store,job);
+  const gate=job.mergeGates[0];
+  const decide = accept => f.cmd({op:'merge-decide', jobId:job.id,gateId:gate.id,revision:gate.revision,digest:gate.digest,accept});
+  assert.throws(()=>decide('false'),/choice|boolean/i);
+  nx.saveStoredCodingJob(store,{...job,diff:'stale display'});
+  assert.throws(()=>decide(true),/diff/i);
+  nx.saveStoredCodingJob(store,job);
+  const changed = path.join(job.worktreePath,'src','calc.mjs');
+  const verified = fs.readFileSync(changed);
+  fs.appendFileSync(changed,'// Unreviewed edit\n');
+  assert.throws(()=>decide(true),/worktree|changed/i);
+  assert.throws(()=>nx.cleanupCodingWorktree(input.repoRoot,job.worktreePath));
+  assert.ok(fs.existsSync(changed));
+  fs.writeFileSync(changed, verified);
+  f.cmd({op:'grant-revoke',id:grant.id});
+  assert.throws(()=>decide(true),/revoked|grant|invalidated/i);
+  const stored=f.cmd({op:'coding-state'}).jobs[0];
+  assert.equal(stored.mergeGates[0].state,'invalidated');
+  assert.equal(stored.status,'blocked');
+  assert.equal(sha(dirtyFile),dirtyHash);
+  nx.cleanupCodingWorktree(input.repoRoot,job.worktreePath);
 });

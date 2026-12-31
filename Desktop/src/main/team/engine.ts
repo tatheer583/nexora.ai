@@ -7,7 +7,7 @@ import { TeamQueue } from './queue';
 import { decide, editReview } from './review';
 import { report,groupedExport,limitFields,reviewLimits,changeLimits } from './accounting';
 import { buildRuntimeCatalog } from './adapters';
-import { decideStoredCodingMerge, listStoredCodingJobs, listStoredProjectGrants, revokeStoredProjectGrant, saveStoredProjectGrant } from './coding-worker';
+import { codingJobView, grantView, decideStoredCodingMerge, listStoredCodingJobs, listStoredProjectGrants, revokeStoredProjectGrant, saveStoredProjectGrant } from './coding-worker';
 import { buildEvidenceTrace, buildMorningDigest, dryRunQuote } from './evidence';
 import { bindPaperclipResource, listBridgeBindings, listBridgeOutbox, probeAndConfigurePaperclip, readBridgeConfig, reconcileRemoteBinding, transferBridgeAuthority } from './paperclip-bridge';
 import { applyPhoneNotesImport, previewPhoneNotesImport } from './phone-import';
@@ -74,7 +74,10 @@ export class TeamEngine extends TeamQueue {
       case 'digest': return buildMorningDigest(s);
       case 'evidence': return buildEvidenceTrace(s,cmd.goal);
       case 'skills': return listSkills(s);
-      case 'coding-state': return { grants: listStoredProjectGrants(s), jobs: listStoredCodingJobs(s) };
+      case 'coding-state': return {
+        grants: listStoredProjectGrants(s).map(grant => grantView(grant,actor)),
+        jobs: listStoredCodingJobs(s).map(job => codingJobView(job,actor,s.clock())),
+      };
       case 'bridge-status': {
         const cfg = readBridgeConfig(s);
         const bindings = listBridgeBindings(s);
@@ -102,7 +105,7 @@ export class TeamEngine extends TeamQueue {
     if(cmd.op==='import-company-apply')return applyCompanyImport(s,actor,cmd.bundle as CompanyPortabilityBundle,cmd.conflictPolicy,cmd.digest);
     if(cmd.op==='grant-create')return saveStoredProjectGrant(s,actor,cmd.input);
     if(cmd.op==='grant-revoke')return revokeStoredProjectGrant(s,actor,cmd.id);
-    if(cmd.op==='merge-decide')return decideStoredCodingMerge(s,actor,cmd);
+    if(cmd.op==='merge-decide')return codingJobView(decideStoredCodingMerge(s,actor,cmd),actor,s.clock());
     if(cmd.op==='bridge-bind')return bindPaperclipResource({store:s,actor,kind:cmd.kind,localId:cmd.localId,remoteId:cmd.remoteId,authority:cmd.authority});
     if(cmd.op==='bridge-transfer')return transferBridgeAuthority({store:s,actor,bindingId:cmd.bindingId,toAuthority:cmd.toAuthority,reason:cmd.reason});
     if(cmd.op==='phone-import-preview')return previewPhoneNotesImport(s,cmd.items,cmd.conflictPolicy);

@@ -110,20 +110,21 @@ export function CodingPanel({
         Supervised coding grants &amp; merge gates ({grants.length} grants · {jobs.length} jobs
         {pendingMerges > 0 ? ` · ${pendingMerges} pending` : ''})
       </summary>
-      <p>
-        Supervised workspace-write workers run only in isolated git worktrees backed by an explicit per-project grant,
-        path allowlist, allowlisted node checks (no arbitrary shell), independent QA, and a versioned human merge gate.
-      </p>
+      <p>{isOwner
+        ? 'Review each proposed change and its latest test result. Approval records a decision. Merging stays manual.'
+        : 'View progress here. Only an owner can review code or decide on a merge.'}</p>
 
       {grants.map((g) => (
         <details key={g.id} className="nx-fold">
           <summary>
             Grant {g.projectId} · {g.state} · {g.baseBranch} ({short(g.baseSha)})
           </summary>
+          {manage && <>
           <PairLine label="Repository">{g.repoRoot}</PairLine>
           <PairLine label="Allowed paths">{g.allowedPaths.join(', ')}</PairLine>
           <PairLine label="Forbidden paths">{g.forbiddenPaths.join(', ') || 'Protected defaults only'}</PairLine>
           <PairLine label="Checks">{g.allowedChecks.map((c) => `${c.command} ${c.args.join(' ')}`).join('; ')}</PairLine>
+          </>}
           <PairLine label="Expires">{when(g.expiresAt)}</PairLine>
           {manage && g.state === 'active' && (
             <div className="nx-actions">
@@ -138,6 +139,7 @@ export function CodingPanel({
       {manage && (
         <details className="nx-fold">
           <summary>Approve new per-project coding grant</summary>
+          <p>Use a trusted checkout. This saves a grant for the standalone worker. It does not start a job or isolate untrusted programs.</p>
           <div className="nx-stack">
             <label>
               Project ID
@@ -166,7 +168,7 @@ export function CodingPanel({
               <input value={forbiddenPaths} onChange={(e) => setForbiddenPaths(e.target.value)} />
             </label>
             <label>
-              Allowlisted node check arguments (no -e/--eval or shell operators)
+              Node check (for example, --test tests/unit.test.mjs). Keep tests outside writable paths.
               <input value={checkArgs} onChange={(e) => setCheckArgs(e.target.value)} />
             </label>
             <Button
@@ -185,16 +187,21 @@ export function CodingPanel({
           <summary>
             Job {job.title} · {job.branch} · {job.status} (rev {job.revision})
           </summary>
-          <p>{job.reason}</p>
+          {job.reason && <p>{job.reason}</p>}
+          {job.qaReports[0] && <PairLine label="Latest QA">{job.qaReports[0].status.replaceAll('_', ' ')} · revision {job.qaReports[0].revision}</PairLine>}
           <PairLine label="HEAD">{job.headSha ? short(job.headSha) : 'Pending'} (base {short(job.baseSha)})</PairLine>
-          <PairLine label="Changed files">{job.changedFiles.join(', ') || 'None'}</PairLine>
+          {isOwner && <PairLine label="Changed files">{job.changedFiles.join(', ') || 'None'}</PairLine>}
           <PairLine label="Diff SHA-256"><code>{short(job.diffDigest)}</code></PairLine>
           {job.diff && (
             <details>
               <summary>Inspect diff</summary>
-              <pre tabIndex={0}>{job.diff.slice(0, 12000)}</pre>
+              <pre tabIndex={0}>{job.diff}</pre>
             </details>
           )}
+          {manage && job.previewHtml && <details className="nx-fold">
+            <summary>Preview source (plain text)</summary>
+            <pre tabIndex={0}>{job.previewHtml}</pre>
+          </details>}
           {job.mergeGates.map((gate) => (
             <div key={gate.id} className="nx-soft">
               <strong>Merge gate · rev {gate.revision} · {gate.state}</strong>
@@ -203,7 +210,7 @@ export function CodingPanel({
               <PairLine label="Gate digest"><code>{short(gate.digest)}</code></PairLine>
               {isOwner && gate.state === 'pending' && (
                 <div className="nx-actions">
-                  <Button tone="solid" disabled={busy} onClick={() => decideMerge(job.id, gate.id, gate.revision, gate.digest, true)}>
+                  <Button tone="solid" disabled={busy || !job.diff || job.status !== 'awaiting_merge_approval'} onClick={() => decideMerge(job.id, gate.id, gate.revision, gate.digest, true)}>
                     Approve merge gate
                   </Button>
                   <Button tone="danger" disabled={busy} onClick={() => decideMerge(job.id, gate.id, gate.revision, gate.digest, false)}>

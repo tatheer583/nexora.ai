@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { sanitizeSecretStrings } from '../secrets';
 import { check, digest, hash, identifier, numberIn, only, safeText, TeamError } from './plan';
-import type { Actor } from '../../shared/team';
+import type { Actor, CodingJobView, ProjectGrantView } from '../../shared/team';
 import type { TeamStore } from './store';
 
 /**
@@ -123,9 +123,8 @@ export interface CodingJob {
 }
 
 const PROTECTED_PATTERNS = [
-  /^\.git(?:\/|$)/i,
-  /^\.env(?:\.|$)/i,
-  /^\.nexora-night(?:\/|$)/i,
+  /(?:^|\/)(?:\.git|\.github|\.nexora-night|\.ssh|\.npmrc|\.gitconfig|\.gitattributes|\.gitmodules)(?:\/|$)/i,
+  /(?:^|\/)\.env(?:\.|\/|$)/i,
   /(?:^|\/)(?:constraints|policy|grant|permissions|secrets|credentials)\.(?:json|ya?ml|toml|ts|js|mjs|cjs)$/i,
   /\.(?:pem|key|p12|pfx|db|sqlite)$/i,
 ];
@@ -145,7 +144,8 @@ function normalizeRel(raw: string): string {
   check(typeof raw === 'string' && raw.trim().length > 0 && raw.length <= 240, 'Invalid relative file path.');
   check(!path.isAbsolute(raw) && !/^[A-Za-z]:/.test(raw) && !raw.includes('\0'), 'Relative path required.');
   const norm = raw.replaceAll('\\', '/').replace(/^\.\//, '');
-  check(!norm.split('/').some((seg) => seg === '..' || seg === ''), 'Path traversal is not permitted.');
+  check(!norm.split('/').some(seg => !seg || seg === '.' || seg === '..' || /[ .]$|[\x00-\x1f:*?"<>|]/.test(seg)),
+    'Path traversal is not permitted.');
   return norm;
 }
 
@@ -215,7 +215,7 @@ export function resolveScopedFile(
   const rel = normalizeRel(relativePath);
   check(!PROTECTED_PATTERNS.some((re) => re.test(rel)), `Protected path cannot be edited by worker: ${rel}`);
   check(matchesPrefix(rel, allowedPaths), `Path "${rel}" is outside the grant allowedPaths.`);
-  check(!matchesPrefix(rel, forbiddenPaths), `Path "${rel}" is blocked by grant forbiddenPaths.`);
+  check(!matchesPrefix(rel.toLowerCase(), forbiddenPaths.map(p => p.toLowerCase())), `Path "${rel}" is blocked by grant forbiddenPaths.`);
 
   const realRoot = fs.realpathSync(worktreeRoot);
   const fullPath = path.resolve(realRoot, rel);
@@ -232,6 +232,7 @@ export function resolveScopedFile(
     const st = fs.lstatSync(cur, { throwIfNoEntry: false });
     if (st) {
       check(!st.isSymbolicLink(), `Symbolic link denied inside worktree: ${rel}`);
+      check(st.isDirectory() || (st.isFile() && st.nlink === 1), 'Check for shared or non-regular files.');
     }
   }
   return { rel, fullPath };
@@ -244,10 +245,16 @@ function validateCheckDef(def: AllowlistedCheck): AllowlistedCheck {
   const args = def.args.map((a) => {
     check(typeof a === 'string' && a.length > 0 && a.length <= 180, 'Invalid check argument.');
     check(!/[\r\n\0;|&`><$]/.test(a), 'Shell metacharacters are forbidden in check arguments.');
-    check(a !== '-e' && a !== '--eval' && a !== '-p' && a !== '--print', 'Inline code evaluation flags are forbidden.');
+    check(!/^(?:-(?:e|p)|--(?:eval|print)(?:=|$))/.test(a), 'Inline code evaluation flags are forbidden.');
     check(sanitizeSecretStrings(a) === a, 'Secrets are forbidden in command arguments.');
     return a;
   });
+  const files = args[0] === '--test' ? args.slice(1) : args;
+  check(files.length > 0 && (files.length === 1 || args[0] === '--test'), 'Name the Node check file.');
+  for (const file of files) {
+    check(!file.startsWith('-') && /^[a-zA-Z0-9_./-]+\.[cm]?js$/i.test(file)
+      && normalizeRel(file) === file, 'Only explicit project JavaScript checks are supported.');
+  }
   return {
     id: identifier(def.id),
     label: safeText(def.label, 80, 'check label'),
@@ -264,14 +271,26 @@ export function createProjectGrant(
 ): ProjectGrant {
   check(issuedBy === 'local-owner', 'Only the local owner can approve a project coding grant.');
   const projectId = identifier(input.projectId);
-  const { realRoot, headSha } = validateRepoRoot(input.repoRoot, input.baseSha);
+  check(typeof input.baseSha === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(input.baseSha), 'Provide the full base commit.');
+  const { realRoot, headSha, branch } = validateRepoRoot(input.repoRoot, input.baseSha);
   const baseBranch = safeText(input.baseBranch, 120, 'base branch');
   check(/^[a-zA-Z0-9._/-]+$/.test(baseBranch), 'Invalid base branch name.');
+  check(branch === baseBranch, 'Project branch changed. Review the active base branch.');
   check(Array.isArray(input.allowedPaths) && input.allowedPaths.length > 0 && input.allowedPaths.length <= 24, 'Specify 1 to 24 allowed paths.');
   const allowedPaths = input.allowedPaths.map(normalizeRel);
   const forbiddenPaths = (input.forbiddenPaths ?? []).map(normalizeRel);
   check(Array.isArray(input.allowedChecks) && input.allowedChecks.length > 0 && input.allowedChecks.length <= 8, 'Specify 1 to 8 allowlisted checks.');
   const allowedChecks = input.allowedChecks.map(validateCheckDef);
+  for (const def of allowedChecks) {
+    for (const file of def.args.filter(a => a !== '--test')) {
+      check(!matchesPrefix(file.toLowerCase(), allowedPaths.map(p => p.toLowerCase())) ||
+        matchesPrefix(file.toLowerCase(), forbiddenPaths.map(p => p.toLowerCase())),
+        'The worker may not edit its checks. Exclude the test files from writable paths.');
+      const { fullPath } = resolveScopedFile(realRoot, file, [file], []);
+      check(fs.statSync(fullPath, {throwIfNoEntry:false})?.isFile(), 'Choose an existing check file.');
+      runGit(realRoot, ['ls-files', '--error-unmatch', '--', file]);
+    }
+  }
   const maxDurationMs = numberIn(input.maxDurationMs ?? 30_000, 1000, 180_000);
   const maxOutputBytes = numberIn(input.maxOutputBytes ?? 65_536, 1024, 524_288);
   const expiresInMs = numberIn(input.expiresInMs ?? 3_600_000, 60_000, 28_800_000);
@@ -307,9 +326,19 @@ export async function runAllowlistedCheck(
   signal?: AbortSignal,
 ): Promise<CheckRunResult> {
   const valid = validateCheckDef(checkDef);
+  for (const file of valid.args.filter(a => a !== '--test')) {
+    const { fullPath } = resolveScopedFile(worktreeRoot, file, [file], []);
+    check(fs.statSync(fullPath, {throwIfNoEntry:false})?.isFile(), 'Missing review check file.');
+  }
+  check(!process.versions.electron, 'Run supervised checks with the standalone Node worker.');
+  check(!signal?.aborted, 'Check cancelled before launch.');
+  // Trusted local fixtures only. Node permissions reduce inherited access, but
+  // do not isolate hostile code or enforce an OS network policy.
+  const nodeArgs = ['--permission', '--allow-fs-read=' + fs.realpathSync(worktreeRoot)];
+  if (valid.args[0] === '--test') nodeArgs.push('--experimental-test-isolation=none');
   const started = Date.now();
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, valid.args, {
+    const child = spawn(process.execPath, [...nodeArgs, ...valid.args], {
       cwd: worktreeRoot,
       env: minimalEnv(),
       shell: false,
@@ -370,9 +399,49 @@ export async function runAllowlistedCheck(
   });
 }
 
+function assertGrant(grant: ProjectGrant, job?: CodingJob) {
+  const { digest: approved, ...base } = grant;
+  check(digest(['project-grant-v1', base]) === approved, 'Project grant changed after approval.');
+  if (job) {
+    check(grant.workspace === job.workspace && grant.projectId === job.projectId &&
+      grant.id === job.grantId && grant.baseSha === job.baseSha, 'Project grant does not match this job.');
+  }
+}
+
+function assertWorkerTree(dir: string, branch: string, repo?: string) {
+  check(fs.existsSync(dir) && !fs.lstatSync(dir).isSymbolicLink(), 'Isolated worktree is missing.');
+  const root = fs.realpathSync(dir);
+  const id = /^wt-([a-f0-9]{8})$/.exec(path.basename(root))?.[1];
+  check(id && branch === 'nexora/worker-' + id && fs.lstatSync(path.join(root, '.git')).isFile() &&
+    runGit(root, ['branch', '--show-current']) === branch, 'Expected the isolated worker branch.');
+  if (repo) {
+    const common = (cwd:string) => fs.realpathSync(runGit(cwd, ['rev-parse','--path-format=absolute','--git-common-dir']));
+    check(common(repo) === common(root) && fs.realpathSync(repo) !== root, 'Worktree belongs to another repository.');
+  }
+  check(!runGit(root, ['status', '--porcelain', '--untracked-files=all']), 'Worktree changed. Run fresh QA.');
+}
+
+function checkedDiff(dir: string, base: string, head: string) {
+  const diff = runGit(dir, ['diff','--no-ext-diff','--no-textconv',base + '..' + head]);
+  check(diff.length > 0 && sanitizeSecretStrings(diff) === diff, 'Cannot review an empty or sensitive diff.');
+  return diff;
+}
+
+function assertReviewedTree(job: CodingJob, grant?: ProjectGrant) {
+  if (grant) {
+    assertGrant(grant, job);
+    const base = validateRepoRoot(grant.repoRoot, grant.baseSha);
+    check(base.branch === grant.baseBranch, 'Base branch changed after approval.');
+  }
+  assertWorkerTree(job.worktreePath, job.branch, grant?.repoRoot);
+  check(job.headSha && runGit(job.worktreePath, ['rev-parse','HEAD']) === job.headSha, 'Worktree HEAD changed after QA.');
+  const diff = checkedDiff(job.worktreePath, job.baseSha, job.headSha);
+  check(diff === job.diff && hash(diff) === job.diffDigest, 'Review diff changed. Run fresh QA.');
+}
+
 function makeMergeGate(job: CodingJob, qa: CodingQaReport, grant: ProjectGrant, now: number): MergeGate {
   const id = randomUUID();
-  const expiresAt = now + 1_800_000;
+  const expiresAt = Math.min(now + 1_800_000, grant.expiresAt);
   const gateDigest = digest([
     'merge-gate-v1',
     job.workspace,
@@ -421,14 +490,20 @@ export async function runSupervisedCodingJob(params: {
   const { grant, edits } = params;
   const now = params.now ?? Date.now();
   check(grant.state === 'active' && grant.expiresAt > now, 'Project coding grant is expired or revoked.');
-  const { realRoot, headSha: currentBase } = validateRepoRoot(grant.repoRoot, grant.baseSha);
+  assertGrant(grant);
+  const { realRoot, headSha: currentBase, branch: baseBranch } = validateRepoRoot(grant.repoRoot, grant.baseSha);
+  check(baseBranch === grant.baseBranch, 'Base branch changed since grant approval.');
+  check(!params.signal?.aborted, 'Coding task cancelled.');
+  identifier(params.employeeId);
+  safeText(params.title, 100, 'commit title');
   check(Array.isArray(edits) && edits.length > 0 && edits.length <= 20, 'Supply 1 to 20 scoped file edits.');
 
   const jobId = randomUUID();
   const shortId = jobId.slice(0, 8);
   const branch = `nexora/worker-${shortId}`;
   const parentReal = fs.realpathSync(params.worktreeParentDir);
-  check(parentReal.toLowerCase() !== realRoot.toLowerCase(), 'Worktree parent directory must be separate from original checkout.');
+  check(parentReal !== realRoot && !parentReal.toLowerCase().startsWith(realRoot.toLowerCase() + path.sep),
+    'Worktree parent directory must be separate from original checkout.');
   const worktreePath = path.join(parentReal, `wt-${shortId}`);
 
   // Create isolated git worktree branched from exact baseSha
@@ -456,7 +531,7 @@ export async function runSupervisedCodingJob(params: {
     'commit', '--no-gpg-sign', '-m', safeText(params.title, 100, 'commit title'),
   ]);
   const headSha = runGit(worktreeReal, ['rev-parse', 'HEAD']);
-  const diff = runGit(worktreeReal, ['diff', `${currentBase}..${headSha}`]);
+  const diff = checkedDiff(worktreeReal, currentBase, headSha);
   const diffDigest = hash(diff);
 
   // Run allowlisted verification checks
@@ -512,10 +587,11 @@ export async function runCodingQa(
 ): Promise<CodingJob> {
   const now = options?.now ?? Date.now();
   check(grant.state === 'active' && grant.expiresAt > now, 'Project coding grant is expired or revoked.');
-  check(fs.existsSync(job.worktreePath), 'Isolated worktree is missing.');
-  const headSha = runGit(job.worktreePath, ['rev-parse', 'HEAD']);
-  check(headSha === job.headSha, 'Worktree HEAD changed unexpectedly.');
-
+  assertReviewedTree(job, grant);
+  const headSha = job.headSha!;
+  for (const gate of job.mergeGates) {
+    if (gate.state === 'pending' || gate.state === 'approved') gate.state = 'invalidated';
+  }
   const gitChanged = runGit(job.worktreePath, ['diff', '--name-only', `${job.baseSha}..${headSha}`])
     .split(/\r?\n/)
     .map((s) => s.trim())
@@ -537,27 +613,27 @@ export async function runCodingQa(
     if (!res.ok) findings.push(`Check failed: ${res.label} (exit ${res.exitCode})`);
   }
 
-  const diff = runGit(job.worktreePath, ['diff', `${job.baseSha}..${headSha}`]);
+  const diff = checkedDiff(job.worktreePath, job.baseSha, headSha);
   const diffDigest = hash(diff);
+  assertReviewedTree(job, grant);
+  const finished = options?.now ?? Date.now();
+  check(grant.expiresAt > finished, 'Grant expired during QA.');
   const status: CodingQaReport['status'] = findings.length === 0 ? 'passed' : 'changes_requested';
   const reportBody = {
     revision: job.revision,
     headSha,
     diffDigest,
     status,
-    checkedAt: now,
+    checkedAt: finished,
     findings,
     checks,
   };
   const qa: CodingQaReport = { ...reportBody, digest: digest(['coding-qa-v1', reportBody]) };
   job.qaReports = [qa, ...job.qaReports];
-  job.updatedAt = now;
+  job.updatedAt = finished;
 
   if (status === 'passed') {
-    for (const gate of job.mergeGates) {
-      if (gate.state === 'pending') gate.state = 'invalidated';
-    }
-    const gate = makeMergeGate(job, qa, grant, now);
+    const gate = makeMergeGate(job, qa, grant, finished);
     job.mergeGates = [gate, ...job.mergeGates];
     job.status = 'awaiting_merge_approval';
     job.reason = `Independent QA passed for rev ${job.revision}. Human merge approval required.`;
@@ -583,10 +659,13 @@ export async function applyQaFix(params: {
   const { job, grant, edits } = params;
   const now = params.now ?? Date.now();
   check(grant.state === 'active' && grant.expiresAt > now, 'Project coding grant is expired or revoked.');
-  check(fs.existsSync(job.worktreePath), 'Isolated worktree is missing.');
+  assertReviewedTree(job, grant);
+  safeText(params.commitMessage, 100, 'fix commit');
+  check(Array.isArray(edits) && edits.length > 0 && edits.length <= 20, 'Supply 1 to 20 scoped file edits.');
 
   const touched: string[] = [];
   for (const edit of edits) {
+    check(typeof edit.content === 'string' && edit.content.length <= 512_000, 'Edit content exceeds size cap.');
     check(sanitizeSecretStrings(edit.content) === edit.content, 'Refusing to write credential-like text.');
     const { rel, fullPath } = resolveScopedFile(job.worktreePath, edit.relativePath, grant.allowedPaths, grant.forbiddenPaths);
     fs.mkdirSync(path.dirname(fullPath), { recursive: true });
@@ -602,7 +681,7 @@ export async function applyQaFix(params: {
   ]);
 
   const headSha = runGit(job.worktreePath, ['rev-parse', 'HEAD']);
-  const diff = runGit(job.worktreePath, ['diff', `${job.baseSha}..${headSha}`]);
+  const diff = checkedDiff(job.worktreePath, job.baseSha, headSha);
   const diffDigest = hash(diff);
 
   // Invalidate every prior pending or approved merge gate because the diff changed!
@@ -640,6 +719,7 @@ export async function applyQaFix(params: {
  */
 export function decideCodingMerge(params: {
   job: CodingJob;
+  grant?: ProjectGrant;
   actorId: string;
   actorRole: string;
   gateId: string;
@@ -650,6 +730,7 @@ export function decideCodingMerge(params: {
 }): CodingJob {
   const now = params.now ?? Date.now();
   check(params.actorRole === 'owner', 'Only a workspace owner can approve or reject a merge.');
+  check(typeof params.accept === 'boolean', 'Expected a boolean merge choice.');
   const gate = params.job.mergeGates.find((g) => g.id === params.gateId);
   check(gate, 'Merge decision request not found.');
   check(gate.state === 'pending', `Merge gate is no longer pending (${gate.state}).`);
@@ -660,6 +741,23 @@ export function decideCodingMerge(params: {
   check(gate.revision === params.revision && gate.digest === params.digest, 'Merge revision or digest mismatch.');
   check(gate.headSha === params.job.headSha && gate.diffDigest === params.job.diffDigest, 'Diff changed after QA; re-verify before merging.');
 
+  if (params.accept) {
+    const job = params.job;
+    const qa = job.qaReports[0];
+    check(job.status === 'awaiting_merge_approval' && gate.revision === job.revision &&
+      gate.branch === job.branch && gate.baseSha === job.baseSha &&
+      qa?.status === 'passed' && qa.revision === gate.revision && qa.headSha === gate.headSha &&
+      qa.diffDigest === gate.diffDigest && qa.digest === gate.qaDigest, 'Fresh QA is required before approval.');
+    const {digest: qaDigest, ...body} = qa;
+    check(digest(['coding-qa-v1', body]) === qaDigest &&
+      digest(['merge-gate-v1',job.workspace,job.id,job.revision,job.branch,job.baseSha,job.headSha,
+        job.diffDigest,qaDigest,gate.grantDigest,gate.expiresAt]) === gate.digest, 'Stored merge evidence changed.');
+    if (params.grant) {
+      check(params.grant.state === 'active' && params.grant.expiresAt > now && params.grant.digest === gate.grantDigest,
+        'The project grant expired, changed or was revoked.');
+    }
+    assertReviewedTree(job, params.grant);
+  }
   gate.state = params.accept ? 'approved' : 'rejected';
   gate.decidedBy = params.actorId;
   gate.decidedAt = now;
@@ -673,17 +771,15 @@ export function decideCodingMerge(params: {
 
 export function cleanupCodingWorktree(repoRoot: string, worktreePath: string): void {
   if (!fs.existsSync(worktreePath)) return;
-  try {
-    runGit(repoRoot, ['worktree', 'remove', '--force', worktreePath]);
-  } catch {
-    fs.rmSync(worktreePath, { recursive: true, force: true, maxRetries: 2 });
-    try { runGit(repoRoot, ['worktree', 'prune']); } catch { /* ignore */ }
-  }
+  const branch = runGit(worktreePath, ['branch', '--show-current']);
+  assertWorkerTree(worktreePath, branch, repoRoot);
+  check(!runGit(worktreePath, ['status','--porcelain','--ignored','--untracked-files=all']),
+    'Preserve unreviewed files before cleanup.');
+  // Let Git refuse a dirty or unregistered checkout. Never recursively remove
+  // an arbitrary directory on an ambiguous cleanup failure.
+  runGit(repoRoot, ['worktree', 'remove', '--', fs.realpathSync(worktreePath)]);
 }
 
-// ============================================================================
-// SQLite persistence helpers for Project Grants & Supervised Coding Jobs (v8)
-// ============================================================================
 export function listStoredProjectGrants(s: TeamStore): ProjectGrant[] {
   const now = s.clock();
   return s
@@ -714,6 +810,16 @@ export function revokeStoredProjectGrant(s: TeamStore, actor: Actor, grantId: st
   const grant = JSON.parse(String(row.body)) as ProjectGrant;
   grant.state = 'revoked';
   s.run('UPDATE team_project_grants SET state=?, body=? WHERE workspace=? AND id=?', grant.state, JSON.stringify(grant), s.workspace, grant.id);
+  for (const pending of s.query("SELECT body FROM team_coding_jobs WHERE workspace=? AND grant_id=? AND status IN ('awaiting_merge_approval','approved')", s.workspace, grant.id)) {
+    const job = JSON.parse(String(pending.body)) as CodingJob;
+    for (const gate of job.mergeGates) {
+      if (gate.state === 'pending' || gate.state === 'approved') gate.state = 'invalidated';
+    }
+    job.status = 'blocked';
+    job.reason = 'Project grant revoked. A new grant and QA review are required.';
+    job.updatedAt = s.clock();
+    saveStoredCodingJob(s, job);
+  }
   s.event(actor.id, 'coding_grant_revoked', `Revoked project grant ${grant.projectId}`);
   return grant;
 }
@@ -745,8 +851,15 @@ export function decideStoredCodingMerge(
   const [row] = s.query('SELECT body FROM team_coding_jobs WHERE workspace=? AND id=?', s.workspace, identifier(params.jobId));
   check(row, 'Coding job not found.');
   const job = JSON.parse(String(row.body)) as CodingJob;
+  let grant: ProjectGrant | undefined;
+  if (params.accept === true) {
+    const [record] = s.query('SELECT body, state, expires_at, digest FROM team_project_grants WHERE workspace=? AND id=?',s.workspace,job.grantId);
+    check(record && record.state === 'active' && Number(record.expires_at) > s.clock(), 'Project grant expired or revoked.');
+    grant = JSON.parse(String(record.body)) as ProjectGrant;
+    check(record.digest === grant.digest, 'Stored grant identity changed.');
+  }
   const updated = decideCodingMerge({
-    job,
+    job, grant,
     actorId: actor.id,
     actorRole: actor.role,
     gateId: identifier(params.gateId),
@@ -758,4 +871,33 @@ export function decideStoredCodingMerge(
   saveStoredCodingJob(s, updated);
   s.event(actor.id, params.accept ? 'coding_merge_approved' : 'coding_merge_rejected', `Merge gate rev ${params.revision} for ${job.branch}`);
   return updated;
+}
+
+/** Project status is shared. Filesystem paths and test output stay on the host. */
+export function grantView(grant: ProjectGrant, actor: Actor): ProjectGrantView {
+  if (actor.id === 'local-owner' && actor.role === 'owner') return grant;
+  const { id, projectId, baseBranch, baseSha, issuedAt, expiresAt, state, digest } = grant;
+  return { id, projectId, baseBranch, baseSha, issuedAt, expiresAt, state, digest,
+    repoRoot:'', allowedPaths:[], forbiddenPaths:[], allowedChecks:[] };
+}
+
+export function codingJobView(job: CodingJob, actor: Actor, now: number): CodingJobView {
+  const {id, grantId, projectId, employeeId, title, branch, baseSha, headSha, revision,
+    status, diffDigest, createdAt, updatedAt} = job;
+  const owner = actor.role === 'owner';
+  const local = owner && actor.id === 'local-owner';
+  const mergeGates = job.mergeGates.map(gate =>
+    gate.state === 'pending' && gate.expiresAt <= now ? {...gate, state:'expired' as const} : gate);
+  const expired = status === 'awaiting_merge_approval' && !mergeGates.some(g => g.state === 'pending');
+  return {
+    id, grantId, projectId, employeeId, title, branch, baseSha, headSha, revision, diffDigest, createdAt, updatedAt,
+    status: expired ? 'blocked' : status,
+    reason: expired ? 'Approval expired. Run fresh QA.' : owner ? sanitizeSecretStrings(job.reason) : '',
+    changedFiles: owner ? job.changedFiles : [],
+    diff: owner ? sanitizeSecretStrings(job.diff) : '',
+    previewHtml: local && job.previewHtml ? sanitizeSecretStrings(job.previewHtml) : null,
+    qaReports: job.qaReports.map(({revision,status,checkedAt,findings}) =>
+      ({revision,status,checkedAt,findings:local ? findings.map(v => sanitizeSecretStrings(v)) : []})),
+    mergeGates,
+  };
 }
